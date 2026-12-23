@@ -1,0 +1,71 @@
+# FamFin · Decision log
+
+[Project status](PROJECT.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
+
+This log records durable choices and their basis. Household direction comes from Tom. Release choices reflect the reviewed PRD. Working choices guide the current exercise and can be changed by the coordinator. When a choice changes, add the replacement and link the earlier entry so its rationale survives.
+
+## 23 December 2026 · Starting record
+
+### D01 · One point of coordination
+
+**Household direction.** Keep one continuing coordinator conversation. Delegate focused work and bring findings, recommendations and meaningful decisions back to Tom. This keeps the project understandable without requiring him to manage multiple conversations. [Operating agreement](PROJECT.md#how-coordination-works)
+
+### D02 · Preserve the work across conversations
+
+**Household direction.** The family can ask a question, inspect its evidence, manipulate a saved comparison and return weeks later. Preserve the original reasoning when the financial picture changes. A chat transcript alone left the family reconstructing decisions. [Rental workflow](HOUSEHOLD_QUESTIONS.md#1-moving-to-a-better-rental)
+
+### D03 · Cash flow and short-term savings
+
+**Household direction.** Help the family understand actual spending and prepare for periodic expenses. Use automatic categorization for analysis. Category limits and routine manual bookkeeping fall outside v1. Show actual cash, obligations, reserves, unassigned money and the effect on longer goals. [Cash requirements](PRD.md#4-cash-flow-and-short-term-savings)
+
+### D04 · Records improve without starting over
+
+**Household direction.** Useful answers can begin with estimates. Reconcile better evidence as it arrives and maintain the household's meanings, corrections and history. Direct connections are a possible evolution. The product remains useful with incomplete and mixed sources. [Evidence requirements](PRD.md#3-establish-a-household-picture-people-can-trust)
+
+### D05 · Independent assistance with explicit authority
+
+**Household direction.** Adapt the depth of help to the person and the decision. Challenge optimism and excessive caution. Surface risks and opportunities. Preserve privacy and distinguish facts, corrections, hypothetical trials and adopted choices. Only the household can change its plan. Financial access stays read-only. [Assistant behavior](PRD.md#6-conversation-sharing-and-continuity)
+
+### D06 · V1 covers a complete decision across visits
+
+**Reviewed release choice.** One primary user, Hebrew household experience and partner review. Evidence, cash planning, competing commitments, a detailed home funding target, a monthly payment check, interactive alternatives, inverse questions and revisiting a decision belong together. The four milestones are useful individually. The release includes all four. [V1 boundaries](PRD.md#8-release-boundaries-and-validation)
+
+### D07 · Compare the experience before choosing technology
+
+**Working choice.** Start with two independently designed ways to resume the same question. Use fictional data, Hebrew copy and reversible choices. Compare where people find the evidence, understand what changed and protect their adopted plan. Keep technology selection, code and implementation planning for later phases. [Round 1 exercise](ux/BRIEF.md)
+
+### D08 · A financial workspace with help in context
+
+**Working direction based on Tom's feedback.** People can inspect the household, change an assumption and resume a comparison without starting a conversation. A question can also start that same work. When evidence changes, FamFin should independently revisit relevant conclusions and bring useful findings to the place the user is already working. Keep temporary goals within their trial. Only the household adopts a plan.
+
+Use the household overview as the provisional default for general visits and open a selected comparison directly. This starting screen remains a design hypothesis. [Return visit comparison](ux/BRIEF.md) · [First use](ux/FIRST_USE.md)
+
+### D09 · Understanding the household is a goal in its own right
+
+**Household direction.** People can arrive without a specific question. A useful visit can end with understanding their situation. The rental journey is one example among several. [Ways to begin](PRD.md#ways-to-begin)
+
+**Working choice.** Explore starting from curiosity, available records or a question. These can overlap. Defer choosing a default onboarding sequence or a single measure of first value until we have seen how those visits work.
+
+### D10 · Derive technical design from product discovery
+
+**Project direction.** Discover what the product is and use that work to uncover the technical model and architecture. Each worked example should leave behind an experience the household can evaluate and a concrete test for future technical designs. [Discovery approach](ROADMAP.md#two-goals-for-discovery)
+
+This extends [D07](#d07--compare-the-experience-before-choosing-technology). We can uncover design requirements while exploring the experience. Architecture and technology choices remain open.
+
+### D11 · Test complete situations across the product
+
+**Agreed discovery approach.** Derive a [candidate domain model](DOMAIN_MODEL.md) from an ordinary month that changes an open decision. Challenge it with partner review and time off work. Compare [technical options](ARCHITECTURE_OPTIONS.md) against the same results. The three situations connect financial events, time, alternatives and assistant behavior from the beginning. This choice concerns how we discover requirements. It leaves the architecture open.
+
+### D12 · Expectations have a perspective
+
+**Household direction.** A person's expectation and FamFin's independent estimate can differ even when both refer to the same period and plan. Keep them distinguishable from each other and from intentions. [Worked example](DOMAIN_MODEL.md#whose-expectation-is-it)
+
+### D13 · Life decisions belong in a financial plan
+
+**Household direction.** A plan can be partial and informal. It includes choices about work, family and housing. Keep plans distinct from forecasts. [Working example](DOMAIN_MODEL.md#one-choice-can-have-several-financial-effects) shows how to translate one choice into dated financial effects while preserving the household's reasons.
+
+### D14 · Development foundation
+
+**Project direction.** Tom chose Convex with TanStack Start, shadcn on Base UI and [TanStack Form](https://ui.shadcn.com/docs/forms/tanstack-form). Use npm and Zod for the starter. Run locally with `npm run dev`.
+
+**Working choice.** The [Nova preset](https://ui.shadcn.com/create?preset=b5cSnHFui) pairs Mist surfaces with Indigo actions and Teal charts. Inter and Heebo support mixed numbers and Hebrew text. Keep Hebrew reading direction consistent across the page and interactive controls.
