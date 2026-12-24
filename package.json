@@ -4,52 +4,35 @@
   "sideEffects": false,
   "type": "module",
   "workspaces": [
-    "packages/cli"
+    "apps/*",
+    "packages/*"
   ],
   "scripts": {
-    "dev": "convex dev --start 'vite dev'",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p convex && npm -w @famfin/cli run typecheck",
-    "build": "npm run typecheck && vite build",
-    "start": "vite preview",
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "convex dev --start 'npm -w @famfin/web run dev'",
+    "dev:companion": "npm -w @famfin/companion run dev",
+    "doctor": "node scripts/doctor.mjs",
+    "doctor:fix": "node scripts/doctor.mjs --fix",
+    "typecheck": "npm -w @famfin/shared run typecheck && tsc --noEmit -p convex && npm -w @famfin/web run typecheck && npm -w @famfin/collector run typecheck && npm -w @famfin/cli run typecheck && npm -w @famfin/companion run typecheck",
+    "build": "npm run typecheck && npm -w @famfin/web run build && npm -w @famfin/companion run build",
+    "start": "npm -w @famfin/web run start",
     "test": "vitest run",
     "cli": "npm -w @famfin/cli run start --",
     "format": "prettier --write .",
-    "lint": "npm run typecheck && eslint .  --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
+    "lint": "npm run typecheck && eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {
-    "@base-ui/react": "^1.10.0",
-    "@convex-dev/react-query": "^0.1.0",
-    "@fontsource-variable/heebo": "^5.3.1",
-    "@fontsource-variable/inter": "^5.3.2",
-    "@tanstack/react-form": "^1.33.6",
-    "@tanstack/react-query": "^5.108.4",
-    "@tanstack/react-router": "^1.170.46",
-    "@tanstack/react-router-ssr-query": "^1.167.3",
-    "@tanstack/react-start": "^1.170.0",
-    "class-variance-authority": "^0.7.1",
-    "cn": "^0.5.2",
     "convex": "^1.52.0",
-    "lucide-react": "^1.96.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "shadcn": "^4.24.1",
-    "tw-animate-css": "^1.5.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@convex-dev/eslint-plugin": "^5.0.1",
     "@edge-runtime/vm": "^5.0.0",
-    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/eslint-config": "^0.5.0",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitejs/plugin-react": "^6.3.0",
     "convex-test": "^0.0.76",
     "prettier": "^3.10.1",
-    "tailwindcss": "^4.3.5",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
     "vitest": "^5.1.2"
   }
 }

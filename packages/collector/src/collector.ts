@@ -1,0 +1,481 @@
+import { randomUUID } from 'node:crypto'
+import {
+  CARD_PROVIDERS,
+  DEFAULT_BACKFILL_MONTHS,
+  DEFAULT_FUTURE_MONTHS,
+  RAW_INGESTION_PROVIDERS,
+} from '@famfin/shared'
+import { CompanyTypes, SCRAPERS, createScraper } from 'israeli-bank-scrapers'
+import { ScraperProgressTypes } from 'israeli-bank-scrapers/lib/definitions.js'
+import { ScraperErrorTypes } from 'israeli-bank-scrapers/lib/scrapers/errors.js'
+import collectorPackage from 'israeli-bank-scrapers/package.json' with { type: 'json' }
+import { z } from 'zod'
+import {
+  fetchSyncPlan as fetchSyncPlanHttp,
+  uploadRawIngestion,
+  validateIngestEndpointUrl,
+} from './client.ts'
+import { buildFixtureScrapeResult } from './fixture.ts'
+import { PersistentHapoalim } from './hapoalim.ts'
+import {
+  MacOsKeychainStore,
+  deleteIngestConfigFromStore,
+  deleteProviderCredentialsFromStore,
+  listConfiguredProviders,
+  loadIngestConfig,
+  loadProviderCredentials,
+  saveIngestConfigToStore,
+  saveProviderCredentialsToStore,
+} from './keychain.ts'
+import { sanitizeScraperResultToPayload } from './payload.ts'
+import {
+  assertValidProvider,
+  ensureProviderProfileDir,
+  getBrowserSessionStatus as getSessionStatus,
+  getDefaultProfileBaseDir,
+  resetBrowserSession as resetSession,
+} from './session.ts'
+import type { SyncKind, SyncPlanResponse } from '@famfin/shared'
+import type {
+  ScraperCredentials,
+  ScraperOptions,
+  ScraperScrapingResult,
+} from 'israeli-bank-scrapers'
+import type { PersistentHapoalimOptions } from './hapoalim.ts'
+import type {
+  CollectorApi,
+  KeychainConfigStatus,
+  ProviderDescriptor,
+  RawIngestionProvider,
+  RunSyncOptions,
+  RunSyncResult,
+  SyncProgressEvent,
+} from './index.ts'
+import type { SecretStore } from './keychain.ts'
+import type { BrowserSessionStatus } from './session.ts'
+
+export interface ScraperLike {
+  scrape(credentials: ScraperCredentials): Promise<ScraperScrapingResult>
+  onProgress(
+    callback: (
+      companyId: CompanyTypes,
+      event: { type: ScraperProgressTypes },
+    ) => void,
+  ): void
+}
+
+export interface CreateCollectorOptions {
+  secretStore?: SecretStore
+  profileBaseDir?: string
+  fetchFn?: typeof fetch
+  createScraperFn?: typeof createScraper
+  createHapoalimScraperFn?: (options: PersistentHapoalimOptions) => ScraperLike
+  now?: () => Date
+}
+
+function formatIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10)
+}
+
+function subtractDaysIso(now: Date, days: number): string {
+  return formatIsoDate(new Date(now.getTime() - days * 86_400_000))
+}
+
+function subtractMonthsIso(now: Date, months: number): string {
+  const copy = new Date(now.getTime())
+  copy.setUTCMonth(copy.getUTCMonth() - months)
+  return formatIsoDate(copy)
+}
+
+function clearRecord(record: Record<string, unknown>): void {
+  for (const key of Object.keys(record)) {
+    record[key] = ''
+    delete record[key]
+  }
+}
+
+export function createCollector(
+  options: CreateCollectorOptions = {},
+): CollectorApi {
+  const secretStore: SecretStore =
+    options.secretStore ?? new MacOsKeychainStore()
+  const profileBaseDir = options.profileBaseDir ?? getDefaultProfileBaseDir()
+  const fetchFn = options.fetchFn
+  const createScraperFn = options.createScraperFn ?? createScraper
+  const createHapoalimScraperFn =
+    options.createHapoalimScraperFn ??
+    ((hapoalimOptions: PersistentHapoalimOptions) =>
+      new PersistentHapoalim(hapoalimOptions))
+  const nowFn = options.now ?? (() => new Date())
+
+  function listProviders(): ProviderDescriptor[] {
+    return RAW_INGESTION_PROVIDERS.map((id) => {
+      const info = SCRAPERS[id as CompanyTypes]
+      return {
+        id,
+        name: info.name,
+        loginFields: [...info.loginFields],
+        supportsPersistentSession: id === 'hapoalim',
+        supportsManualLogin: id === 'hapoalim',
+      }
+    })
+  }
+
+  async function getConfigStatus(): Promise<KeychainConfigStatus> {
+    const [ingestConfig, configuredProviders] = await Promise.all([
+      loadIngestConfig(secretStore),
+      listConfiguredProviders(secretStore),
+    ])
+    return {
+      hasIngestToken: Boolean(ingestConfig?.token),
+      ingestUrl: ingestConfig?.url ?? null,
+      configuredProviders,
+    }
+  }
+
+  async function saveIngestConfig(config: {
+    token: string
+    url: string
+  }): Promise<void> {
+    const validatedUrl = validateIngestEndpointUrl(config.url)
+    const token = config.token.trim()
+    if (!token) {
+      throw new Error('Ingestion token is required')
+    }
+    await saveIngestConfigToStore(secretStore, {
+      token,
+      url: validatedUrl.toString(),
+    })
+  }
+
+  async function deleteIngestConfig(): Promise<void> {
+    await deleteIngestConfigFromStore(secretStore)
+  }
+
+  async function saveProviderCredentials(
+    provider: RawIngestionProvider,
+    credentials: Record<string, string>,
+  ): Promise<void> {
+    assertValidProvider(provider)
+    const sanitized: Record<string, string> = {}
+    for (const [key, value] of Object.entries(credentials)) {
+      if (typeof value === 'string' && value.length > 0) {
+        sanitized[key] = value
+      }
+    }
+    if (Object.keys(sanitized).length === 0) {
+      throw new Error(`No credentials provided for ${provider}`)
+    }
+    await saveProviderCredentialsToStore(secretStore, provider, sanitized)
+  }
+
+  async function deleteProviderCredentials(
+    provider: RawIngestionProvider,
+  ): Promise<void> {
+    assertValidProvider(provider)
+    await deleteProviderCredentialsFromStore(secretStore, provider)
+  }
+
+  async function getBrowserSessionStatus(
+    provider: RawIngestionProvider,
+  ): Promise<BrowserSessionStatus> {
+    return getSessionStatus(provider, profileBaseDir)
+  }
+
+  async function resetBrowserSession(
+    provider: RawIngestionProvider,
+  ): Promise<void> {
+    await resetSession(provider, profileBaseDir)
+  }
+
+  async function fetchSyncPlan(
+    provider?: RawIngestionProvider,
+  ): Promise<SyncPlanResponse> {
+    if (provider) {
+      assertValidProvider(provider)
+    }
+    const ingestConfig = await loadIngestConfig(secretStore)
+    if (!ingestConfig || !ingestConfig.token || !ingestConfig.url) {
+      throw new Error(
+        'Ingestion config is not set. Save ingest URL and token first.',
+      )
+    }
+    return fetchSyncPlanHttp({
+      ingestUrl: ingestConfig.url,
+      token: ingestConfig.token,
+      provider,
+      fetchFn,
+    })
+  }
+
+  async function runSync(runOptions: RunSyncOptions): Promise<RunSyncResult> {
+    const { provider } = runOptions
+    assertValidProvider(provider)
+
+    const emit = (
+      stage: SyncProgressEvent['stage'],
+      message: string,
+    ): void => {
+      runOptions.onProgress?.({ provider, stage, message })
+    }
+
+    try {
+      const mode = runOptions.mode ?? 'auto'
+      const dryRun = Boolean(runOptions.dryRun)
+      const batchId = runOptions.batchId ?? randomUUID()
+      if (!/^[A-Za-z0-9._:-]{8,128}$/.test(batchId)) {
+        throw new Error(
+          'Invalid batchId. Use 8 to 128 letters, digits or ._:-',
+        )
+      }
+      if (
+        runOptions.startDate !== undefined &&
+        !z.iso.date().safeParse(runOptions.startDate).success
+      ) {
+        throw new Error('Invalid startDate. Expected YYYY-MM-DD.')
+      }
+
+      emit('planning', `Planning sync for ${provider}`)
+
+      const ingestConfig = await loadIngestConfig(secretStore)
+      if (!dryRun && (!ingestConfig || !ingestConfig.token || !ingestConfig.url)) {
+        throw new Error(
+          'Ingestion config is not set. Save ingest URL and token first.',
+        )
+      }
+
+      const now = nowFn()
+      let syncKind: SyncKind = 'incremental'
+      let startDate = runOptions.startDate ?? subtractDaysIso(now, 30)
+      let futureMonthsToScrape = runOptions.futureMonthsToScrape
+
+      if (mode === 'fixture') {
+        syncKind = 'manual_import'
+      } else if (mode === 'backfill') {
+        syncKind = 'backfill'
+        startDate =
+          runOptions.startDate ?? subtractMonthsIso(now, DEFAULT_BACKFILL_MONTHS)
+        futureMonthsToScrape =
+          runOptions.futureMonthsToScrape ??
+          (CARD_PROVIDERS.has(provider) ? DEFAULT_FUTURE_MONTHS : 0)
+      } else if (mode === 'incremental') {
+        syncKind = 'incremental'
+      } else if (mode === 'auto' && !runOptions.startDate && ingestConfig) {
+        const plan = await fetchSyncPlanHttp({
+          ingestUrl: ingestConfig.url,
+          token: ingestConfig.token,
+          provider,
+          fetchFn,
+        })
+        const providerPlan = plan.providers.find(
+          (entry) => entry.provider === provider,
+        )
+        if (providerPlan) {
+          syncKind = providerPlan.recommendedSync.kind
+          startDate = providerPlan.recommendedSync.startDate
+          futureMonthsToScrape =
+            runOptions.futureMonthsToScrape ??
+            providerPlan.recommendedSync.futureMonthsToScrape
+        }
+      }
+
+      let scrapeResult: ScraperScrapingResult
+      if (mode === 'fixture') {
+        emit('scraping', `Generating fixture data for ${provider}`)
+        scrapeResult = buildFixtureScrapeResult(provider, new Date(startDate))
+      } else {
+        scrapeResult = await runLiveScrape({
+          provider,
+          startDate: new Date(startDate),
+          futureMonthsToScrape,
+          manualLogin: Boolean(runOptions.manualLogin),
+          emit,
+        })
+      }
+
+      const payload = sanitizeScraperResultToPayload({
+        batchId,
+        provider,
+        mode: mode === 'fixture' ? 'fixture' : 'live',
+        collectorVersion: collectorPackage.version,
+        startDate,
+        scrapedAt: nowFn().toISOString(),
+        futureMonthsToScrape,
+        combineInstallments: false,
+        scrapeResult,
+      })
+
+      const accountCount = payload.accounts.length
+      const transactionCount = payload.accounts.reduce(
+        (sum, account) => sum + account.txns.length,
+        0,
+      )
+      const futureDebitCount = payload.futureDebits?.length ?? 0
+
+      if (dryRun) {
+        emit('completed', `Dry run completed for ${provider}`)
+        return {
+          status: 'dry-run',
+          provider,
+          syncKind,
+          startDate,
+          batchId: payload.batchId,
+          accountCount,
+          transactionCount,
+          futureDebitCount,
+        }
+      }
+
+      emit('uploading', `Uploading sanitized batch for ${provider}`)
+      const uploaded = await uploadRawIngestion({
+        ingestUrl: ingestConfig!.url,
+        token: ingestConfig!.token,
+        payload,
+        fetchFn,
+      })
+
+      emit('completed', `Sync completed for ${provider}`)
+      return {
+        status: uploaded.status,
+        provider,
+        syncKind,
+        startDate,
+        batchId: uploaded.batchId,
+        accountCount: uploaded.accountCount,
+        transactionCount: uploaded.transactionCount,
+        futureDebitCount,
+        receivedAt: uploaded.receivedAt,
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unexpected sync error'
+      emit('failed', message)
+      throw error
+    }
+  }
+
+  async function runLiveScrape(params: {
+    provider: RawIngestionProvider
+    startDate: Date
+    futureMonthsToScrape?: number
+    manualLogin: boolean
+    emit: (stage: SyncProgressEvent['stage'], message: string) => void
+  }): Promise<ScraperScrapingResult> {
+    const { provider, startDate, futureMonthsToScrape, manualLogin, emit } =
+      params
+
+    if (manualLogin && provider !== 'hapoalim') {
+      throw new Error('Manual login is only supported for hapoalim')
+    }
+
+    let credentialsCopy: Record<string, string> | null = null
+    if (!manualLogin) {
+      const stored = await loadProviderCredentials(secretStore, provider)
+      if (!stored) {
+        throw new Error(
+          `No credentials stored for ${provider}. Save credentials before syncing.`,
+        )
+      }
+      credentialsCopy = { ...stored }
+    }
+
+    let stage = 'opening the bank'
+    let result: ScraperScrapingResult
+
+    const onScraperProgress = (
+      _company: CompanyTypes,
+      event: { type: ScraperProgressTypes },
+    ) => {
+      if (event.type === ScraperProgressTypes.LoggingIn) {
+        stage = 'waiting for sign-in'
+        emit('logging_in', `Signing in to ${provider}`)
+      } else if (event.type === ScraperProgressTypes.LoginSuccess) {
+        stage = 'loading account data after sign-in'
+        emit('scraping', `Fetching accounts and transactions from ${provider}`)
+      }
+    }
+
+    try {
+      emit('opening_browser', `Opening browser for ${provider}`)
+
+      if (provider === 'hapoalim') {
+        const userDataDir = await ensureProviderProfileDir(
+          'hapoalim',
+          profileBaseDir,
+        )
+        const scraper = createHapoalimScraperFn({
+          companyId: CompanyTypes.hapoalim,
+          startDate,
+          futureMonthsToScrape,
+          combineInstallments: false,
+          verbose: false,
+          showBrowser: true,
+          includeRawTransaction: false,
+          userDataDir,
+          manualLogin,
+          onWaitingForSms: () => {
+            emit(
+              'waiting_for_sms',
+              'Waiting for SMS verification in the browser window',
+            )
+          },
+        })
+        scraper.onProgress(onScraperProgress)
+        const creds = (credentialsCopy ?? {
+          userCode: '',
+          password: '',
+        }) as unknown as ScraperCredentials
+        result = await scraper.scrape(creds)
+      } else {
+        const settings: ScraperOptions = {
+          companyId: provider as CompanyTypes,
+          startDate,
+          futureMonthsToScrape,
+          combineInstallments: false,
+          verbose: false,
+          showBrowser: false,
+          includeRawTransaction: false,
+        }
+        const scraper = createScraperFn(settings)
+        scraper.onProgress(onScraperProgress)
+        result = await scraper.scrape(
+          credentialsCopy as unknown as ScraperCredentials,
+        )
+      }
+    } catch {
+      throw new Error(
+        `Bank collection failed while ${stage}. No records uploaded.`,
+      )
+    } finally {
+      if (credentialsCopy) {
+        clearRecord(credentialsCopy)
+      }
+    }
+
+    if (!result.success) {
+      const code =
+        result.errorType &&
+        Object.values(ScraperErrorTypes).includes(result.errorType)
+          ? result.errorType
+          : 'UNKNOWN_ERROR'
+      throw new Error(
+        `Bank collection failed while ${stage} (${code}). No records uploaded.`,
+      )
+    }
+
+    return result
+  }
+
+  return {
+    listProviders,
+    getConfigStatus,
+    saveIngestConfig,
+    deleteIngestConfig,
+    saveProviderCredentials,
+    deleteProviderCredentials,
+    getBrowserSessionStatus,
+    resetBrowserSession,
+    fetchSyncPlan,
+    runSync,
+  }
+}

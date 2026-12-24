@@ -77,3 +77,11 @@ This extends [D07](#d07--compare-the-experience-before-choosing-technology). We 
 **Project direction.** FamFin stays a web app. A small local CLI uses Israeli Bank Scrapers to collect financial records and sends them through an ingestion API to Convex. Keep the original financial details so FamFin can revisit how it interpreted them. Categorization, reconciliation and projections belong on the FamFin side.
 
 **First increment.** A user initiates one collection. The companion sends account and transaction data from a successful result. Bank credentials, one-time codes, browser sessions and diagnostic output stay out of the payload. A separate ingestion credential authorizes writes. Use fictional records to verify the path locally. Defer scheduling, a persistent local queue and SQLite until a concrete need emerges.
+
+### D16 · Monorepo structure, Electron companion and macOS Keychain
+
+**Project direction.** Organize the repository as an npm workspaces monorepo (`apps/web`, `apps/companion`, `packages/shared`, `packages/collector`, `packages/cli`, with `convex/` at root). Build the local companion as an Electron desktop app using React, TanStack Router SPA, TanStack Query and shadcn (Base UI, Hebrew RTL) over a hardened IPC bridge (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`). Store bank credentials and `FAMFIN_INGEST_TOKEN` in macOS Keychain (piped via `security -i` stdin so secrets never appear in argv), and persist Hapoalim's trusted-device browser profile locally under `0700` permissions with explicit reset support.
+
+### D17 · Metadata-only sync plan and Stage 2 reconciliation in Convex
+
+**Project direction.** Keep the local companion stateless regarding sync history. Before collecting, it queries `GET /api/v1/sync-plan` (authenticated with `FAMFIN_INGEST_TOKEN`, returning only sync dates and recommended backfill vs. incremental overlap windows—never financial records). Convex remains the operational store: immutable `rawIngestionBatches` trigger asynchronous Stage 2 reconciliation (`reconcileBatch`) into `normalizedAccounts` and `normalizedTransactions`, deduplicating overlapping batches, upgrading `pending` to `completed` in place, tracking coverage dates, and keeping household annotations separate from bank-sourced facts.

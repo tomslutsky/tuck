@@ -1,0 +1,22 @@
+{
+  "name": "@famfin/collector",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@famfin/shared": "*",
+    "israeli-bank-scrapers": "^6.13.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0"
+  },
+  "engines": {
+    "node": ">=22.22.2"
+  }
+}

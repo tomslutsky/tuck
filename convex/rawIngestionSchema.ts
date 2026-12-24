@@ -1,6 +1,6 @@
 import { v } from 'convex/values'
-import { RAW_INGESTION_PROVIDERS } from '../shared/rawIngestion'
-import type { RawIngestionPayload } from '../shared/rawIngestion'
+import { RAW_INGESTION_PROVIDERS } from '../packages/shared/src/rawIngestion'
+import type { RawIngestionPayload } from '../packages/shared/src/rawIngestion'
 
 export const providerValidator = v.union(
   ...RAW_INGESTION_PROVIDERS.map((provider) => v.literal(provider)),
@@ -76,6 +76,25 @@ export const rawAccountFields = {
 export const rawAccountInputValidator = v.object({
   ...rawAccountFields,
   txns: v.array(rawTransactionInputValidator),
+})
+
+export const reconciliationStatusValidator = v.union(
+  v.literal('pending'),
+  v.literal('done'),
+  v.literal('failed'),
+)
+
+export const reconciliationStatsValidator = v.object({
+  inserted: v.number(),
+  updated: v.number(),
+  unchanged: v.number(),
+  accountsUpdated: v.number(),
+})
+
+export const householdAnnotationValidator = v.object({
+  category: v.optional(v.string()),
+  notes: v.optional(v.string()),
+  excluded: v.optional(v.boolean()),
 })
 
 function canonicalizeValue(value: unknown): unknown {

@@ -1,6 +1,6 @@
 # FamFin · Project status
 
-**24 December 2026 · First ingestion increment**
+**24 December 2026 · Monorepo, Electron companion and Stage 2 reconciliation**
 
 [Domain model](DOMAIN_MODEL.md) · [Architecture options](ARCHITECTURE_OPTIONS.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
@@ -10,13 +10,15 @@ The [reviewed v1 scope](PRD.md#8-release-boundaries-and-validation) has a candid
 
 **Working direction** — [A financial workspace with help in context](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The household can work directly or through conversation. The assistant notices consequential changes and brings them into the relevant comparison. The default opening screen is provisional.
 
-**Current focus** — [Local companion and ingestion API](DECISIONS.md#d15--web-workspace-with-a-local-collection-companion). The companion supports interactive Hapoalim sign-in for SMS verification. The next proposed check is to verify coverage before relying on the results for a financial view. Raw financial records belong in Convex. Bank login information stays on the device.
+**Current focus** — [Monorepo, Electron companion and Keychain](DECISIONS.md#d16--monorepo-structure-electron-companion-and-macos-keychain) and [Sync plan and Stage 2 reconciliation](DECISIONS.md#d17--metadata-only-sync-plan-and-stage-2-reconciliation-in-convex). The repository now runs as an npm workspaces monorepo (`apps/web`, `apps/companion`, `packages/shared`, `packages/collector`, `packages/cli`, `convex/`). Convex exposes `GET /api/v1/sync-plan` (metadata-only) and automatically reconciles raw batches into deduplicated `normalizedAccounts` and `normalizedTransactions`. The Electron companion (`npm run dev:companion`) provides a Hebrew RTL TanStack Router SPA over macOS Keychain storage and a persistent `0700` Hapoalim browser profile. Raw financial records belong in Convex. Bank login information and browser sessions stay on the device.
 
 ## Active work
 
 | Work | Owner | State | Completion check |
 | --- | --- | --- | --- |
 | CLI and ingestion API | Neon | [Scaffold complete](../packages/cli/README.md) | Upload a fictional collection without a bank login. Preserve original financial details. |
+| Monorepo, Electron companion & Keychain | Coordinator + subagents | Verified locally (53/53 tests, web & companion builds pass) | Launch `npm run dev:companion`, save ingest config in Keychain, run fixture dry-run and test Hapoalim persistent profile live. |
+| Sync plan & Stage 2 reconciliation | Coordinator + subagents | Verified locally (19/19 Convex tests pass) | Reconcile overlapping backfill + incremental batches, upgrade `pending` → `completed`, preserve household overlays, and return metadata-only sync plans. |
 | Ingestion verification | Coordinator | Verified locally with fictional records | Check that unauthorized and malformed requests store nothing, retries are safe and the web app still builds. |
 | Live collection | Coordinator | Live import verified locally | [Manual sign-in](../packages/cli/README.md#bank-hapoalim-with-sms-verification) works through collection and storage. Comparing the import against a bank statement remains open. |
 | Ordinary month and an open choice | Coordinator | [Worked example](ux/ORDINARY_MONTH.md#when-a-statement-changes-a-saved-decision) | Separate the reserve breach in a trial from the adopted plan. |

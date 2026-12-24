@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto'
-import { parseArgs } from 'node:util'
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { z } from 'zod'
+import { parseArgs } from 'node:util'
+import { fetchSyncPlan, resetBrowserSession } from '@famfin/collector'
 import { CompanyTypes, SCRAPERS } from 'israeli-bank-scrapers'
 import collectorPackage from 'israeli-bank-scrapers/package.json' with { type: 'json' }
+import { z } from 'zod'
 import {
   getProviderCredentialEnvVars,
   resolveProviderCredentials,
@@ -15,12 +16,15 @@ import { sanitizeScraperResultToPayload } from './payload.ts'
 import { runProviderScrape } from './scraper.ts'
 import { validateIngestEndpointUrl } from './security.ts'
 import { uploadRawIngestionPayload } from './upload.ts'
+import type { RawIngestionProvider } from '@famfin/collector'
 import type { CreateScraperFn } from './scraper.ts'
 
 export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
   const options = {
     help: { type: 'boolean', short: 'h' },
     'list-providers': { type: 'boolean' },
+    'sync-plan': { type: 'boolean' },
+    'reset-session': { type: 'boolean' },
     fixture: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
     'manual-login': { type: 'boolean' },
@@ -39,9 +43,23 @@ export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
       'Invalid arguments. Use --help. Never pass credentials on the command line.',
     )
   }
+
   const provider =
     flags.provider ?? (flags.fixture ? CompanyTypes.hapoalim : undefined)
-  if (
+
+  if (flags['sync-plan']) {
+    if (provider !== undefined && !Object.hasOwn(SCRAPERS, provider)) {
+      throw new Error(
+        'Select a valid --provider (see --list-providers), or omit --provider for all providers.',
+      )
+    }
+  } else if (flags['reset-session']) {
+    if (!provider || !Object.hasOwn(SCRAPERS, provider)) {
+      throw new Error(
+        '--reset-session requires a valid --provider (see --list-providers).',
+      )
+    }
+  } else if (
     !flags.help &&
     !flags['list-providers'] &&
     (!provider || !Object.hasOwn(SCRAPERS, provider))
@@ -50,6 +68,7 @@ export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
       'Select a valid --provider (see --list-providers), or use --fixture.',
     )
   }
+
   if (
     flags['manual-login'] &&
     (flags.fixture || provider !== CompanyTypes.hapoalim)
@@ -73,6 +92,8 @@ export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
   return {
     help: flags.help,
     listProviders: flags['list-providers'],
+    syncPlan: flags['sync-plan'],
+    resetSession: flags['reset-session'],
     provider: provider as CompanyTypes,
     fixture: flags.fixture,
     dryRun: flags['dry-run'],
@@ -92,6 +113,8 @@ export function formatHelpText(): string {
     '  npm run cli -- --provider <id> [--start-date YYYY-MM-DD] [--future-months N] [--batch-id ID] [--dry-run]',
     '  npm run cli -- --provider hapoalim --manual-login --dry-run',
     '  npm run cli -- --fixture [--provider <id>] [--batch-id ID] [--dry-run]',
+    '  npm run cli -- --sync-plan [--provider <id>]',
+    '  npm run cli -- --reset-session --provider <id>',
     '  npm run cli -- --list-providers',
     '',
     'Environment variables:',
@@ -126,6 +149,7 @@ export interface RunCliDependencies {
   createScraperFn?: CreateScraperFn
   prompt?: (label: string, options: { secret: boolean }) => Promise<string>
   now?: () => Date
+  profileBaseDir?: string
 }
 
 export async function runCli(
@@ -162,6 +186,45 @@ export async function runCli(
 
   const { provider } = options
   const endpointUrl = env.FAMFIN_INGEST_URL ?? ''
+
+  if (options.resetSession) {
+    try {
+      await resetBrowserSession(
+        provider as RawIngestionProvider,
+        deps.profileBaseDir,
+      )
+      stdout(JSON.stringify({ status: 'reset', provider }))
+      return 0
+    } catch (error) {
+      stderr(
+        `Error: ${error instanceof Error ? error.message : 'Unexpected error'}`,
+      )
+      return 1
+    }
+  }
+
+  if (options.syncPlan) {
+    try {
+      validateIngestEndpointUrl(endpointUrl)
+      if (!ingestToken) {
+        throw new Error('Set FAMFIN_INGEST_TOKEN before fetching sync plan.')
+      }
+      const plan = await fetchSyncPlan({
+        ingestUrl: endpointUrl,
+        token: ingestToken,
+        provider: provider as RawIngestionProvider | undefined,
+        fetchFn: deps.fetchFn,
+      })
+      stdout(JSON.stringify(plan))
+      return 0
+    } catch (error) {
+      stderr(
+        `Error: ${error instanceof Error ? error.message : 'Unexpected error'}`,
+      )
+      return 1
+    }
+  }
+
   try {
     if (!options.dryRun) {
       validateIngestEndpointUrl(endpointUrl)

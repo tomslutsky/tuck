@@ -14,6 +14,14 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          name: 'collector',
+          include: ['packages/collector/src/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: 'cli',
           include: ['packages/cli/src/**/*.test.ts'],
           environment: 'node',

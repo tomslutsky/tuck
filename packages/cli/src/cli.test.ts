@@ -488,4 +488,92 @@ describe('CLI live and fixture flows', () => {
     expect(exit).toBe(1)
     expect(errors.join('')).not.toContain('fake-cookie')
   })
+
+  it('supports --sync-plan and --reset-session flags', async () => {
+    const stdoutLines: Array<string> = []
+    const stderrLines: Array<string> = []
+
+    const mockFetch = ((input: Parameters<typeof fetch>[0]) => {
+      expect(String(input)).toBe(
+        'https://demo.convex.site/api/v1/sync-plan?provider=hapoalim',
+      )
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            generatedAt: 1735030800000,
+            providers: [
+              {
+                provider: 'hapoalim',
+                lastSuccessfulSyncAt: null,
+                earliestCoveredDate: null,
+                latestCoveredDate: null,
+                batchCount: 0,
+                recommendedSync: {
+                  kind: 'backfill',
+                  startDate: '2025-12-24',
+                  futureMonthsToScrape: 0,
+                  overlapDays: 14,
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+    }) as typeof fetch
+
+    const syncPlanExit = await runCli(
+      ['--sync-plan', '--provider', 'hapoalim'],
+      {
+        env: {
+          FAMFIN_INGEST_URL: 'https://demo.convex.site/api/v1/raw-ingestions',
+          FAMFIN_INGEST_TOKEN: 'sync-plan-token',
+        },
+        fetchFn: mockFetch,
+        stdout: (line) => stdoutLines.push(line),
+        stderr: (line) => stderrLines.push(line),
+      },
+    )
+    expect(stderrLines).toEqual([])
+    expect(syncPlanExit).toBe(0)
+    expect(JSON.parse(stdoutLines[0])).toMatchObject({
+      generatedAt: 1735030800000,
+    })
+
+    const { mkdtemp, rm } = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { ensureProviderProfileDir, getBrowserSessionStatus } = await import(
+      '@famfin/collector'
+    )
+    const tmpBase = await mkdtemp(
+      path.join(os.tmpdir(), 'famfin-cli-reset-test-'),
+    )
+    try {
+      await ensureProviderProfileDir('hapoalim', tmpBase)
+      expect(
+        (await getBrowserSessionStatus('hapoalim', tmpBase)).exists,
+      ).toBe(true)
+
+      const resetOut: Array<string> = []
+      const resetExit = await runCli(
+        ['--reset-session', '--provider', 'hapoalim'],
+        {
+          profileBaseDir: tmpBase,
+          stdout: (line) => resetOut.push(line),
+          stderr: (line) => stderrLines.push(line),
+        },
+      )
+      expect(resetExit).toBe(0)
+      expect(JSON.parse(resetOut[0])).toEqual({
+        status: 'reset',
+        provider: 'hapoalim',
+      })
+      expect(
+        (await getBrowserSessionStatus('hapoalim', tmpBase)).exists,
+      ).toBe(false)
+    } finally {
+      await rm(tmpBase, { recursive: true, force: true })
+    }
+  })
 })

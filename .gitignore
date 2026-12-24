@@ -17,6 +17,9 @@ node_modules
 /public/build
 /dist/
 /dist-ssr/
+apps/*/dist/
+apps/*/out/
+apps/*/release/
 
 # Sentry Config File
 .env.sentry-build-plugin

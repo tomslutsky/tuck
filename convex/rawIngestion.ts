@@ -2,7 +2,7 @@ import { v } from 'convex/values'
 import {
   MAX_REQUEST_BODY_BYTES,
   rawIngestionPayloadSchema,
-} from '../shared/rawIngestion'
+} from '../packages/shared/src/rawIngestion'
 import { env, httpAction, internalMutation } from './_generated/server'
 import { internal } from './_generated/api'
 import {
@@ -73,6 +73,7 @@ export const persistRawIngestionBatch = internalMutation({
       accountCount,
       transactionCount,
       futureDebits: args.futureDebits,
+      reconciliationStatus: 'pending',
     })
 
     for (const { txns, ...account } of args.accounts) {
@@ -98,6 +99,10 @@ export const persistRawIngestionBatch = internalMutation({
         })
       }
     }
+
+    await ctx.scheduler.runAfter(0, internal.reconciliation.reconcileBatch, {
+      batchDocId,
+    })
 
     return {
       status: 'ingested' as const,

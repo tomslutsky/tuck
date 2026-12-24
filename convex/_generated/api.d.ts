@@ -12,6 +12,8 @@ import type * as http from "../http.js";
 import type * as myFunctions from "../myFunctions.js";
 import type * as rawIngestion from "../rawIngestion.js";
 import type * as rawIngestionSchema from "../rawIngestionSchema.js";
+import type * as reconciliation from "../reconciliation.js";
+import type * as syncPlan from "../syncPlan.js";
 
 import type {
   ApiFromModules,
@@ -24,6 +26,8 @@ declare const fullApi: ApiFromModules<{
   myFunctions: typeof myFunctions;
   rawIngestion: typeof rawIngestion;
   rawIngestionSchema: typeof rawIngestionSchema;
+  reconciliation: typeof reconciliation;
+  syncPlan: typeof syncPlan;
 }>;
 
 /**

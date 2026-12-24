@@ -22,7 +22,7 @@ import {
   FieldLabel,
 } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
-import { api } from '../../convex/_generated/api'
+import { api } from '../../../../convex/_generated/api'
 
 export const Route = createFileRoute('/')({ component: Home })
 
