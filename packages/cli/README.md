@@ -33,6 +33,14 @@ Run `npm ci` and `npm run dev`. In another terminal, check that the selected Con
 
 The CLI loads its own ignored `packages/cli/.env.local`. Keep the write token out of `VITE_*`, source control and command arguments. The matching Convex deployment variable is server-only. Without it, the endpoint returns HTTP 503. Only use a deployment dedicated to one household. Anyone with this token can submit records.
 
+## Bank Hapoalim with SMS verification
+
+```sh
+npm run cli -- --provider hapoalim --manual-login --dry-run
+```
+
+A temporary browser opens. Check that you are on `https://login.bankhapoalim.co.il`, sign in and enter any new verification code directly on the bank page. Leave the account homepage open. The CLI allows three minutes to reach it, then collects and closes the window. It skips the terminal credential prompts and ignores bank credential environment variables. A dry run prints counts and skips the upload. Closing the window cancels sign-in.
+
 ## Collect from one provider
 
 ```sh

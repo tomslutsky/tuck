@@ -23,6 +23,7 @@ export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
     'list-providers': { type: 'boolean' },
     fixture: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
+    'manual-login': { type: 'boolean' },
     provider: { type: 'string' },
     'start-date': { type: 'string' },
     'future-months': { type: 'string' },
@@ -49,6 +50,14 @@ export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
       'Select a valid --provider (see --list-providers), or use --fixture.',
     )
   }
+  if (
+    flags['manual-login'] &&
+    (flags.fixture || provider !== CompanyTypes.hapoalim)
+  ) {
+    throw new Error(
+      '--manual-login requires --provider hapoalim without --fixture.',
+    )
+  }
   const startDateIso =
     flags['start-date'] ??
     new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10)
@@ -67,6 +76,7 @@ export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
     provider: provider as CompanyTypes,
     fixture: flags.fixture,
     dryRun: flags['dry-run'],
+    manualLogin: flags['manual-login'],
     startDateIso,
     startDate: new Date(startDateIso),
     futureMonthsToScrape: months === undefined ? undefined : Number(months),
@@ -80,6 +90,7 @@ export function formatHelpText(): string {
     '',
     'Usage:',
     '  npm run cli -- --provider <id> [--start-date YYYY-MM-DD] [--future-months N] [--batch-id ID] [--dry-run]',
+    '  npm run cli -- --provider hapoalim --manual-login --dry-run',
     '  npm run cli -- --fixture [--provider <id>] [--batch-id ID] [--dry-run]',
     '  npm run cli -- --list-providers',
     '',
@@ -162,18 +173,25 @@ export async function runCli(
         'Unset DEBUG and NODE_DEBUG before using bank credentials.',
       )
     }
+    if (options.manualLogin) {
+      stderr(
+        'Sign in at login.bankhapoalim.co.il in the new browser window. Complete any verification there and leave the account homepage open. Waiting up to 3 minutes.',
+      )
+    }
     const scrapeResult = options.fixture
       ? createFictionalScrapeResult(provider, options.startDate)
       : await runProviderScrape({
           provider,
           startDate: options.startDate,
           futureMonthsToScrape: options.futureMonthsToScrape,
-          resolved: await resolveProviderCredentials({
-            provider,
-            env,
-            isTTY: deps.isTTY ?? Boolean(process.stdin.isTTY),
-            prompt: deps.prompt,
-          }),
+          resolved: options.manualLogin
+            ? undefined
+            : await resolveProviderCredentials({
+                provider,
+                env,
+                isTTY: deps.isTTY ?? Boolean(process.stdin.isTTY),
+                prompt: deps.prompt,
+              }),
           createScraperFn: deps.createScraperFn,
         })
 
