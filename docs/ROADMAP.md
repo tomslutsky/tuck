@@ -19,8 +19,8 @@ For each example, describe what the person sees and does, identify the distincti
 | Product definition | V1 scope reviewed | Revisit the scope if a concrete experience exposes a gap in the PRD. |
 | Product and model discovery | Active | Follow an ordinary month and a consequential decision across visits. Identify what must remain true across views, corrections, trials and incomplete evidence. |
 | Technical model and architecture | [Model drafted](DOMAIN_MODEL.md) · [Options compared](ARCHITECTURE_OPTIONS.md) | Test representations against the worked examples. Clarify evidence removal and other trade-offs before choosing an approach. |
-| Implementation planning | Later | Translate each release milestone into bounded assignments with acceptance checks, dependencies and ownership. |
-| Delivery and household validation | Later | Demonstrate each milestone on its own, then validate the complete release on repeat visits. |
+| Implementation planning | In small increments | Translate each release milestone into bounded assignments with acceptance checks, dependencies and ownership. |
+| Delivery and household validation | [Local ingestion scaffold](../packages/cli/README.md) tested with fictional data. Household validation pending. | Demonstrate each milestone on its own, then validate the complete release on repeat visits. |
 
 ## Discovery sequence
 

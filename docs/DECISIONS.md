@@ -69,3 +69,11 @@ This extends [D07](#d07--compare-the-experience-before-choosing-technology). We 
 **Project direction.** Tom chose Convex with TanStack Start, shadcn on Base UI and [TanStack Form](https://ui.shadcn.com/docs/forms/tanstack-form). Use npm and Zod for the starter. Run locally with `npm run dev`.
 
 **Working choice.** The [Nova preset](https://ui.shadcn.com/create?preset=b5cSnHFui) pairs Mist surfaces with Indigo actions and Teal charts. Inter and Heebo support mixed numbers and Hebrew text. Keep Hebrew reading direction consistent across the page and interactive controls.
+
+## 24 December 2026
+
+### D15 · Web workspace with a local collection companion
+
+**Project direction.** FamFin stays a web app. A small local CLI uses Israeli Bank Scrapers to collect financial records and sends them through an ingestion API to Convex. Keep the original financial details so FamFin can revisit how it interpreted them. Categorization, reconciliation and projections belong on the FamFin side.
+
+**First increment.** A user initiates one collection. The companion sends account and transaction data from a successful result. Bank credentials, one-time codes, browser sessions and diagnostic output stay out of the payload. A separate ingestion credential authorizes writes. Use fictional records to verify the path locally. Defer scheduling, a persistent local queue and SQLite until a concrete need emerges.

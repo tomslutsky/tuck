@@ -8,7 +8,10 @@
  * @module
  */
 
+import type * as http from "../http.js";
 import type * as myFunctions from "../myFunctions.js";
+import type * as rawIngestion from "../rawIngestion.js";
+import type * as rawIngestionSchema from "../rawIngestionSchema.js";
 
 import type {
   ApiFromModules,
@@ -17,7 +20,10 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  http: typeof http;
   myFunctions: typeof myFunctions;
+  rawIngestion: typeof rawIngestion;
+  rawIngestionSchema: typeof rawIngestionSchema;
 }>;
 
 /**

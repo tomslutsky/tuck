@@ -1,0 +1,266 @@
+#!/usr/bin/env node
+import { randomUUID } from 'node:crypto'
+import { parseArgs } from 'node:util'
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { z } from 'zod'
+import { CompanyTypes, SCRAPERS } from 'israeli-bank-scrapers'
+import collectorPackage from 'israeli-bank-scrapers/package.json' with { type: 'json' }
+import {
+  getProviderCredentialEnvVars,
+  resolveProviderCredentials,
+} from './credentials.ts'
+import { createFictionalScrapeResult } from './fixture.ts'
+import { sanitizeScraperResultToPayload } from './payload.ts'
+import { runProviderScrape } from './scraper.ts'
+import { validateIngestEndpointUrl } from './security.ts'
+import { uploadRawIngestionPayload } from './upload.ts'
+import type { CreateScraperFn } from './scraper.ts'
+
+export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
+  const options = {
+    help: { type: 'boolean', short: 'h' },
+    'list-providers': { type: 'boolean' },
+    fixture: { type: 'boolean' },
+    'dry-run': { type: 'boolean' },
+    provider: { type: 'string' },
+    'start-date': { type: 'string' },
+    'future-months': { type: 'string' },
+    'batch-id': { type: 'string' },
+  } as const
+
+  // Never echo an unknown argument. It may contain credentials.
+  let flags
+  try {
+    flags = parseArgs({ args: [...argv], options }).values
+  } catch {
+    throw new Error(
+      'Invalid arguments. Use --help. Never pass credentials on the command line.',
+    )
+  }
+  const provider =
+    flags.provider ?? (flags.fixture ? CompanyTypes.hapoalim : undefined)
+  if (
+    !flags.help &&
+    !flags['list-providers'] &&
+    (!provider || !Object.hasOwn(SCRAPERS, provider))
+  ) {
+    throw new Error(
+      'Select a valid --provider (see --list-providers), or use --fixture.',
+    )
+  }
+  const startDateIso =
+    flags['start-date'] ??
+    new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10)
+  if (!z.iso.date().safeParse(startDateIso).success)
+    throw new Error('Use --start-date YYYY-MM-DD.')
+  const months = flags['future-months']
+  if (months !== undefined && (!/^\d+$/.test(months) || Number(months) > 24)) {
+    throw new Error('--future-months must be an integer from 0 to 24.')
+  }
+  const batchId = flags['batch-id'] ?? randomUUID()
+  if (!/^[A-Za-z0-9._:-]{8,128}$/.test(batchId))
+    throw new Error('Invalid --batch-id. Use 8 to 128 letters, digits or ._:-')
+  return {
+    help: flags.help,
+    listProviders: flags['list-providers'],
+    provider: provider as CompanyTypes,
+    fixture: flags.fixture,
+    dryRun: flags['dry-run'],
+    startDateIso,
+    startDate: new Date(startDateIso),
+    futureMonthsToScrape: months === undefined ? undefined : Number(months),
+    batchId,
+  }
+}
+
+export function formatHelpText(): string {
+  return [
+    'FamFin local raw financial ingestion CLI',
+    '',
+    'Usage:',
+    '  npm run cli -- --provider <id> [--start-date YYYY-MM-DD] [--future-months N] [--batch-id ID] [--dry-run]',
+    '  npm run cli -- --fixture [--provider <id>] [--batch-id ID] [--dry-run]',
+    '  npm run cli -- --list-providers',
+    '',
+    'Environment variables:',
+    '  FAMFIN_INGEST_URL       Convex HTTP ingestion endpoint URL (https://..., or http://localhost|127.0.0.1|::1)',
+    '  FAMFIN_INGEST_TOKEN     Server-only bearer token matching Convex FAMFIN_INGEST_TOKEN (never pass in argv)',
+    '  FAMFIN_CRED_*           Optional local credential overrides for live scrapes (or enter interactively on TTY)',
+    '',
+    'Security:',
+    '  - Bank credentials stay local. Never pass credentials or tokens as arguments.',
+    '  - Debug output, screenshots, and rawTransaction objects are disabled.',
+  ].join('\n')
+}
+
+export function formatProvidersList(): string {
+  const lines = ['Supported providers (israeli-bank-scrapers):']
+  for (const provider of Object.values(CompanyTypes)) {
+    const info = SCRAPERS[provider]
+    const envVars = getProviderCredentialEnvVars(provider)
+    lines.push(
+      `  ${provider.padEnd(18)} ${info.name.padEnd(22)} env: ${envVars.join(', ')}`,
+    )
+  }
+  return lines.join('\n')
+}
+
+export interface RunCliDependencies {
+  env?: Record<string, string | undefined>
+  isTTY?: boolean
+  stdout?: (line: string) => void
+  stderr?: (line: string) => void
+  fetchFn?: typeof fetch
+  createScraperFn?: CreateScraperFn
+  prompt?: (label: string, options: { secret: boolean }) => Promise<string>
+  now?: () => Date
+}
+
+export async function runCli(
+  argv: ReadonlyArray<string>,
+  deps: RunCliDependencies = {},
+): Promise<number> {
+  const env = deps.env ?? process.env
+  const stdout =
+    deps.stdout ?? ((line: string) => process.stdout.write(`${line}\n`))
+  const stderr =
+    deps.stderr ?? ((line: string) => process.stderr.write(`${line}\n`))
+  const nowFn = deps.now ?? (() => new Date())
+  const ingestToken = env.FAMFIN_INGEST_TOKEN?.trim() ?? ''
+
+  let options
+  try {
+    options = parseCliArgs(argv, nowFn())
+  } catch (error) {
+    stderr(
+      `Error: ${error instanceof Error ? error.message : 'Unexpected error'}`,
+    )
+    return 2
+  }
+
+  if (options.help) {
+    stdout(formatHelpText())
+    return 0
+  }
+
+  if (options.listProviders) {
+    stdout(formatProvidersList())
+    return 0
+  }
+
+  const { provider } = options
+  const endpointUrl = env.FAMFIN_INGEST_URL ?? ''
+  try {
+    if (!options.dryRun) {
+      validateIngestEndpointUrl(endpointUrl)
+      if (!ingestToken)
+        throw new Error('Set FAMFIN_INGEST_TOKEN before uploading.')
+    }
+    if (!options.fixture && (env.DEBUG || env.NODE_DEBUG)) {
+      throw new Error(
+        'Unset DEBUG and NODE_DEBUG before using bank credentials.',
+      )
+    }
+    const scrapeResult = options.fixture
+      ? createFictionalScrapeResult(provider, options.startDate)
+      : await runProviderScrape({
+          provider,
+          startDate: options.startDate,
+          futureMonthsToScrape: options.futureMonthsToScrape,
+          resolved: await resolveProviderCredentials({
+            provider,
+            env,
+            isTTY: deps.isTTY ?? Boolean(process.stdin.isTTY),
+            prompt: deps.prompt,
+          }),
+          createScraperFn: deps.createScraperFn,
+        })
+
+    const payload = sanitizeScraperResultToPayload({
+      batchId: options.batchId,
+      provider,
+      mode: options.fixture ? 'fixture' : 'live',
+      collectorVersion: collectorPackage.version,
+      startDate: options.startDateIso,
+      scrapedAt: nowFn().toISOString(),
+      futureMonthsToScrape: options.futureMonthsToScrape,
+      combineInstallments: false,
+      scrapeResult,
+    })
+
+    const transactionCount = payload.accounts.reduce(
+      (sum, account) => sum + account.txns.length,
+      0,
+    )
+
+    if (options.dryRun) {
+      stdout(
+        JSON.stringify({
+          status: 'dry-run',
+          mode: payload.source.mode,
+          provider: payload.source.provider,
+          batchId: payload.batchId,
+          accountCount: payload.accounts.length,
+          transactionCount,
+        }),
+      )
+      return 0
+    }
+
+    const result = await uploadRawIngestionPayload({
+      endpointUrl,
+      token: ingestToken,
+      payload,
+      fetchFn: deps.fetchFn,
+    })
+
+    stdout(
+      JSON.stringify({
+        status: result.status,
+        mode: payload.source.mode,
+        provider: payload.source.provider,
+        batchId: result.batchId,
+        batchDocId: result.batchDocId,
+        receivedAt: result.receivedAt,
+        accountCount: result.accountCount,
+        transactionCount: result.transactionCount,
+      }),
+    )
+    return 0
+  } catch (error) {
+    stderr(
+      `Error: ${error instanceof Error ? error.message : 'Unexpected error'}`,
+    )
+    return 1
+  }
+}
+
+function isMainModule(): boolean {
+  if (!process.argv[1]) return false
+  try {
+    return (
+      realpathSync(fileURLToPath(import.meta.url)) ===
+      realpathSync(process.argv[1])
+    )
+  } catch {
+    return fileURLToPath(import.meta.url) === process.argv[1]
+  }
+}
+
+if (isMainModule()) {
+  // Keep the scraper browser from inheriting FamFin secrets.
+  const env = { ...process.env }
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith('FAMFIN_CRED_') || key === 'FAMFIN_INGEST_TOKEN')
+      delete process.env[key]
+  }
+  runCli(process.argv.slice(2), { env })
+    .then((exitCode) => {
+      process.exitCode = exitCode
+    })
+    .catch(() => {
+      process.stderr.write('Unexpected CLI failure.\n')
+      process.exitCode = 1
+    })
+}

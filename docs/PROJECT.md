@@ -1,21 +1,23 @@
 # FamFin · Project status
 
-**23 December 2026 · Development foundation**
+**24 December 2026 · First ingestion increment**
 
 [Domain model](DOMAIN_MODEL.md) · [Architecture options](ARCHITECTURE_OPTIONS.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
 ## Where we are
 
-The [reviewed v1 scope](PRD.md#8-release-boundaries-and-validation) has a candidate domain model and two options for keeping history. Both have been compared on paper against three fictional situations. The household has yet to try them. The app now runs locally with TanStack Start and Convex. The starter uses sample numbers only. Financial features and the choice of how to preserve history remain open.
+The [reviewed v1 scope](PRD.md#8-release-boundaries-and-validation) has a candidate domain model and two options for keeping history. Both have been compared on paper against three fictional situations. The household has yet to try them. The app now runs locally with TanStack Start and Convex. The web UI still displays sample numbers. The [local CLI](../packages/cli/README.md) can send financial records to a write-only Convex endpoint. Only fictional data has been tested. How to reconcile successive imports and preserve financial history remains open.
 
 **Working direction** — [A financial workspace with help in context](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The household can work directly or through conversation. The assistant notices consequential changes and brings them into the relevant comparison. The default opening screen is provisional.
 
-**Current focus** — Begin small working iterations from the [development foundation](DECISIONS.md#d14--development-foundation). Use the existing household examples to evaluate each iteration.
+**Current focus** — [Local companion and ingestion API](DECISIONS.md#d15--web-workspace-with-a-local-collection-companion). Collection and storage work locally with fictional records. The next proposed check is a single provider dry run before building the first financial view. Raw financial records belong in Convex. Bank login information stays on the device.
 
 ## Active work
 
 | Work | Owner | State | Completion check |
 | --- | --- | --- | --- |
+| CLI and ingestion API | Neon | [Scaffold complete](../packages/cli/README.md) | Upload a fictional collection without a bank login. Preserve original financial details. |
+| Ingestion verification | Coordinator | Verified locally with fictional records | Check that unauthorized and malformed requests store nothing, retries are safe and the web app still builds. |
 | Ordinary month and an open choice | Coordinator | [Worked example](ux/ORDINARY_MONTH.md#when-a-statement-changes-a-saved-decision) | Separate the reserve breach in a trial from the adopted plan. |
 | Private and shared comparisons | Coordinator | [Worked example](ux/PARTNER_REVIEW.md) | Vary private pay without changing shared answers or suggestions. |
 | Six months off work | Coordinator | [Worked example](ux/TIME_OFF.md) | Verify the limiting date and the minimum recurring income. |

@@ -3,11 +3,16 @@
   "private": true,
   "sideEffects": false,
   "type": "module",
+  "workspaces": [
+    "packages/cli"
+  ],
   "scripts": {
     "dev": "convex dev --start 'vite dev'",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p convex && npm -w @famfin/cli run typecheck",
     "build": "npm run typecheck && vite build",
     "start": "vite preview",
+    "test": "vitest run",
+    "cli": "npm -w @famfin/cli run start --",
     "format": "prettier --write .",
     "lint": "npm run typecheck && eslint .  --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },
@@ -33,15 +38,18 @@
   },
   "devDependencies": {
     "@convex-dev/eslint-plugin": "^5.0.1",
+    "@edge-runtime/vm": "^5.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/eslint-config": "^0.5.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitejs/plugin-react": "^6.3.0",
+    "convex-test": "^0.0.76",
     "prettier": "^3.10.1",
     "tailwindcss": "^4.3.5",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }
