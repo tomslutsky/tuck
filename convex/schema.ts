@@ -17,6 +17,8 @@ import {
 } from './rawIngestionSchema'
 
 export default defineSchema({
+  users: defineTable({}),
+
   numbers: defineTable({
     value: v.number(),
   }),

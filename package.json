@@ -22,6 +22,7 @@
     "lint": "npm run typecheck && eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {
+    "@convex-dev/auth": "^2.1.0",
     "convex": "^1.52.0",
     "zod": "^4.6.7"
   },
