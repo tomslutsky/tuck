@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { DirectionProvider } from '~/components/ui/direction'
+import { TooltipProvider } from '~/components/ui/tooltip'
 import { SyncActivityProvider } from '~/lib/SyncActivityContext'
 import { createCompanionRouter } from '~/router'
 import '~/styles/app.css'
@@ -26,11 +27,13 @@ if (!rootElement) {
 createRoot(rootElement).render(
   <StrictMode>
     <DirectionProvider direction="rtl">
-      <QueryClientProvider client={queryClient}>
-        <SyncActivityProvider>
-          <RouterProvider router={router} />
-        </SyncActivityProvider>
-      </QueryClientProvider>
+      <TooltipProvider>
+        <QueryClientProvider client={queryClient}>
+          <SyncActivityProvider>
+            <RouterProvider router={router} />
+          </SyncActivityProvider>
+        </QueryClientProvider>
+      </TooltipProvider>
     </DirectionProvider>
   </StrictMode>,
 )

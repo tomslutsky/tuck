@@ -3,14 +3,26 @@ import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
-  FolderClock,
+  CircleAlert,
   KeyRound,
   RotateCcw,
-  Save,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react'
 import { z } from 'zod'
 import type { ProviderDescriptor } from '@famfin/collector'
+import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '~/components/ui/alert-dialog'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import {
@@ -31,6 +43,8 @@ import {
   FieldTitle,
 } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
+import { Separator } from '~/components/ui/separator'
+import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import {
@@ -38,7 +52,11 @@ import {
   companionKeys,
   getBridge,
 } from '~/lib/collectorClient'
-import { getLoginFieldMeta, getProviderDisplayName } from '~/lib/format'
+import {
+  formatFriendlyError,
+  getLoginFieldMeta,
+  getProviderDisplayName,
+} from '~/lib/format'
 
 interface CredentialsFormProps {
   provider: ProviderDescriptor
@@ -55,6 +73,9 @@ export function CredentialsForm({
 
   const [feedback, setFeedback] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [submitPhase, setSubmitPhase] = useState<'verifying' | 'saving' | null>(
+    null,
+  )
 
   const sessionQuery = useQuery(
     browserSessionQueryOptions(provider.id, provider.supportsPersistentSession),
@@ -80,17 +101,28 @@ export function CredentialsForm({
     return values
   }, [provider.loginFields])
 
-  const saveMutation = useMutation({
+  const verifyAndSaveMutation = useMutation({
     mutationFn: async (credentials: Record<string, string>) => {
       const trimmed: Record<string, string> = {}
       for (const [k, v] of Object.entries(credentials)) {
         trimmed[k] = v.trim()
       }
+      setSubmitPhase('verifying')
+      const verified = await getBridge().testProviderCredentials(
+        provider.id,
+        trimmed,
+      )
+      setSubmitPhase('saving')
       await getBridge().saveProviderCredentials(provider.id, trimmed)
+      return verified
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       setErrorMessage(null)
-      setFeedback('פרטי ההתחברות נשמרו ב־macOS Keychain.')
+      setFeedback(
+        res.accountCount > 0
+          ? `ההתחברות אומתה (זוהו ${res.accountCount} חשבונות) והפרטים נשמרו במחשב.`
+          : 'ההתחברות אומתה והפרטים נשמרו במחשב.',
+      )
       void queryClient.invalidateQueries({
         queryKey: companionKeys.configStatus(),
       })
@@ -98,8 +130,14 @@ export function CredentialsForm({
     onError: (err) => {
       setFeedback(null)
       setErrorMessage(
-        err instanceof Error ? err.message : 'שמירת פרטי ההתחברות נכשלה.',
+        formatFriendlyError(
+          err,
+          'ההתחברות לבנק לא הצליחה. בדקו את הפרטים ונסו שוב.',
+        ),
       )
+    },
+    onSettled: () => {
+      setSubmitPhase(null)
     },
   })
 
@@ -109,7 +147,7 @@ export function CredentialsForm({
     },
     onSuccess: () => {
       setErrorMessage(null)
-      setFeedback('פרטי ההתחברות הוסרו מ־macOS Keychain.')
+      setFeedback('פרטי ההתחברות הוסרו מהמחשב.')
       void queryClient.invalidateQueries({
         queryKey: companionKeys.configStatus(),
       })
@@ -117,7 +155,7 @@ export function CredentialsForm({
     onError: (err) => {
       setFeedback(null)
       setErrorMessage(
-        err instanceof Error ? err.message : 'הסרת פרטי ההתחברות נכשלה.',
+        formatFriendlyError(err, 'הסרת פרטי ההתחברות נכשלה. נסו שוב.'),
       )
     },
   })
@@ -128,7 +166,7 @@ export function CredentialsForm({
     },
     onSuccess: () => {
       setErrorMessage(null)
-      setFeedback('פרופיל הדפדפן המקומי אופס. בכניסה הבאה תידרש הזדהות מחדש.')
+      setFeedback('סשן הדפדפן אופס. בסנכרון הבא תידרש הזדהות מחדש.')
       void queryClient.invalidateQueries({
         queryKey: companionKeys.browserSession(provider.id),
       })
@@ -136,7 +174,7 @@ export function CredentialsForm({
     onError: (err) => {
       setFeedback(null)
       setErrorMessage(
-        err instanceof Error ? err.message : 'איפוס פרופיל הדפדפן נכשל.',
+        formatFriendlyError(err, 'איפוס סשן הדפדפן נכשל. נסו שוב.'),
       )
     },
   })
@@ -149,38 +187,38 @@ export function CredentialsForm({
     onSubmit: async ({ value, formApi }) => {
       setFeedback(null)
       setErrorMessage(null)
-      await saveMutation.mutateAsync(value)
+      await verifyAndSaveMutation.mutateAsync(value)
       formApi.reset()
     },
   })
 
   const displayName = getProviderDisplayName(provider.id, provider.name)
+  const isBusy = verifyAndSaveMutation.isPending
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2">
               <KeyRound className="size-4 text-primary" aria-hidden />
-              פרטי התחברות — {displayName}
+              פרטי התחברות
             </CardTitle>
             {hasCredentials ? (
               <Badge variant="teal">
-                <CheckCircle2 className="size-3.5" aria-hidden />
-                שמור ב־Keychain
+                <CheckCircle2 aria-hidden />
+                שמור במחשב
               </Badge>
             ) : (
               <Badge variant="outline">לא שמור</Badge>
             )}
           </div>
           <CardDescription>
-            הסיסמה ופרטי ההתחברות נשמרים אך ורק ב־macOS Keychain במחשב זה ולא
-            נשלחים לשום שרת חיצוני.
+            הפרטים נשמרים בצורה מוצפנת במחשב בלבד ולא יוצאים ממנו.
           </CardDescription>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
           <form
             id="provider-credentials-form"
             className="flex flex-col gap-4"
@@ -200,7 +238,7 @@ export function CredentialsForm({
                       const inputId = `cred-${provider.id}-${fieldKey}`
                       const errorId = `${inputId}-error`
                       return (
-                        <Field data-invalid={invalid}>
+                        <Field data-invalid={invalid || undefined}>
                           <FieldLabel htmlFor={inputId}>
                             {meta.label}
                           </FieldLabel>
@@ -211,13 +249,13 @@ export function CredentialsForm({
                             dir="ltr"
                             autoComplete="off"
                             placeholder={meta.placeholder}
-                            disabled={saveMutation.isPending}
+                            disabled={isBusy}
                             value={field.state.value ?? ''}
                             onBlur={field.handleBlur}
                             onChange={(event) =>
                               field.handleChange(event.target.value)
                             }
-                            aria-invalid={invalid}
+                            aria-invalid={invalid || undefined}
                             aria-describedby={invalid ? errorId : undefined}
                           />
                           {invalid && (
@@ -233,45 +271,85 @@ export function CredentialsForm({
                 )
               })}
             </FieldGroup>
-
-            {errorMessage && <FieldError>{errorMessage}</FieldError>}
-            {feedback && (
-              <p
-                role="status"
-                className="rounded-lg border border-chart-3/30 bg-chart-1/15 px-3 py-2 text-sm text-chart-5"
-              >
-                {feedback}
-              </p>
-            )}
           </form>
+
+          {errorMessage && (
+            <Alert variant="destructive">
+              <CircleAlert aria-hidden />
+              <AlertTitle>הפעולה לא הושלמה</AlertTitle>
+              <AlertDescription>{errorMessage}</AlertDescription>
+            </Alert>
+          )}
+
+          {feedback && (
+            <Alert>
+              <ShieldCheck aria-hidden />
+              <AlertDescription>{feedback}</AlertDescription>
+            </Alert>
+          )}
         </CardContent>
 
-        <CardFooter className="justify-between gap-2">
+        <CardFooter className="flex-wrap justify-between gap-2">
           <form.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => (
-              <Button
-                type="submit"
-                form="provider-credentials-form"
-                disabled={isSubmitting || saveMutation.isPending}
-              >
-                <Save data-icon="inline-start" />
-                {isSubmitting || saveMutation.isPending
-                  ? 'שומר…'
-                  : 'שמירה ב־Keychain'}
-              </Button>
-            )}
+            {(isSubmitting) => {
+              const busy = isSubmitting || verifyAndSaveMutation.isPending
+              return (
+                <Button
+                  type="submit"
+                  form="provider-credentials-form"
+                  disabled={busy}
+                >
+                  {busy ? (
+                    <Spinner data-icon="inline-start" aria-hidden />
+                  ) : (
+                    <ShieldCheck data-icon="inline-start" />
+                  )}
+                  {submitPhase === 'verifying'
+                    ? 'מאמת התחברות…'
+                    : submitPhase === 'saving'
+                      ? 'שומר…'
+                      : hasCredentials
+                        ? 'אימות ועדכון פרטים'
+                        : 'אימות ושמירה'}
+                </Button>
+              )
+            }}
           </form.Subscribe>
 
           {hasCredentials && (
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={deleteMutation.isPending}
-              onClick={() => deleteMutation.mutate()}
-            >
-              <Trash2 data-icon="inline-start" />
-              {deleteMutation.isPending ? 'מסיר…' : 'הסרת פרטים'}
-            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={deleteMutation.isPending || isBusy}
+                  />
+                }
+              >
+                <Trash2 data-icon="inline-start" />
+                הסרת פרטים
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    להסיר את פרטי ההתחברות של {displayName}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    הפרטים יימחקו מהמחשב. נתונים שכבר סונכרנו ל־FamFin יישמרו.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>ביטול</AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    onClick={() => deleteMutation.mutate()}
+                  >
+                    הסרת פרטים
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           )}
         </CardFooter>
       </Card>
@@ -279,24 +357,62 @@ export function CredentialsForm({
       {(provider.supportsManualLogin || provider.supportsPersistentSession) && (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FolderClock className="size-4 text-primary" aria-hidden />
-              דפדפן וסשן מקומי
-            </CardTitle>
+            <CardTitle>דפדפן וסשן מקומי</CardTitle>
             <CardDescription>
-              אפשרויות התחברות אינטראקטיבית ושמירת פרופיל דפדפן עבור אימות
-              דו־שלבי (SMS).
+              אפשרויות התחברות ואימות דו־שלבי עבור {displayName}.
             </CardDescription>
           </CardHeader>
 
           <CardContent className="flex flex-col gap-4">
+            {provider.supportsPersistentSession && (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium">סשן דפדפן שמור</span>
+                    <Badge
+                      variant={sessionQuery.data?.exists ? 'teal' : 'secondary'}
+                    >
+                      {sessionQuery.isLoading
+                        ? 'בודק…'
+                        : sessionQuery.data?.exists
+                          ? 'פעיל'
+                          : 'לא פעיל'}
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    הדפדפן שומר חיבור מקומי כדי לצמצם בקשות SMS.
+                  </p>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    !sessionQuery.data?.exists || resetSessionMutation.isPending
+                  }
+                  onClick={() => resetSessionMutation.mutate()}
+                >
+                  {resetSessionMutation.isPending ? (
+                    <Spinner data-icon="inline-start" aria-hidden />
+                  ) : (
+                    <RotateCcw data-icon="inline-start" />
+                  )}
+                  איפוס סשן
+                </Button>
+              </div>
+            )}
+
+            {provider.supportsPersistentSession &&
+              provider.supportsManualLogin && <Separator />}
+
             {provider.supportsManualLogin && (
               <Field orientation="horizontal">
                 <FieldContent>
                   <FieldTitle>התחברות ידנית בדפדפן</FieldTitle>
                   <FieldDescription>
-                    פתיחת חלון דפדפן גלוי להזנת קוד SMS או התחברות ידנית ללא
-                    שמירת סיסמה.
+                    פתיחת חלון דפדפן גלוי להזנת פרטי ההתחברות או קוד SMS ידנית,
+                    ללא שמירת סיסמה.
                   </FieldDescription>
                 </FieldContent>
                 <Switch
@@ -307,54 +423,6 @@ export function CredentialsForm({
                   }
                 />
               </Field>
-            )}
-
-            {provider.supportsPersistentSession && (
-              <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/35 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-medium">
-                      פרופיל דפדפן שמור (Persistent Session)
-                    </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      {sessionQuery.isLoading
-                        ? 'בודק סטטוס סשן…'
-                        : sessionQuery.data?.exists
-                          ? 'קיים פרופיל שמור לשימוש חוזר באימות SMS.'
-                          : 'עדיין לא נוצר פרופיל דפדפן שמור.'}
-                    </div>
-                  </div>
-                  <Badge
-                    variant={sessionQuery.data?.exists ? 'teal' : 'secondary'}
-                  >
-                    {sessionQuery.data?.exists ? 'פעיל' : 'ריק'}
-                  </Badge>
-                </div>
-
-                {sessionQuery.data?.profileDir && (
-                  <p className="truncate font-mono text-[11px] text-muted-foreground">
-                    <bdi dir="ltr">{sessionQuery.data.profileDir}</bdi>
-                  </p>
-                )}
-
-                <div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      !sessionQuery.data?.exists ||
-                      resetSessionMutation.isPending
-                    }
-                    onClick={() => resetSessionMutation.mutate()}
-                  >
-                    <RotateCcw data-icon="inline-start" />
-                    {resetSessionMutation.isPending
-                      ? 'מאפס סשן…'
-                      : 'איפוס סשן דפדפן'}
-                  </Button>
-                </div>
-              </div>
             )}
           </CardContent>
         </Card>

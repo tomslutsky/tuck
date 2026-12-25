@@ -14,6 +14,14 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          name: 'shared',
+          include: ['packages/shared/src/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: 'collector',
           include: ['packages/collector/src/**/*.test.ts'],
           environment: 'node',
@@ -24,6 +32,14 @@ export default defineConfig({
         test: {
           name: 'cli',
           include: ['packages/cli/src/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'companion',
+          include: ['apps/companion/electron/**/*.test.ts'],
           environment: 'node',
         },
       },

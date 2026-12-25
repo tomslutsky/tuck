@@ -2,16 +2,27 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import type {
   RawIngestionProvider,
+  SignInAndProvisionOptions,
   SyncProgressEvent,
 } from '@famfin/collector'
 import { IPC_CHANNELS } from './ipc.ts'
-import type { FamFinBridge, RendererRunSyncOptions } from './ipc.ts'
+import type {
+  ConnectViaBrowserOptions,
+  FamFinBridge,
+  RendererRunSyncOptions,
+  ScheduleConfig,
+  ScheduleStatus,
+} from './ipc.ts'
 
 const famfinBridge: FamFinBridge = {
   listProviders: () => ipcRenderer.invoke(IPC_CHANNELS.listProviders),
   getConfigStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getConfigStatus),
   saveIngestConfig: (config: { token: string; url: string }) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveIngestConfig, config),
+  signInAndProvisionKey: (options: SignInAndProvisionOptions) =>
+    ipcRenderer.invoke(IPC_CHANNELS.signInAndProvisionKey, options),
+  connectViaBrowser: (options?: ConnectViaBrowserOptions) =>
+    ipcRenderer.invoke(IPC_CHANNELS.connectViaBrowser, options),
   deleteIngestConfig: () =>
     ipcRenderer.invoke(IPC_CHANNELS.deleteIngestConfig),
   saveProviderCredentials: (
@@ -20,6 +31,15 @@ const famfinBridge: FamFinBridge = {
   ) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.saveProviderCredentials,
+      provider,
+      credentials,
+    ),
+  testProviderCredentials: (
+    provider: RawIngestionProvider,
+    credentials: Record<string, string>,
+  ) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.testProviderCredentials,
       provider,
       credentials,
     ),
@@ -43,6 +63,24 @@ const famfinBridge: FamFinBridge = {
     ipcRenderer.on(IPC_CHANNELS.syncProgress, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.syncProgress, listener)
+    }
+  },
+  getScheduleStatus: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.getScheduleStatus),
+  updateScheduleConfig: (patch: Partial<ScheduleConfig>) =>
+    ipcRenderer.invoke(IPC_CHANNELS.updateScheduleConfig, patch),
+  runScheduledSyncNow: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.runScheduledSyncNow),
+  onScheduleUpdated: (cb: (status: ScheduleStatus) => void) => {
+    const listener = (
+      _ipcEvent: IpcRendererEvent,
+      status: ScheduleStatus,
+    ) => {
+      cb(status)
+    }
+    ipcRenderer.on(IPC_CHANNELS.scheduleUpdated, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.scheduleUpdated, listener)
     }
   },
 }

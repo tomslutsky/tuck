@@ -29,13 +29,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import { api } from '../../../../convex/_generated/api'
 
 const credentialsSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .min(3, 'שם המשתמש חייב להכיל לפחות 3 תווים'),
-  password: z
-    .string()
-    .min(8, 'הסיסמה חייבת להכיל לפחות 8 תווים'),
+  username: z.string().trim().min(3, 'שם המשתמש חייב להכיל לפחות 3 תווים'),
+  password: z.string().min(8, 'הסיסמה חייבת להכיל לפחות 8 תווים'),
 })
 
 export function AuthGateCard() {
@@ -125,146 +120,158 @@ export function AuthGateCard() {
   })
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 px-4 py-12">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-          <WalletCards />
+    <div className="min-h-svh bg-muted/30">
+      <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-8 px-4 py-12">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+            <WalletCards className="size-5" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              FamFin
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              ניהול משק בית — גישה מאובטחת לחשבונות ולתנועות המותאמות.
+            </p>
+          </div>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-          FamFin
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          סביבת העבודה הפיננסית של משק הבית — גישה מאובטחת לנתונים המותאמים.
-        </p>
-      </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <LockKeyhole className="size-4 text-primary" />
-            גישה למשק הבית
-          </CardTitle>
-          <CardDescription>
-            הנתונים הפיננסיים זמינים רק לאחר התחברות מאומתת.
-          </CardDescription>
-        </CardHeader>
+        <Card className="shadow-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <LockKeyhole className="size-4 text-primary" />
+              גישה למשק הבית
+            </CardTitle>
+            <CardDescription>
+              הנתונים הפיננסיים זמינים רק לאחר התחברות מאומתת.
+            </CardDescription>
+          </CardHeader>
 
-        <CardContent>
-          <Tabs
-            value={mode}
-            onValueChange={(next) => {
-              if (next === 'signIn' || next === 'signUp') {
-                setMode(next)
-                setAuthError(null)
-              }
-            }}
-            className="flex flex-col gap-4"
-          >
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="signIn">התחברות</TabsTrigger>
-              <TabsTrigger value="signUp">יצירת חשבון</TabsTrigger>
-            </TabsList>
+          <CardContent>
+            <Tabs
+              value={mode}
+              onValueChange={(next) => {
+                if (next === 'signIn' || next === 'signUp') {
+                  setMode(next)
+                  setAuthError(null)
+                }
+              }}
+              className="flex flex-col gap-5"
+            >
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="signIn">התחברות</TabsTrigger>
+                <TabsTrigger value="signUp">יצירת חשבון</TabsTrigger>
+              </TabsList>
 
-            <TabsContent value={mode} className="mt-0">
-              <form
-                id="famfin-auth-form"
-                className="flex flex-col gap-4"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void form.handleSubmit()
-                }}
-              >
-                {authError && (
-                  <Alert variant="destructive">
-                    <AlertCircle />
-                    <AlertTitle>לא ניתן להשלים את הפעולה</AlertTitle>
-                    <AlertDescription>{authError}</AlertDescription>
-                  </Alert>
-                )}
+              <TabsContent value={mode} className="mt-0">
+                <form
+                  id="famfin-auth-form"
+                  className="flex flex-col gap-4"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void form.handleSubmit()
+                  }}
+                >
+                  {authError && (
+                    <Alert variant="destructive">
+                      <AlertCircle />
+                      <AlertTitle>לא ניתן להשלים את הפעולה</AlertTitle>
+                      <AlertDescription>{authError}</AlertDescription>
+                    </Alert>
+                  )}
 
-                <FieldGroup>
-                  <form.Field
-                    name="username"
-                    children={(field) => {
-                      const isInvalid =
-                        field.state.meta.isTouched && !field.state.meta.isValid
-                      return (
-                        <Field data-invalid={isInvalid || undefined}>
-                          <FieldLabel htmlFor={field.name}>שם משתמש</FieldLabel>
-                          <Input
-                            id={field.name}
-                            name={field.name}
-                            dir="ltr"
-                            autoComplete="username"
-                            placeholder="tom"
-                            value={field.state.value}
-                            onBlur={field.handleBlur}
-                            onChange={(e) => field.handleChange(e.target.value)}
-                            aria-invalid={isInvalid || undefined}
-                            disabled={isSubmitting}
-                          />
-                          {isInvalid && (
-                            <FieldError errors={field.state.meta.errors} />
-                          )}
-                        </Field>
-                      )
-                    }}
-                  />
+                  <FieldGroup>
+                    <form.Field
+                      name="username"
+                      children={(field) => {
+                        const isInvalid =
+                          field.state.meta.isTouched &&
+                          !field.state.meta.isValid
+                        return (
+                          <Field data-invalid={isInvalid || undefined}>
+                            <FieldLabel htmlFor={field.name}>
+                              שם משתמש
+                            </FieldLabel>
+                            <Input
+                              id={field.name}
+                              name={field.name}
+                              dir="ltr"
+                              autoComplete="username"
+                              placeholder="tom"
+                              value={field.state.value}
+                              onBlur={field.handleBlur}
+                              onChange={(e) =>
+                                field.handleChange(e.target.value)
+                              }
+                              aria-invalid={isInvalid || undefined}
+                              disabled={isSubmitting}
+                            />
+                            {isInvalid && (
+                              <FieldError errors={field.state.meta.errors} />
+                            )}
+                          </Field>
+                        )
+                      }}
+                    />
 
-                  <form.Field
-                    name="password"
-                    children={(field) => {
-                      const isInvalid =
-                        field.state.meta.isTouched && !field.state.meta.isValid
-                      return (
-                        <Field data-invalid={isInvalid || undefined}>
-                          <FieldLabel htmlFor={field.name}>סיסמה</FieldLabel>
-                          <Input
-                            id={field.name}
-                            name={field.name}
-                            type="password"
-                            dir="ltr"
-                            autoComplete={
-                              mode === 'signUp'
-                                ? 'new-password'
-                                : 'current-password'
-                            }
-                            value={field.state.value}
-                            onBlur={field.handleBlur}
-                            onChange={(e) => field.handleChange(e.target.value)}
-                            aria-invalid={isInvalid || undefined}
-                            disabled={isSubmitting}
-                          />
-                          {mode === 'signUp' && (
-                            <FieldDescription>
-                              לפחות 8 תווים. מומלץ להשתמש בסיסמה ייחודית.
-                            </FieldDescription>
-                          )}
-                          {isInvalid && (
-                            <FieldError errors={field.state.meta.errors} />
-                          )}
-                        </Field>
-                      )
-                    }}
-                  />
-                </FieldGroup>
-              </form>
-            </TabsContent>
-          </Tabs>
-        </CardContent>
+                    <form.Field
+                      name="password"
+                      children={(field) => {
+                        const isInvalid =
+                          field.state.meta.isTouched &&
+                          !field.state.meta.isValid
+                        return (
+                          <Field data-invalid={isInvalid || undefined}>
+                            <FieldLabel htmlFor={field.name}>סיסמה</FieldLabel>
+                            <Input
+                              id={field.name}
+                              name={field.name}
+                              type="password"
+                              dir="ltr"
+                              autoComplete={
+                                mode === 'signUp'
+                                  ? 'new-password'
+                                  : 'current-password'
+                              }
+                              value={field.state.value}
+                              onBlur={field.handleBlur}
+                              onChange={(e) =>
+                                field.handleChange(e.target.value)
+                              }
+                              aria-invalid={isInvalid || undefined}
+                              disabled={isSubmitting}
+                            />
+                            {mode === 'signUp' && (
+                              <FieldDescription>
+                                לפחות 8 תווים. מומלץ להשתמש בסיסמה ייחודית.
+                              </FieldDescription>
+                            )}
+                            {isInvalid && (
+                              <FieldError errors={field.state.meta.errors} />
+                            )}
+                          </Field>
+                        )
+                      }}
+                    />
+                  </FieldGroup>
+                </form>
+              </TabsContent>
+            </Tabs>
+          </CardContent>
 
-        <CardFooter>
-          <Button
-            type="submit"
-            form="famfin-auth-form"
-            className="w-full"
-            disabled={isSubmitting}
-          >
-            {isSubmitting && <Spinner data-icon="inline-start" />}
-            {mode === 'signUp' ? 'יצירת חשבון והתחברות' : 'התחברות'}
-          </Button>
-        </CardFooter>
-      </Card>
-    </main>
+          <CardFooter>
+            <Button
+              type="submit"
+              form="famfin-auth-form"
+              className="w-full"
+              disabled={isSubmitting}
+            >
+              {isSubmitting && <Spinner data-icon="inline-start" />}
+              {mode === 'signUp' ? 'יצירת חשבון והתחברות' : 'התחברות'}
+            </Button>
+          </CardFooter>
+        </Card>
+      </main>
+    </div>
   )
 }

@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from 'convex-test'
+import { register as registerAggregate } from '@convex-dev/aggregate/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RAW_INGESTION_PROVIDERS } from '../packages/shared/src/rawIngestion'
 import {
@@ -89,6 +90,7 @@ describe('GET /api/v1/sync-plan', () => {
   it('fails closed with 503 when FAMFIN_INGEST_TOKEN is not configured', async () => {
     vi.stubEnv('FAMFIN_INGEST_TOKEN', '')
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     const response = await t.fetch('/api/v1/sync-plan', {
       method: 'GET',
@@ -100,6 +102,7 @@ describe('GET /api/v1/sync-plan', () => {
 
   it('rejects missing or invalid bearer tokens with 401', async () => {
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     const missing = await t.fetch('/api/v1/sync-plan', { method: 'GET' })
     expect(missing.status).toBe(401)
@@ -114,6 +117,7 @@ describe('GET /api/v1/sync-plan', () => {
 
   it('rejects invalid provider query parameter with 400', async () => {
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     const invalid = await t.fetch('/api/v1/sync-plan?provider=notAProvider', {
       method: 'GET',
@@ -132,6 +136,7 @@ describe('GET /api/v1/sync-plan', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-24T12:00:00.000Z'))
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     const response = await t.fetch('/api/v1/sync-plan', {
       method: 'GET',
@@ -163,6 +168,7 @@ describe('GET /api/v1/sync-plan', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-24T12:00:00.000Z'))
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     // Ingest a bank provider (hapoalim) and a card provider (max)
     const bankRes = await t.fetch('/api/v1/raw-ingestions', {
@@ -196,6 +202,7 @@ describe('GET /api/v1/sync-plan', () => {
       ),
     })
     expect(cardRes.status).toBe(201)
+    const cardBody = (await cardRes.json()) as { receivedAt: number }
 
     // Run scheduled reconciliation so normalizedAccounts are populated
     await t.finishAllScheduledFunctions(vi.runAllTimers)
@@ -241,7 +248,7 @@ describe('GET /api/v1/sync-plan', () => {
     expect(cardPlan.providers).toHaveLength(1)
     expect(cardPlan.providers[0]).toEqual({
       provider: 'max',
-      lastSuccessfulSyncAt: Date.parse('2026-12-24T12:00:00.000Z'),
+      lastSuccessfulSyncAt: cardBody.receivedAt,
       earliestCoveredDate: '2026-09-15',
       latestCoveredDate: '2026-12-24',
       batchCount: 1,
@@ -268,6 +275,7 @@ describe('GET /api/v1/sync-plan', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-24T12:00:00.000Z'))
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     // Ingest without running scheduled reconciliation yet
     const res = await t.fetch('/api/v1/raw-ingestions', {

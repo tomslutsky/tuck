@@ -273,13 +273,12 @@ describe('createCollector', () => {
     })
     expect(capturedHapoalimOptions).toMatchObject({
       userDataDir: path.join(tempProfileDir, 'hapoalim'),
-      showBrowser: true,
+      showBrowser: false,
     })
     expect(events.map((e) => e.stage)).toEqual([
       'planning',
       'opening_browser',
       'logging_in',
-      'waiting_for_sms',
       'scraping',
       'uploading',
       'completed',

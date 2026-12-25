@@ -1,29 +1,25 @@
 #!/usr/bin/env node
-import { createHash, randomBytes } from 'node:crypto'
-import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
 const rootEnvPath = path.join(rootDir, '.env.local')
-const cliEnvPath = path.join(rootDir, 'packages/cli/.env.local')
 
 const KEYCHAIN_SERVICE = 'com.famfin.collector'
 const INGEST_CONFIG_ACCOUNT = 'ingest-config'
-const MANIFEST_ACCOUNT = '__famfin_accounts__'
 
-const args = new Set(process.argv.slice(2))
-const shouldFix = args.has('--fix')
-const quiet = args.has('--quiet')
+const quiet = process.argv.slice(2).includes('--quiet')
 
 function log(msg = '') {
   if (!quiet) console.log(msg)
 }
 
 function fingerprint(secret) {
-  if (!secret) return null
   return createHash('sha256').update(secret).digest('hex').slice(0, 8)
 }
 
@@ -49,9 +45,9 @@ function parseEnvFile(filePath) {
   return map
 }
 
-function execFileAsync(file, argv, options = {}) {
+function execFileAsync(file, argv) {
   return new Promise((resolve, reject) => {
-    execFile(file, argv, { encoding: 'utf8', cwd: rootDir, ...options }, (err, stdout, stderr) => {
+    execFile(file, argv, { encoding: 'utf8', cwd: rootDir }, (err, stdout, stderr) => {
       if (err) {
         reject(Object.assign(err, { stdout, stderr }))
         return
@@ -61,36 +57,7 @@ function execFileAsync(file, argv, options = {}) {
   })
 }
 
-async function readConvexEnv(name) {
-  try {
-    const { stdout } = await execFileAsync('npx', ['convex', 'env', 'get', name])
-    const val = stdout.trim()
-    return val || null
-  } catch {
-    return null
-  }
-}
-
-async function setConvexEnv(name, value) {
-  await new Promise((resolve, reject) => {
-    const child = spawn('npx', ['convex', 'env', 'set', name], {
-      cwd: rootDir,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
-    let stderr = ''
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString('utf8')
-    })
-    child.on('error', reject)
-    child.on('close', (code) => {
-      if (code === 0) resolve()
-      else reject(new Error(stderr.trim() || `convex env set exited ${code}`))
-    })
-    child.stdin.end(value, 'utf8')
-  })
-}
-
-async function keychainGetRaw(account) {
+async function readKeychainIngestConfig() {
   if (process.platform !== 'darwin') return null
   try {
     const { stdout } = await execFileAsync('/usr/bin/security', [
@@ -98,44 +65,12 @@ async function keychainGetRaw(account) {
       '-s',
       KEYCHAIN_SERVICE,
       '-a',
-      account,
+      INGEST_CONFIG_ACCOUNT,
       '-w',
     ])
     const encoded = stdout.trim()
     if (!encoded) return null
-    return Buffer.from(encoded, 'base64').toString('utf8')
-  } catch {
-    return null
-  }
-}
-
-async function keychainSetRaw(account, value) {
-  if (process.platform !== 'darwin') return
-  const encoded = Buffer.from(value, 'utf8').toString('base64')
-  await new Promise((resolve, reject) => {
-    const child = spawn('/usr/bin/security', ['-i'], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
-    let stderr = ''
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString('utf8')
-    })
-    child.on('error', reject)
-    child.on('close', (code) => {
-      if (code === 0) resolve()
-      else reject(new Error(stderr.trim() || `security -i exited ${code}`))
-    })
-    child.stdin.end(
-      `add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${account} -w ${encoded}\n`,
-      'utf8',
-    )
-  })
-}
-
-async function readKeychainIngestConfig() {
-  const raw = await keychainGetRaw(INGEST_CONFIG_ACCOUNT)
-  if (!raw) return null
-  try {
+    const raw = Buffer.from(encoded, 'base64').toString('utf8')
     const parsed = JSON.parse(raw)
     if (typeof parsed?.token === 'string' && typeof parsed?.url === 'string') {
       return { token: parsed.token, url: parsed.url }
@@ -146,37 +81,43 @@ async function readKeychainIngestConfig() {
   }
 }
 
-async function writeKeychainIngestConfig(config) {
-  await keychainSetRaw(INGEST_CONFIG_ACCOUNT, JSON.stringify(config))
-  const manifestRaw = await keychainGetRaw(MANIFEST_ACCOUNT)
-  let accounts = []
-  if (manifestRaw) {
-    try {
-      const parsed = JSON.parse(manifestRaw)
-      if (Array.isArray(parsed)) accounts = parsed
-    } catch {
-      accounts = []
+function isLocalUrl(url) {
+  try {
+    const parsed = new URL(url)
+    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
+  } catch {
+    return false
+  }
+}
+
+async function checkHttpReachable(siteUrl) {
+  const url = `${siteUrl}/api/v1/sync-plan?provider=hapoalim`
+  try {
+    const res = await fetch(url, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(3_000),
+    })
+    return { reachable: true, status: res.status, url }
+  } catch (err) {
+    return {
+      reachable: false,
+      status: null,
+      url,
+      error: err instanceof Error ? err.message : String(err),
     }
   }
-  if (!accounts.includes(INGEST_CONFIG_ACCOUNT)) {
-    accounts.push(INGEST_CONFIG_ACCOUNT)
-    await keychainSetRaw(MANIFEST_ACCOUNT, JSON.stringify(accounts))
-  }
 }
 
-function writeCliEnv(url, token) {
-  mkdirSync(path.dirname(cliEnvPath), { recursive: true })
-  const content = `FAMFIN_INGEST_TOKEN=${token}\nFAMFIN_INGEST_URL=${url}\n`
-  writeFileSync(cliEnvPath, content, { encoding: 'utf8', mode: 0o600 })
-}
-
-async function checkSyncPlanEndpoint(ingestUrl, token) {
-  if (!ingestUrl || !token) return { ok: false, status: null, error: 'Missing URL or token' }
-  const syncPlanUrl = ingestUrl.replace(/\/api\/v1\/raw-ingestions\/?$/, '/api/v1/sync-plan?provider=hapoalim')
+async function checkCompanionAuth(ingestUrl, token) {
+  const syncPlanUrl = ingestUrl.replace(
+    /\/api\/v1\/raw-ingestions\/?$/,
+    '/api/v1/sync-plan?provider=hapoalim',
+  )
   try {
     const res = await fetch(syncPlanUrl, {
       headers: { authorization: `Bearer ${token}` },
       redirect: 'error',
+      signal: AbortSignal.timeout(3_000),
     })
     return { ok: res.ok, status: res.status, url: syncPlanUrl }
   } catch (err) {
@@ -189,112 +130,117 @@ async function checkSyncPlanEndpoint(ingestUrl, token) {
   }
 }
 
+function isPortListening(port, host = '127.0.0.1') {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ port, host })
+    const done = (listening) => {
+      socket.destroy()
+      resolve(listening)
+    }
+    socket.setTimeout(500)
+    socket.once('connect', () => done(true))
+    socket.once('timeout', () => done(false))
+    socket.once('error', () => done(false))
+  })
+}
+
 async function main() {
   const rootEnv = parseEnvFile(rootEnvPath)
-  const siteUrl = (rootEnv.VITE_CONVEX_SITE_URL || 'http://127.0.0.1:3211').replace(/\/$/, '')
-  const expectedIngestUrl = `${siteUrl}/api/v1/raw-ingestions`
-
-  let cliEnv = parseEnvFile(cliEnvPath)
-  let convexToken = await readConvexEnv('FAMFIN_INGEST_TOKEN')
-  let keychainConfig = await readKeychainIngestConfig()
-
-  const cliToken = cliEnv.FAMFIN_INGEST_TOKEN || null
-  const cliUrl = cliEnv.FAMFIN_INGEST_URL || null
-  const keychainToken = keychainConfig?.token || null
-  const keychainUrl = keychainConfig?.url || null
-
-  const tokensMatch =
-    Boolean(convexToken) &&
-    convexToken === cliToken &&
-    (process.platform !== 'darwin' || convexToken === keychainToken)
-  const urlsMatch =
-    cliUrl === expectedIngestUrl &&
-    (process.platform !== 'darwin' || keychainUrl === expectedIngestUrl)
-
-  if (shouldFix && (!tokensMatch || !urlsMatch)) {
-    const canonicalToken =
-      convexToken || cliToken || keychainToken || randomBytes(32).toString('hex')
-
-    if (convexToken !== canonicalToken) {
-      await setConvexEnv('FAMFIN_INGEST_TOKEN', canonicalToken)
-      convexToken = canonicalToken
-    }
-    if (cliToken !== canonicalToken || cliUrl !== expectedIngestUrl) {
-      writeCliEnv(expectedIngestUrl, canonicalToken)
-      cliEnv = { FAMFIN_INGEST_TOKEN: canonicalToken, FAMFIN_INGEST_URL: expectedIngestUrl }
-    }
-    if (
-      process.platform === 'darwin' &&
-      (keychainToken !== canonicalToken || keychainUrl !== expectedIngestUrl)
-    ) {
-      await writeKeychainIngestConfig({ token: canonicalToken, url: expectedIngestUrl })
-      keychainConfig = { token: canonicalToken, url: expectedIngestUrl }
-    }
-  }
-
-  const finalCliToken = cliEnv.FAMFIN_INGEST_TOKEN || null
-  const finalCliUrl = cliEnv.FAMFIN_INGEST_URL || null
-  const finalKeychainToken = keychainConfig?.token || null
-  const finalKeychainUrl = keychainConfig?.url || null
-
-  const endpointCheck = await checkSyncPlanEndpoint(
-    expectedIngestUrl,
-    convexToken || finalKeychainToken || finalCliToken,
+  const convexUrl = rootEnv.VITE_CONVEX_URL?.trim() || null
+  const siteUrl = (rootEnv.VITE_CONVEX_SITE_URL?.trim() || 'http://127.0.0.1:3211').replace(
+    /\/+$/,
+    '',
   )
+  const expectedIngestUrl = `${siteUrl}/api/v1/raw-ingestions`
+  const targetKind = isLocalUrl(siteUrl) ? 'local' : 'cloud'
+
+  const [httpCheck, keychainConfig, webPortInUse, companionPortInUse] = await Promise.all([
+    checkHttpReachable(siteUrl),
+    readKeychainIngestConfig(),
+    isPortListening(3000),
+    isPortListening(5174),
+  ])
 
   const checks = [
     {
+      label: 'Root .env.local (VITE_CONVEX_URL)',
+      status: convexUrl ? 'ok' : 'fail',
+      detail: convexUrl || 'missing (run `npm run dev` to initialize Convex)',
+    },
+    {
       label: 'Root .env.local (VITE_CONVEX_SITE_URL)',
-      ok: Boolean(rootEnv.VITE_CONVEX_SITE_URL),
-      detail: rootEnv.VITE_CONVEX_SITE_URL || `missing (defaulting to ${siteUrl})`,
+      status: rootEnv.VITE_CONVEX_SITE_URL ? 'ok' : 'warn',
+      detail: rootEnv.VITE_CONVEX_SITE_URL
+        ? `${siteUrl} (${targetKind})`
+        : `missing (defaulting to ${siteUrl})`,
     },
     {
-      label: 'Convex env (FAMFIN_INGEST_TOKEN)',
-      ok: Boolean(convexToken),
-      detail: convexToken ? `set (sha256:${fingerprint(convexToken)})` : 'NOT SET (causes HTTP 503)',
-    },
-    {
-      label: 'CLI env (packages/cli/.env.local)',
-      ok: Boolean(finalCliToken) && finalCliToken === convexToken && finalCliUrl === expectedIngestUrl,
-      detail: finalCliToken
-        ? `sha256:${fingerprint(finalCliToken)} · ${finalCliUrl}`
-        : 'missing',
+      label: `Convex HTTP (${targetKind})`,
+      status: httpCheck.reachable ? 'ok' : 'fail',
+      detail: httpCheck.reachable
+        ? `reachable (HTTP ${httpCheck.status})`
+        : httpCheck.error || 'unreachable (is `npm run dev` running?)',
     },
   ]
 
   if (process.platform === 'darwin') {
-    checks.push({
-      label: 'macOS Keychain (com.famfin.collector)',
-      ok:
-        Boolean(finalKeychainToken) &&
-        finalKeychainToken === convexToken &&
-        finalKeychainUrl === expectedIngestUrl,
-      detail: finalKeychainToken
-        ? `sha256:${fingerprint(finalKeychainToken)} · ${finalKeychainUrl}`
-        : 'not configured',
-    })
+    if (!keychainConfig) {
+      checks.push({
+        label: 'Companion Keychain (com.famfin.collector)',
+        status: 'info',
+        detail: 'not linked yet (open Companion and use browser sign-in)',
+      })
+    } else {
+      const isScopedKey = keychainConfig.token.startsWith('ffk_')
+      const normalizedUrl = keychainConfig.url.replace(/\/+$/, '')
+      const urlMatches = normalizedUrl === expectedIngestUrl
+
+      if (!isScopedKey) {
+        checks.push({
+          label: 'Companion Keychain (com.famfin.collector)',
+          status: 'warn',
+          detail: `legacy non-ffk_ token (sha256:${fingerprint(keychainConfig.token)}) — reconnect in Companion`,
+        })
+      } else if (!urlMatches) {
+        checks.push({
+          label: 'Companion Keychain (com.famfin.collector)',
+          status: 'fail',
+          detail: `URL mismatch (Keychain: ${normalizedUrl}, expected: ${expectedIngestUrl})`,
+        })
+      } else {
+        checks.push({
+          label: 'Companion Keychain (com.famfin.collector)',
+          status: 'ok',
+          detail: `linked ffk_ key (sha256:${fingerprint(keychainConfig.token)})`,
+        })
+        const authCheck = await checkCompanionAuth(normalizedUrl, keychainConfig.token)
+        checks.push({
+          label: 'Companion auth (GET /api/v1/sync-plan)',
+          status: authCheck.ok ? 'ok' : 'fail',
+          detail: authCheck.status
+            ? `HTTP ${authCheck.status}`
+            : authCheck.error || 'unreachable',
+        })
+      }
+    }
   }
 
   checks.push({
-    label: 'Live GET /api/v1/sync-plan?provider=hapoalim',
-    ok: endpointCheck.ok,
-    detail: endpointCheck.status
-      ? `HTTP ${endpointCheck.status}`
-      : endpointCheck.error || 'unreachable (is convex dev running?)',
+    label: 'Dev ports',
+    status: 'info',
+    detail: `web :3000 (${webPortInUse ? 'in use' : 'free'}), companion :5174 (${companionPortInUse ? 'in use' : 'free'})`,
   })
+
+  const icons = { ok: '✓', warn: '!', info: '·', fail: '✗' }
 
   log('FamFin Doctor')
   log('-------------')
   for (const check of checks) {
-    const icon = check.ok ? '✓' : '✗'
-    log(`${icon} ${check.label}: ${check.detail}`)
+    log(`${icons[check.status]} ${check.label}: ${check.detail}`)
   }
 
-  const allOk = checks.every((c) => c.ok)
-  if (!allOk && !shouldFix) {
-    log('\nRun `npm run doctor -- --fix` to sync Convex, CLI, and macOS Keychain automatically.')
-  }
-  process.exit(allOk ? 0 : 1)
+  const hasFailure = checks.some((c) => c.status === 'fail')
+  process.exit(hasFailure ? 1 : 0)
 }
 
 main().catch((err) => {

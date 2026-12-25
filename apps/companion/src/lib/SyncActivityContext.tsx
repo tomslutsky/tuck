@@ -18,13 +18,39 @@ import {
   getBridge,
   isElectronBridgeAvailable,
 } from '~/lib/collectorClient'
+import { stripIpcErrorPrefix } from '~/lib/format'
 import type { RendererRunSyncOptions } from '~/types/famfin.d.ts'
+
+export type SyncMode = NonNullable<RendererRunSyncOptions['mode']>
 
 export interface ActivityLogEntry {
   id: string
   timestamp: number
   event: SyncProgressEvent
 }
+
+export interface ActiveSync {
+  provider: RawIngestionProvider
+  mode: SyncMode
+  startedAt: number
+  stage: SyncProgressEvent['stage'] | null
+}
+
+export type SyncOutcome =
+  | {
+      kind: 'success'
+      provider: RawIngestionProvider
+      mode: SyncMode
+      result: RunSyncResult
+      finishedAt: number
+    }
+  | {
+      kind: 'error'
+      provider: RawIngestionProvider
+      mode: SyncMode
+      message: string
+      finishedAt: number
+    }
 
 const MANUAL_LOGIN_STORAGE_KEY = 'famfin.companion.manualLogin'
 
@@ -39,13 +65,13 @@ function loadManualLoginMap(): Partial<Record<RawIngestionProvider, boolean>> {
 }
 
 interface SyncActivityContextValue {
+  /** Technical event log, newest first. Shown only in developer tools. */
   logs: ActivityLogEntry[]
-  latestReceipt: RunSyncResult | null
-  activeProvider: RawIngestionProvider | null
-  activeMode: RendererRunSyncOptions['mode'] | null
-  lastError: string | null
+  active: ActiveSync | null
+  outcome: SyncOutcome | null
   isRunning: boolean
   triggerSync: (options: RendererRunSyncOptions) => void
+  dismissOutcome: () => void
   clearLogs: () => void
   getManualLogin: (provider: RawIngestionProvider) => boolean
   setManualLogin: (provider: RawIngestionProvider, enabled: boolean) => void
@@ -56,12 +82,8 @@ const SyncActivityContext = createContext<SyncActivityContextValue | null>(null)
 export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [logs, setLogs] = useState<ActivityLogEntry[]>([])
-  const [latestReceipt, setLatestReceipt] = useState<RunSyncResult | null>(null)
-  const [lastError, setLastError] = useState<string | null>(null)
-  const [activeRequest, setActiveRequest] = useState<{
-    provider: RawIngestionProvider
-    mode: RendererRunSyncOptions['mode']
-  } | null>(null)
+  const [active, setActive] = useState<ActiveSync | null>(null)
+  const [outcome, setOutcome] = useState<SyncOutcome | null>(null)
   const [manualLoginMap, setManualLoginMap] = useState<
     Partial<Record<RawIngestionProvider, boolean>>
   >(() => loadManualLoginMap())
@@ -75,8 +97,13 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
           timestamp: Date.now(),
           event,
         },
-        ...prev.slice(0, 49),
+        ...prev.slice(0, 99),
       ])
+      setActive((prev) =>
+        prev && prev.provider === event.provider
+          ? { ...prev, stage: event.stage }
+          : prev,
+      )
     })
     return unsubscribe
   }, [])
@@ -86,14 +113,22 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
       return await getBridge().runSync(options)
     },
     onMutate: (variables) => {
-      setLastError(null)
-      setActiveRequest({
+      setOutcome(null)
+      setActive({
         provider: variables.provider,
         mode: variables.mode ?? 'auto',
+        startedAt: Date.now(),
+        stage: null,
       })
     },
-    onSuccess: (result) => {
-      setLatestReceipt(result)
+    onSuccess: (result, variables) => {
+      setOutcome({
+        kind: 'success',
+        provider: result.provider,
+        mode: variables.mode ?? 'auto',
+        result,
+        finishedAt: Date.now(),
+      })
       void queryClient.invalidateQueries({
         queryKey: companionKeys.syncPlan(),
       })
@@ -101,13 +136,20 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
         queryKey: companionKeys.browserSession(result.provider),
       })
     },
-    onError: (error) => {
-      setLastError(
-        error instanceof Error ? error.message : 'אירעה שגיאה בעת הרצת הסנכרון.',
-      )
+    onError: (error, variables) => {
+      setOutcome({
+        kind: 'error',
+        provider: variables.provider,
+        mode: variables.mode ?? 'auto',
+        message:
+          error instanceof Error
+            ? stripIpcErrorPrefix(error.message)
+            : 'אירעה שגיאה לא צפויה.',
+        finishedAt: Date.now(),
+      })
     },
     onSettled: () => {
-      setActiveRequest(null)
+      setActive(null)
     },
   })
 
@@ -134,43 +176,44 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const { mutate, isPending } = syncMutation
+
   const triggerSync = useCallback(
     (options: RendererRunSyncOptions) => {
       const manualLogin =
         options.manualLogin ??
-        (options.mode === 'fixture' ? false : Boolean(manualLoginMap[options.provider]))
-      syncMutation.mutate({ ...options, manualLogin })
+        (options.mode === 'fixture'
+          ? false
+          : Boolean(manualLoginMap[options.provider]))
+      mutate({ ...options, manualLogin })
     },
-    [manualLoginMap, syncMutation],
+    [manualLoginMap, mutate],
   )
 
-  const clearLogs = useCallback(() => {
-    setLogs([])
-    setLastError(null)
-  }, [])
+  const dismissOutcome = useCallback(() => setOutcome(null), [])
+  const clearLogs = useCallback(() => setLogs([]), [])
 
   const value = useMemo<SyncActivityContextValue>(
     () => ({
       logs,
-      latestReceipt,
-      activeProvider: activeRequest?.provider ?? null,
-      activeMode: activeRequest?.mode ?? null,
-      lastError,
-      isRunning: syncMutation.isPending,
+      active,
+      outcome,
+      isRunning: isPending,
       triggerSync,
+      dismissOutcome,
       clearLogs,
       getManualLogin,
       setManualLogin,
     }),
     [
-      activeRequest,
+      active,
       clearLogs,
+      dismissOutcome,
       getManualLogin,
-      lastError,
-      latestReceipt,
+      isPending,
       logs,
+      outcome,
       setManualLogin,
-      syncMutation.isPending,
       triggerSync,
     ],
   )

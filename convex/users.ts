@@ -2,6 +2,7 @@ import { getAuthUserId } from '@convex-dev/auth/server'
 import { v } from 'convex/values'
 import { components } from './_generated/api'
 import { internalMutation, query } from './_generated/server'
+import { ensureHouseholdForUser, getHouseholdIdForUser } from './households'
 
 export const createUser = internalMutation({
   args: {
@@ -14,7 +15,9 @@ export const createUser = internalMutation({
   },
   returns: v.id('users'),
   handler: async (ctx) => {
-    return await ctx.db.insert('users', {})
+    const userId = await ctx.db.insert('users', {})
+    await ensureHouseholdForUser(ctx, userId)
+    return userId
   },
 })
 
@@ -25,6 +28,7 @@ export const currentUser = query({
     v.object({
       userId: v.id('users'),
       username: v.union(v.string(), v.null()),
+      householdId: v.union(v.id('households'), v.null()),
     }),
   ),
   handler: async (ctx) => {
@@ -34,14 +38,15 @@ export const currentUser = query({
     const user = await ctx.db.get('users', userId)
     if (!user) return null
 
-    const username = await ctx.runQuery(
-      components.authUsername.public.getUsername,
-      { userId },
-    )
+    const [username, householdId] = await Promise.all([
+      ctx.runQuery(components.authUsername.public.getUsername, { userId }),
+      getHouseholdIdForUser(ctx, userId),
+    ])
 
     return {
       userId,
       username: username ?? null,
+      householdId,
     }
   },
 })

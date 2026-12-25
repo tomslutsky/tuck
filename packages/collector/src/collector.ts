@@ -11,7 +11,9 @@ import { ScraperErrorTypes } from 'israeli-bank-scrapers/lib/scrapers/errors.js'
 import collectorPackage from 'israeli-bank-scrapers/package.json' with { type: 'json' }
 import { z } from 'zod'
 import {
+  exchangeCompanionLinkCode,
   fetchSyncPlan as fetchSyncPlanHttp,
+  signInCompanion,
   uploadRawIngestion,
   validateIngestEndpointUrl,
 } from './client.ts'
@@ -49,8 +51,11 @@ import type {
   RawIngestionProvider,
   RunSyncOptions,
   RunSyncResult,
+  SignInAndProvisionOptions,
+  SignInAndProvisionResult,
   SyncProgressEvent,
 } from './index.ts'
+import type { ExchangeLinkCodeOptions } from './index.ts'
 import type { SecretStore } from './keychain.ts'
 import type { BrowserSessionStatus } from './session.ts'
 
@@ -359,10 +364,17 @@ export function createCollector(
     startDate: Date
     futureMonthsToScrape?: number
     manualLogin: boolean
+    credentials?: Record<string, string>
     emit: (stage: SyncProgressEvent['stage'], message: string) => void
   }): Promise<ScraperScrapingResult> {
-    const { provider, startDate, futureMonthsToScrape, manualLogin, emit } =
-      params
+    const {
+      provider,
+      startDate,
+      futureMonthsToScrape,
+      manualLogin,
+      credentials,
+      emit,
+    } = params
 
     if (manualLogin && provider !== 'hapoalim') {
       throw new Error('Manual login is only supported for hapoalim')
@@ -370,13 +382,17 @@ export function createCollector(
 
     let credentialsCopy: Record<string, string> | null = null
     if (!manualLogin) {
-      const stored = await loadProviderCredentials(secretStore, provider)
-      if (!stored) {
-        throw new Error(
-          `No credentials stored for ${provider}. Save credentials before syncing.`,
-        )
+      if (credentials) {
+        credentialsCopy = { ...credentials }
+      } else {
+        const stored = await loadProviderCredentials(secretStore, provider)
+        if (!stored) {
+          throw new Error(
+            `No credentials stored for ${provider}. Save credentials before syncing.`,
+          )
+        }
+        credentialsCopy = { ...stored }
       }
-      credentialsCopy = { ...stored }
     }
 
     let stage = 'opening the bank'
@@ -403,29 +419,54 @@ export function createCollector(
           'hapoalim',
           profileBaseDir,
         )
-        const scraper = createHapoalimScraperFn({
-          companyId: CompanyTypes.hapoalim,
-          startDate,
-          futureMonthsToScrape,
-          combineInstallments: false,
-          verbose: false,
-          showBrowser: true,
-          includeRawTransaction: false,
-          userDataDir,
-          manualLogin,
-          onWaitingForSms: () => {
-            emit(
-              'waiting_for_sms',
-              'Waiting for SMS verification in the browser window',
-            )
-          },
-        })
-        scraper.onProgress(onScraperProgress)
         const creds = (credentialsCopy ?? {
           userCode: '',
           password: '',
         }) as unknown as ScraperCredentials
-        result = await scraper.scrape(creds)
+
+        const runHapoalimAttempt = async (showBrowser: boolean) => {
+          const scraper = createHapoalimScraperFn({
+            companyId: CompanyTypes.hapoalim,
+            startDate,
+            futureMonthsToScrape,
+            combineInstallments: false,
+            verbose: false,
+            showBrowser,
+            loginTimeoutMs: showBrowser ? 180_000 : 25_000,
+            includeRawTransaction: false,
+            userDataDir,
+            manualLogin,
+            onWaitingForSms: showBrowser
+              ? () => {
+                  emit(
+                    'waiting_for_sms',
+                    'Waiting for SMS verification in the browser window',
+                  )
+                }
+              : undefined,
+          })
+          scraper.onProgress(onScraperProgress)
+          return await scraper.scrape(creds)
+        }
+
+        if (manualLogin) {
+          result = await runHapoalimAttempt(true)
+        } else {
+          // Try headless first using the persistent trusted-device profile.
+          // If Hapoalim challenges with SMS/OTP (timeout), fall back to a
+          // visible browser window so the user can complete verification once.
+          result = await runHapoalimAttempt(false)
+          if (
+            !result.success &&
+            result.errorType === ScraperErrorTypes.Timeout
+          ) {
+            emit(
+              'waiting_for_sms',
+              'Opening browser window to complete SMS verification',
+            )
+            result = await runHapoalimAttempt(true)
+          }
+        }
       } else {
         const settings: ScraperOptions = {
           companyId: provider as CompanyTypes,
@@ -466,12 +507,93 @@ export function createCollector(
     return result
   }
 
+  async function signInAndProvisionKey(
+    signInOptions: SignInAndProvisionOptions,
+  ): Promise<SignInAndProvisionResult> {
+    const authRes = await signInCompanion({
+      serverUrl: signInOptions.serverUrl,
+      username: signInOptions.username,
+      password: signInOptions.password,
+      deviceLabel: signInOptions.deviceLabel,
+      fetchFn,
+    })
+
+    const validatedIngestUrl = validateIngestEndpointUrl(authRes.ingestUrl)
+    await saveIngestConfigToStore(secretStore, {
+      token: authRes.apiKey,
+      url: validatedIngestUrl.toString(),
+    })
+
+    return {
+      keyPrefix: authRes.keyPrefix,
+      householdId: authRes.householdId,
+      ingestUrl: validatedIngestUrl.toString(),
+    }
+  }
+
+  async function exchangeLinkCodeAndSave(
+    exchangeOptions: ExchangeLinkCodeOptions,
+  ): Promise<SignInAndProvisionResult> {
+    const authRes = await exchangeCompanionLinkCode({
+      siteUrl: exchangeOptions.siteUrl,
+      code: exchangeOptions.code,
+      deviceLabel: exchangeOptions.deviceLabel,
+      fetchFn,
+    })
+
+    const validatedIngestUrl = validateIngestEndpointUrl(authRes.ingestUrl)
+    await saveIngestConfigToStore(secretStore, {
+      token: authRes.apiKey,
+      url: validatedIngestUrl.toString(),
+    })
+
+    return {
+      keyPrefix: authRes.keyPrefix,
+      householdId: authRes.householdId,
+      ingestUrl: validatedIngestUrl.toString(),
+    }
+  }
+
+  async function testProviderCredentials(
+    provider: RawIngestionProvider,
+    credentials: Record<string, string>,
+  ): Promise<{ ok: true; accountCount: number }> {
+    assertValidProvider(provider)
+    const cleaned: Record<string, string> = {}
+    for (const [key, value] of Object.entries(credentials)) {
+      if (typeof value === 'string' && value.trim().length > 0) {
+        cleaned[key] = value.trim()
+      }
+    }
+    if (Object.keys(cleaned).length === 0) {
+      throw new Error(`No credentials provided for ${provider}`)
+    }
+
+    const startDate = new Date(Date.now() - 7 * 86_400_000)
+    const result = await runLiveScrape({
+      provider,
+      startDate,
+      futureMonthsToScrape: 0,
+      manualLogin: false,
+      credentials: cleaned,
+      emit: () => {},
+    })
+
+    return {
+      ok: true,
+      accountCount: result.accounts?.length ?? 0,
+    }
+  }
+
   return {
     listProviders,
     getConfigStatus,
     saveIngestConfig,
+    signInAndProvisionKey,
+    exchangeLinkCodeAndSave,
     deleteIngestConfig,
     saveProviderCredentials,
+    testProviderCredentials,
     deleteProviderCredentials,
     getBrowserSessionStatus,
     resetBrowserSession,

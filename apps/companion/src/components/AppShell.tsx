@@ -1,136 +1,158 @@
-import { useQuery } from '@tanstack/react-query'
+import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouterState } from '@tanstack/react-router'
-import {
-  AlertTriangle,
-  CheckCircle2,
-  KeyRound,
-  LayoutDashboard,
-  Settings,
-  ShieldCheck,
-  WalletCards,
-} from 'lucide-react'
+import { RefreshCw, Settings, TerminalSquare, WalletCards } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Badge } from '~/components/ui/badge'
+import { OnboardingScreen } from '~/components/OnboardingScreen'
+import { SyncStatus } from '~/components/SyncStatus'
 import { Button } from '~/components/ui/button'
 import {
-  configStatusQueryOptions,
-  isElectronBridgeAvailable,
-} from '~/lib/collectorClient'
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '~/components/ui/empty'
+import { Spinner } from '~/components/ui/spinner'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '~/components/ui/tooltip'
+import { companionKeys } from '~/lib/collectorClient'
+import { getHostLabel } from '~/lib/format'
+import { useConnection } from '~/lib/hooks'
+import { cn } from '~/lib/utils'
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const bridgeAvailable = isElectronBridgeAvailable()
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const { bridgeAvailable, configQuery, isConnected } = useConnection()
 
-  const configQuery = useQuery({
-    ...configStatusQueryOptions(),
-    enabled: bridgeAvailable,
-  })
+  if (!bridgeAvailable) return <BridgeMissing />
 
-  const isConnected = Boolean(
-    configQuery.data?.hasIngestToken && configQuery.data?.ingestUrl,
-  )
+  if (configQuery.isLoading) {
+    return (
+      <div className="flex min-h-svh items-center justify-center bg-muted/40">
+        <Spinner className="size-5 text-muted-foreground" />
+      </div>
+    )
+  }
+
+  if (!isConnected) return <OnboardingScreen />
 
   return (
-    <div className="flex min-h-svh flex-col bg-muted/40 text-foreground">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-3">
-          <div className="flex items-center gap-5">
-            <Link
-              to="/"
-              className="flex items-center gap-2.5 text-base font-semibold tracking-tight"
-            >
-              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <WalletCards className="size-4.5" aria-hidden />
-              </span>
-              <span className="flex items-baseline gap-1.5">
-                <bdi dir="ltr" className="font-semibold">
-                  FamFin
-                </bdi>
-                <span className="text-xs font-normal text-muted-foreground">
-                  סנכרון מקומי
-                </span>
-              </span>
-            </Link>
-
-            <nav aria-label="ניווט ראשי" className="flex items-center gap-1">
-              <Link
-                to="/"
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors ${
-                  pathname === '/'
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                }`}
-              >
-                <LayoutDashboard className="size-4" aria-hidden />
-                לוח סנכרון
-              </Link>
-              <Link
-                to="/settings"
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors ${
-                  pathname === '/settings'
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                }`}
-              >
-                <Settings className="size-4" aria-hidden />
-                הגדרות חיבור
-              </Link>
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {!bridgeAvailable ? (
-              <Badge variant="destructive">
-                <AlertTriangle className="size-3.5" aria-hidden />
-                ללא גשר Electron
-              </Badge>
-            ) : configQuery.isLoading ? (
-              <Badge variant="secondary">בודק Keychain…</Badge>
-            ) : isConnected ? (
-              <Badge variant="teal" title={configQuery.data?.ingestUrl ?? ''}>
-                <CheckCircle2 className="size-3.5" aria-hidden />
-                מחובר ל־Keychain
-              </Badge>
-            ) : (
-              <Badge variant="warning">
-                <KeyRound className="size-3.5" aria-hidden />
-                נדרשת הגדרת חיבור
-              </Badge>
-            )}
-
-            <Link to="/settings">
-              <Button variant="outline" size="sm">
-                <ShieldCheck data-icon="inline-start" />
-                הגדרות חיבור
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-5 py-5">
-        {!bridgeAvailable && (
-          <div
-            role="alert"
-            className="flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive"
-          >
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <div>
-              <p className="font-medium">
-                היישום נפתח בדפדפן רגיל במקום בחלון Electron Companion.
-              </p>
-              <p className="mt-0.5 text-destructive/90">
-                כדי לגשת ל־macOS Keychain ולהריץ סנכרון מקומי, הפעילו{' '}
-                <bdi dir="ltr" className="font-mono text-xs">
-                  npm run dev:companion
-                </bdi>
-                .
-              </p>
-            </div>
-          </div>
-        )}
+    <div className="flex min-h-svh flex-col bg-muted/40">
+      <AppHeader host={getHostLabel(configQuery.data?.ingestUrl)} />
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 py-8">
+        <SyncStatus />
         {children}
       </main>
+    </div>
+  )
+}
+
+function AppHeader({ host }: { host: string | null }) {
+  const queryClient = useQueryClient()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const isFetching = useIsFetching({ queryKey: companionKeys.all }) > 0
+
+  return (
+    <header className="sticky top-0 z-10 border-b bg-background/85 backdrop-blur-md">
+      <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between gap-4 px-6">
+        <Link
+          to="/"
+          className="flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <WalletCards className="size-4" aria-hidden />
+          </span>
+          <span className="flex items-baseline gap-2">
+            <bdi dir="ltr" className="font-semibold tracking-tight">
+              FamFin
+            </bdi>
+            <span className="text-xs text-muted-foreground">סנכרון בנקים</span>
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground" />
+              }
+            >
+              <span className="size-1.5 rounded-full bg-chart-3" aria-hidden />
+              מחובר
+            </TooltipTrigger>
+            <TooltipContent>
+              {host ? (
+                <span>
+                  מחובר אל <bdi dir="ltr">{host}</bdi>
+                </span>
+              ) : (
+                'מחובר ל־FamFin'
+              )}
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="רענון"
+                  onClick={() =>
+                    void queryClient.invalidateQueries({
+                      queryKey: companionKeys.all,
+                    })
+                  }
+                />
+              }
+            >
+              <RefreshCw className={cn(isFetching && 'animate-spin')} />
+            </TooltipTrigger>
+            <TooltipContent>רענון</TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant={pathname === '/settings' ? 'secondary' : 'ghost'}
+                  size="icon-sm"
+                  aria-label="הגדרות"
+                  nativeButton={false}
+                  render={<Link to="/settings" />}
+                />
+              }
+            >
+              <Settings />
+            </TooltipTrigger>
+            <TooltipContent>הגדרות</TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
+    </header>
+  )
+}
+
+function BridgeMissing() {
+  return (
+    <div className="flex min-h-svh items-center justify-center bg-muted/40 px-6">
+      <Empty className="max-w-md border bg-background">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <TerminalSquare />
+          </EmptyMedia>
+          <EmptyTitle>יש לפתוח את FamFin מתוך האפליקציה</EmptyTitle>
+          <EmptyDescription>
+            המסך הזה נפתח בדפדפן רגיל, ולכן אין לו גישה לסנכרון המקומי.
+            להפעלה בסביבת פיתוח הריצו{' '}
+            <bdi dir="ltr" className="font-mono text-xs">
+              npm run dev:companion
+            </bdi>
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     </div>
   )
 }

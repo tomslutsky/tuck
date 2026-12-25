@@ -97,6 +97,12 @@ export const householdAnnotationValidator = v.object({
   excluded: v.optional(v.boolean()),
 })
 
+export const autoCategorySourceValidator = v.union(
+  v.literal('rule'),
+  v.literal('heuristic'),
+  v.literal('provider'),
+)
+
 function canonicalizeValue(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(canonicalizeValue)

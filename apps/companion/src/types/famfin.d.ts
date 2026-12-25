@@ -1,33 +1,23 @@
 import type {
-  BrowserSessionStatus,
-  KeychainConfigStatus,
-  ProviderDescriptor,
-  RawIngestionProvider,
-  RunSyncOptions,
-  RunSyncResult,
-  SyncPlanResponse,
-  SyncProgressEvent,
-} from '@famfin/collector'
+  ConnectViaBrowserOptions,
+  FamFinBridge,
+  RendererRunSyncOptions,
+  ScheduleConfig,
+  ScheduleRunError,
+  ScheduleRunSummary,
+  ScheduleState,
+  ScheduleStatus,
+} from '../../electron/ipc.ts'
 
-export type RendererRunSyncOptions = Omit<RunSyncOptions, 'onProgress'>
-
-export interface FamFinBridge {
-  listProviders(): Promise<ProviderDescriptor[]>
-  getConfigStatus(): Promise<KeychainConfigStatus>
-  saveIngestConfig(config: { token: string; url: string }): Promise<void>
-  deleteIngestConfig(): Promise<void>
-  saveProviderCredentials(
-    provider: RawIngestionProvider,
-    credentials: Record<string, string>,
-  ): Promise<void>
-  deleteProviderCredentials(provider: RawIngestionProvider): Promise<void>
-  getBrowserSessionStatus(
-    provider: RawIngestionProvider,
-  ): Promise<BrowserSessionStatus>
-  resetBrowserSession(provider: RawIngestionProvider): Promise<void>
-  fetchSyncPlan(provider?: RawIngestionProvider): Promise<SyncPlanResponse>
-  runSync(options: RendererRunSyncOptions): Promise<RunSyncResult>
-  onSyncProgress(cb: (event: SyncProgressEvent) => void): () => void
+export type {
+  ConnectViaBrowserOptions,
+  FamFinBridge,
+  RendererRunSyncOptions,
+  ScheduleConfig,
+  ScheduleRunError,
+  ScheduleRunSummary,
+  ScheduleState,
+  ScheduleStatus,
 }
 
 declare global {

@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from 'convex-test'
+import { register as registerAggregate } from '@convex-dev/aggregate/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { internal } from './_generated/api'
 import { RECONCILER_VERSION, computeDedupKey } from './reconciliation'
@@ -122,6 +123,7 @@ describe('Stage 2 Reconciliation', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-10T10:00:00.000Z'))
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     const batch1Res = await postBatch(t, {
       batchId: 'batch-recon-001',
@@ -338,6 +340,7 @@ describe('Stage 2 Reconciliation', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-09T09:00:00.000Z'))
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     await postBatch(t, {
       batchId: 'batch-pending-001',
@@ -467,6 +470,7 @@ describe('Stage 2 Reconciliation', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-11-01T10:00:00.000Z'))
     const t = convexTest(schema, modules)
+    registerAggregate(t, 'transactionsByHousehold')
 
     // Ingest an older batch first, without running its scheduled reconciliation yet
     const olderBatch = await postBatch(t, {

@@ -23,6 +23,7 @@ export const companionKeys = {
     [...companionKeys.all, 'syncPlan', provider ?? 'all'] as const,
   browserSession: (provider: RawIngestionProvider) =>
     [...companionKeys.all, 'browserSession', provider] as const,
+  scheduleStatus: () => [...companionKeys.all, 'scheduleStatus'] as const,
 }
 
 export function providersQueryOptions() {
@@ -60,5 +61,12 @@ export function browserSessionQueryOptions(
     queryKey: companionKeys.browserSession(provider),
     queryFn: () => getBridge().getBrowserSessionStatus(provider),
     enabled,
+  })
+}
+
+export function scheduleStatusQueryOptions() {
+  return queryOptions({
+    queryKey: companionKeys.scheduleStatus(),
+    queryFn: () => getBridge().getScheduleStatus(),
   })
 }

@@ -230,10 +230,8 @@ describe('POST /api/v1/raw-ingestions', () => {
 
     const storedCounts = await t.run(async (ctx) => ({
       batches: (await ctx.db.query('rawIngestionBatches').collect()).length,
-      accounts: (await ctx.db.query('rawAccountSnapshots').collect()).length,
-      txns: (await ctx.db.query('rawTransactions').collect()).length,
     }))
-    expect(storedCounts).toEqual({ batches: 0, accounts: 0, txns: 0 })
+    expect(storedCounts).toEqual({ batches: 0 })
   })
 
   it('ingests a valid batch with server receivedAt and deduplicates retries by batchId', async () => {
@@ -296,16 +294,16 @@ describe('POST /api/v1/raw-ingestions', () => {
     })
     expect(conflictResponse.status).toBe(409)
 
-    // Inspect stored documents directly in mock DB
-    const stored = await t.run(async (ctx) => ({
-      batches: await ctx.db.query('rawIngestionBatches').collect(),
-      accounts: await ctx.db.query('rawAccountSnapshots').collect(),
-      txns: await ctx.db.query('rawTransactions').collect(),
-    }))
+    // Inspect stored batch directly in mock DB (unified Stage 1 table + File Storage)
+    const batches = await t.run((ctx) =>
+      ctx.db.query('rawIngestionBatches').collect(),
+    )
 
-    expect(stored.batches).toHaveLength(1)
-    expect(stored.batches[0]).toMatchObject({
+    expect(batches).toHaveLength(1)
+    expect(batches[0]).toMatchObject({
       batchId: 'batch-fictional-001',
+      payloadKind: 'bank',
+      transport: 'companion',
       receivedAt: firstBody.receivedAt,
       accountCount: 2,
       transactionCount: 3,
@@ -320,14 +318,17 @@ describe('POST /api/v1/raw-ingestions', () => {
         combineInstallments: false,
       },
     })
-    expect(stored.batches[0].futureDebits).toHaveLength(1)
+    expect(batches[0].rawFileStorageId).toBeDefined()
+    expect(batches[0].futureDebits).toHaveLength(1)
 
-    expect(stored.accounts).toHaveLength(2)
-    expect(stored.accounts[0].balance).toBe(24850.4)
-    expect(stored.accounts[1].cardType).toBe('bankIssued')
+    const rawAccounts = batches[0].rawAccounts ?? []
+    expect(rawAccounts).toHaveLength(2)
+    expect(rawAccounts[0].balance).toBe(24850.4)
+    expect(rawAccounts[1].cardType).toBe('bankIssued')
 
-    expect(stored.txns).toHaveLength(3)
-    const installmentTxn = stored.txns.find((tx) => tx.type === 'installments')
+    const allTxns = rawAccounts.flatMap((acct) => acct.txns)
+    expect(allTxns).toHaveLength(3)
+    const installmentTxn = allTxns.find((tx) => tx.type === 'installments')
     expect(installmentTxn).toMatchObject({
       originalAmount: -1800,
       chargedAmount: -300,
@@ -336,7 +337,7 @@ describe('POST /api/v1/raw-ingestions', () => {
       status: 'completed',
       installments: { number: 2, total: 6 },
     })
-    const pendingUsdTxn = stored.txns.find((tx) => tx.status === 'pending')
+    const pendingUsdTxn = allTxns.find((tx) => tx.status === 'pending')
     expect(pendingUsdTxn).toMatchObject({
       originalAmount: -24.5,
       originalCurrency: 'USD',

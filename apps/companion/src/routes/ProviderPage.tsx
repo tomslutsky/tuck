@@ -1,128 +1,144 @@
-import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, FlaskConical, RefreshCw } from 'lucide-react'
+import { ArrowRight, History, RefreshCw } from 'lucide-react'
 import { CredentialsForm } from '~/components/CredentialsForm'
+import { ProviderIcon } from '~/components/ProviderIcon'
 import { Button } from '~/components/ui/button'
-import { Card, CardContent } from '~/components/ui/card'
-import { useSyncActivity } from '~/lib/SyncActivityContext'
+import { Card } from '~/components/ui/card'
 import {
-  configStatusQueryOptions,
-  isElectronBridgeAvailable,
-  providersQueryOptions,
-} from '~/lib/collectorClient'
-import { getProviderDisplayName } from '~/lib/format'
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from '~/components/ui/empty'
+import { Skeleton } from '~/components/ui/skeleton'
+import { Spinner } from '~/components/ui/spinner'
+import { useSyncActivity } from '~/lib/SyncActivityContext'
+import { formatCoverage, formatRelativeTime } from '~/lib/format'
+import { useProviderStates } from '~/lib/hooks'
 
 interface ProviderPageProps {
   providerId: string
 }
 
 export function ProviderPage({ providerId }: ProviderPageProps) {
-  const bridgeAvailable = isElectronBridgeAvailable()
-  const { isRunning, triggerSync, getManualLogin } = useSyncActivity()
+  const { active, isRunning, triggerSync } = useSyncActivity()
+  const { states, isLoading } = useProviderStates()
 
-  const providersQuery = useQuery({
-    ...providersQueryOptions(),
-    enabled: bridgeAvailable,
-  })
+  const item = states.find((state) => state.provider.id === providerId)
 
-  const configQuery = useQuery({
-    ...configStatusQueryOptions(),
-    enabled: bridgeAvailable,
-  })
-
-  const provider = providersQuery.data?.find((p) => p.id === providerId)
-  const hasCredentials = Boolean(
-    provider && configQuery.data?.configuredProviders.includes(provider.id),
-  )
-  const isConnected = Boolean(
-    configQuery.data?.hasIngestToken && configQuery.data?.ingestUrl,
-  )
-
-  if (!bridgeAvailable) {
-    return null
-  }
-
-  if (providersQuery.isLoading) {
+  if (isLoading) {
     return (
-      <div className="mx-auto w-full max-w-2xl text-sm text-muted-foreground">
-        טוען פרטי ספק…
+      <div className="flex flex-col gap-5">
+        <Skeleton className="h-10 w-48 rounded-lg" />
+        <Skeleton className="h-64 w-full rounded-xl" />
       </div>
     )
   }
 
-  if (!provider) {
+  if (!item) {
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-        <Card>
-          <CardContent className="flex flex-col gap-3 py-2">
-            <p className="text-sm font-medium">
-              הספק המבוקש ({providerId}) לא נמצא.
-            </p>
-            <div>
-              <Link to="/">
-                <Button variant="outline" size="sm">
-                  <ArrowRight data-icon="inline-start" />
-                  חזרה ללוח הסנכרון
-                </Button>
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <Card>
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>הספק המבוקש לא נמצא</EmptyTitle>
+            <EmptyDescription>
+              לא נמצא בנק או כרטיס אשראי תואם במערכת.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link to="/" />}
+            >
+              <ArrowRight data-icon="inline-start" />
+              חזרה לרשימת החשבונות
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </Card>
     )
   }
 
-  const displayName = getProviderDisplayName(provider.id, provider.name)
-  const manualLogin = getManualLogin(provider.id)
-  const canRunLiveSync =
-    isConnected && (hasCredentials || manualLogin) && !isRunning
+  const isThisRunning = active?.provider === item.provider.id
+  const coverage = formatCoverage(
+    item.plan?.earliestCoveredDate,
+    item.plan?.latestCoveredDate,
+  )
+  const subtitle = item.plan?.lastSuccessfulSyncAt
+    ? [
+        `סונכרן ${formatRelativeTime(item.plan.lastSuccessfulSyncAt)}`,
+        coverage ? `טווח ${coverage}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'פרטי התחברות מקומיים ואפשרויות סנכרון.'
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">
-            {displayName}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            ניהול פרטי התחברות ב־macOS Keychain ופרופיל הדפדפן המקומי.
-          </p>
-        </div>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          nativeButton={false}
+          render={<Link to="/" />}
+        >
+          <ArrowRight data-icon="inline-start" />
+          חזרה לחשבונות
+        </Button>
 
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            disabled={!canRunLiveSync}
-            onClick={() => triggerSync({ provider: provider.id, mode: 'auto' })}
-          >
-            <RefreshCw data-icon="inline-start" />
-            סנכרון עכשיו
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={isRunning}
-            onClick={() =>
-              triggerSync({
-                provider: provider.id,
-                mode: 'fixture',
-                dryRun: true,
-              })
-            }
-          >
-            <FlaskConical data-icon="inline-start" />
-            בדיקת דמה
-          </Button>
-          <Link to="/">
-            <Button variant="outline" size="sm">
-              <ArrowRight data-icon="inline-start" />
-              חזרה
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <ProviderIcon provider={item.provider.id} size="lg" />
+            <div className="flex flex-col gap-0.5">
+              <h1 className="text-xl font-semibold tracking-tight">
+                {item.displayName}
+              </h1>
+              <p className="text-sm text-muted-foreground">{subtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              disabled={!item.canSync || isRunning}
+              onClick={() =>
+                triggerSync({ provider: item.provider.id, mode: 'auto' })
+              }
+            >
+              {isThisRunning && active?.mode === 'auto' ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <RefreshCw data-icon="inline-start" />
+              )}
+              סנכרון
             </Button>
-          </Link>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!item.canSync || isRunning}
+              onClick={() =>
+                triggerSync({ provider: item.provider.id, mode: 'backfill' })
+              }
+            >
+              {isThisRunning && active?.mode === 'backfill' ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <History data-icon="inline-start" />
+              )}
+              ייבוא היסטורי
+            </Button>
+          </div>
         </div>
       </div>
 
-      <CredentialsForm provider={provider} hasCredentials={hasCredentials} />
+      <CredentialsForm
+        provider={item.provider}
+        hasCredentials={item.hasCredentials}
+      />
     </div>
   )
 }

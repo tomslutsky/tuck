@@ -75,6 +75,7 @@ function maxDate(a: string | null, b: string | undefined): string | null {
 
 export const computeSyncPlan = internalQuery({
   args: {
+    householdId: v.optional(v.id('households')),
     providers: v.array(providerValidator),
     now: v.number(),
   },
@@ -85,8 +86,10 @@ export const computeSyncPlan = internalQuery({
     for (const provider of args.providers) {
       const batches = await ctx.db
         .query('rawIngestionBatches')
-        .withIndex('by_provider_receivedAt', (q) =>
-          q.eq('source.provider', provider),
+        .withIndex('by_householdId_provider_receivedAt', (q) =>
+          q
+            .eq('householdId', args.householdId)
+            .eq('source.provider', provider),
         )
         .order('desc')
         .collect()
@@ -97,7 +100,9 @@ export const computeSyncPlan = internalQuery({
 
       const accounts = await ctx.db
         .query('normalizedAccounts')
-        .withIndex('by_provider', (q) => q.eq('provider', provider))
+        .withIndex('by_householdId_provider_accountNumber', (q) =>
+          q.eq('householdId', args.householdId).eq('provider', provider),
+        )
         .collect()
 
       let earliestCoveredDate: string | null = null
@@ -180,22 +185,36 @@ function jsonResponse(
 }
 
 export const getSyncPlan = httpAction(async (ctx, request) => {
-  const configuredToken = env.FAMFIN_INGEST_TOKEN?.trim()
-  if (!configuredToken) {
-    return jsonResponse(
-      { error: 'Sync plan is not configured on this deployment' },
-      503,
-    )
-  }
-
   const providedToken = extractBearerToken(request)
-  if (
-    !providedToken ||
-    !(await timingSafeTokenEqual(providedToken, configuredToken))
-  ) {
-    return jsonResponse({ error: 'Unauthorized' }, 401, {
-      'www-authenticate': 'Bearer',
-    })
+  const configuredToken = env.FAMFIN_INGEST_TOKEN?.trim()
+
+  let householdId = undefined
+  if (providedToken?.startsWith('ffk_')) {
+    const keyMatch = await ctx.runMutation(
+      internal.companionKeys.verifyCompanionApiKey,
+      { token: providedToken },
+    )
+    if (!keyMatch) {
+      return jsonResponse({ error: 'Unauthorized' }, 401, {
+        'www-authenticate': 'Bearer',
+      })
+    }
+    householdId = keyMatch.householdId
+  } else {
+    if (!configuredToken) {
+      return jsonResponse(
+        { error: 'Sync plan is not configured on this deployment' },
+        503,
+      )
+    }
+    if (
+      !providedToken ||
+      !(await timingSafeTokenEqual(providedToken, configuredToken))
+    ) {
+      return jsonResponse({ error: 'Unauthorized' }, 401, {
+        'www-authenticate': 'Bearer',
+      })
+    }
   }
 
   const url = new URL(request.url)
@@ -213,6 +232,7 @@ export const getSyncPlan = httpAction(async (ctx, request) => {
   }
 
   const plan = await ctx.runQuery(internal.syncPlan.computeSyncPlan, {
+    householdId,
     providers: targetProviders,
     now: Date.now(),
   })

@@ -64,15 +64,49 @@ export interface BrowserSessionStatus {
   exists: boolean
 }
 
+export interface SignInAndProvisionOptions {
+  serverUrl: string
+  username: string
+  password: string
+  deviceLabel?: string
+}
+
+export interface SignInAndProvisionResult {
+  keyPrefix: string
+  householdId: string
+  ingestUrl: string
+}
+
+export interface ExchangeLinkCodeOptions {
+  siteUrl: string
+  code: string
+  deviceLabel?: string
+}
+
+export interface TestCredentialsResult {
+  ok: true
+  accountCount: number
+}
+
 export interface CollectorApi {
   listProviders(): ProviderDescriptor[]
   getConfigStatus(): Promise<KeychainConfigStatus>
   saveIngestConfig(config: { token: string; url: string }): Promise<void>
+  signInAndProvisionKey(
+    options: SignInAndProvisionOptions,
+  ): Promise<SignInAndProvisionResult>
+  exchangeLinkCodeAndSave(
+    options: ExchangeLinkCodeOptions,
+  ): Promise<SignInAndProvisionResult>
   deleteIngestConfig(): Promise<void>
   saveProviderCredentials(
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
   ): Promise<void>
+  testProviderCredentials(
+    provider: RawIngestionProvider,
+    credentials: Record<string, string>,
+  ): Promise<TestCredentialsResult>
   deleteProviderCredentials(provider: RawIngestionProvider): Promise<void>
   getBrowserSessionStatus(
     provider: RawIngestionProvider,
@@ -122,12 +156,16 @@ export { ManualHapoalim, PersistentHapoalim } from './hapoalim.ts'
 export type { PersistentHapoalimOptions } from './hapoalim.ts'
 
 export {
+  deriveCompanionAuthUrl,
   deriveSyncPlanUrl,
+  exchangeCompanionLinkCode,
   fetchSyncPlan,
+  signInCompanion,
   uploadRawIngestion,
   validateIngestEndpointUrl,
 } from './client.ts'
 export type {
+  CompanionAuthResponse,
   FetchSyncPlanOptions,
   IngestionUploadResponse,
   UploadRawIngestionOptions,

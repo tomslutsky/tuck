@@ -30,8 +30,10 @@ const persistResultValidator = v.object({
 
 export const persistRawIngestionBatch = internalMutation({
   args: {
+    householdId: v.optional(v.id('households')),
     batchId: v.string(),
     payloadHash: v.string(),
+    rawFileStorageId: v.optional(v.id('_storage')),
     source: sourceMetadataValidator,
     coverage: coverageMetadataValidator,
     accounts: v.array(rawAccountInputValidator),
@@ -65,8 +67,13 @@ export const persistRawIngestionBatch = internalMutation({
     )
 
     const batchDocId = await ctx.db.insert('rawIngestionBatches', {
+      householdId: args.householdId,
       batchId: args.batchId,
       payloadHash: args.payloadHash,
+      payloadKind: 'bank',
+      transport: 'companion',
+      rawFileStorageId: args.rawFileStorageId,
+      rawAccounts: args.accounts,
       receivedAt,
       source: args.source,
       coverage: args.coverage,
@@ -75,30 +82,6 @@ export const persistRawIngestionBatch = internalMutation({
       futureDebits: args.futureDebits,
       reconciliationStatus: 'pending',
     })
-
-    for (const { txns, ...account } of args.accounts) {
-      const accountSnapshotId = await ctx.db.insert('rawAccountSnapshots', {
-        batchDocId,
-        batchId: args.batchId,
-        receivedAt,
-        provider: args.source.provider,
-        ...account,
-        transactionCount: txns.length,
-      })
-
-      for (const [index, txn] of txns.entries()) {
-        await ctx.db.insert('rawTransactions', {
-          batchDocId,
-          batchId: args.batchId,
-          accountSnapshotId,
-          receivedAt,
-          provider: args.source.provider,
-          accountNumber: account.accountNumber,
-          indexInAccount: index,
-          ...txn,
-        })
-      }
-    }
 
     await ctx.scheduler.runAfter(0, internal.reconciliation.reconcileBatch, {
       batchDocId,
@@ -131,22 +114,36 @@ function jsonResponse(
 }
 
 export const ingestRawFinancialRecords = httpAction(async (ctx, request) => {
-  const configuredToken = env.FAMFIN_INGEST_TOKEN?.trim()
-  if (!configuredToken) {
-    return jsonResponse(
-      { error: 'Raw ingestion is not configured on this deployment' },
-      503,
-    )
-  }
-
   const providedToken = extractBearerToken(request)
-  if (
-    !providedToken ||
-    !(await timingSafeTokenEqual(providedToken, configuredToken))
-  ) {
-    return jsonResponse({ error: 'Unauthorized' }, 401, {
-      'www-authenticate': 'Bearer',
-    })
+  const configuredToken = env.FAMFIN_INGEST_TOKEN?.trim()
+
+  let householdId = undefined
+  if (providedToken?.startsWith('ffk_')) {
+    const keyMatch = await ctx.runMutation(
+      internal.companionKeys.verifyCompanionApiKey,
+      { token: providedToken },
+    )
+    if (!keyMatch) {
+      return jsonResponse({ error: 'Unauthorized' }, 401, {
+        'www-authenticate': 'Bearer',
+      })
+    }
+    householdId = keyMatch.householdId
+  } else {
+    if (!configuredToken) {
+      return jsonResponse(
+        { error: 'Raw ingestion is not configured on this deployment' },
+        503,
+      )
+    }
+    if (
+      !providedToken ||
+      !(await timingSafeTokenEqual(providedToken, configuredToken))
+    ) {
+      return jsonResponse({ error: 'Unauthorized' }, 401, {
+        'www-authenticate': 'Bearer',
+      })
+    }
   }
 
   const contentType = request.headers.get('content-type') ?? ''
@@ -188,9 +185,12 @@ export const ingestRawFinancialRecords = httpAction(async (ctx, request) => {
 
   const payload = validation.data
   const payloadHash = await computePayloadHash(payload)
+  const rawFileStorageId = await ctx.storage.store(
+    new Blob([rawBody], { type: 'application/json' }),
+  )
   const result = await ctx.runMutation(
     internal.rawIngestion.persistRawIngestionBatch,
-    { ...payload, payloadHash },
+    { ...payload, payloadHash, rawFileStorageId, householdId },
   )
 
   if (result.status === 'conflict') {

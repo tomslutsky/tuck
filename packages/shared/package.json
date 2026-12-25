@@ -5,7 +5,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./rawIngestion": "./src/rawIngestion.ts",
-    "./syncPlan": "./src/syncPlan.ts"
+    "./syncPlan": "./src/syncPlan.ts",
+    "./categories": "./src/categories.ts",
+    "./investments": "./src/investments.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

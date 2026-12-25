@@ -1,6 +1,13 @@
 import { v } from 'convex/values'
+import {
+  classifyTransactionHeuristic,
+  normalizeMerchantKey,
+} from '../packages/shared/src/categories'
 import { internalMutation } from './_generated/server'
+import { transactionsAggregate } from './aggregates'
 import { reconciliationStatsValidator } from './rawIngestionSchema'
+import type { AutoClassificationResult } from '../packages/shared/src/categories'
+import type { Doc } from './_generated/dataModel'
 
 export const RECONCILER_VERSION = 1
 
@@ -76,32 +83,20 @@ export const reconcileBatch = internalMutation({
     }
 
     const now = Date.now()
-    const accountSnapshots = await ctx.db
-      .query('rawAccountSnapshots')
-      .withIndex('by_batchDocId', (q) => q.eq('batchDocId', args.batchDocId))
-      .collect()
-
-    const rawTransactions = await ctx.db
-      .query('rawTransactions')
-      .withIndex('by_batchDocId', (q) => q.eq('batchDocId', args.batchDocId))
-      .collect()
-
-    const txnsByAccount = new Map<string, typeof rawTransactions>()
-    for (const txn of rawTransactions) {
-      const list = txnsByAccount.get(txn.accountNumber)
-      if (list) {
-        list.push(txn)
-      } else {
-        txnsByAccount.set(txn.accountNumber, [txn])
-      }
+    if (batch.source.collector !== 'israeli-bank-scrapers') {
+      throw new Error(
+        `reconcileBatch only supports bank batches (got ${batch.source.collector})`,
+      )
     }
+    const provider = batch.source.provider
+    const rawAccounts = batch.rawAccounts ?? []
 
     const batchStartDate = batch.coverage.startDate.slice(0, 10)
     const batchScrapedDate = batch.coverage.scrapedAt.slice(0, 10)
 
     let accountsUpdated = 0
-    for (const snapshot of accountSnapshots) {
-      const accountTxns = txnsByAccount.get(snapshot.accountNumber) ?? []
+    for (const snapshot of rawAccounts) {
+      const accountTxns = snapshot.txns
       let batchEarliest: string | undefined = batchStartDate
       let batchLatest: string | undefined = batchScrapedDate
       for (const txn of accountTxns) {
@@ -112,16 +107,18 @@ export const reconcileBatch = internalMutation({
 
       const existing = await ctx.db
         .query('normalizedAccounts')
-        .withIndex('by_provider_accountNumber', (q) =>
+        .withIndex('by_householdId_provider_accountNumber', (q) =>
           q
-            .eq('provider', snapshot.provider)
+            .eq('householdId', batch.householdId)
+            .eq('provider', provider)
             .eq('accountNumber', snapshot.accountNumber),
         )
         .unique()
 
       if (!existing) {
         await ctx.db.insert('normalizedAccounts', {
-          provider: snapshot.provider,
+          householdId: batch.householdId,
+          provider,
           accountNumber: snapshot.accountNumber,
           currency: snapshot.currency,
           balance: snapshot.balance,
@@ -198,14 +195,64 @@ export const reconcileBatch = internalMutation({
     let updated = 0
     let unchanged = 0
 
+    const ruleCache = new Map<string, Doc<'categoryRules'> | null>()
+
+    const rawTransactions = rawAccounts.flatMap((account) =>
+      account.txns.map((txn) => ({
+        ...txn,
+        provider,
+        accountNumber: account.accountNumber,
+      })),
+    )
+
     for (const rawTxn of rawTransactions) {
       const dedupKey = computeDedupKey(rawTxn)
       const externalId = normalizeIdentifier(rawTxn.identifier)
+      const normalizedKey = normalizeMerchantKey(rawTxn.description)
+      const merchantKey = normalizedKey || undefined
+
+      let autoClass: AutoClassificationResult | null = null
+      if (batch.householdId && merchantKey) {
+        let rule = ruleCache.get(merchantKey)
+        if (rule === undefined) {
+          rule = await ctx.db
+            .query('categoryRules')
+            .withIndex('by_householdId_matchKey', (q) =>
+              q
+                .eq('householdId', batch.householdId!)
+                .eq('matchKey', merchantKey),
+            )
+            .unique()
+          ruleCache.set(merchantKey, rule)
+        }
+        if (rule) {
+          autoClass = {
+            category: rule.category,
+            source: 'rule',
+            excluded: Boolean(rule.excluded),
+          }
+        }
+      }
+
+      if (!autoClass) {
+        autoClass = classifyTransactionHeuristic({
+          provider: rawTxn.provider,
+          description: rawTxn.description,
+          memo: rawTxn.memo,
+          providerCategory: rawTxn.category,
+          chargedAmount: rawTxn.chargedAmount,
+        })
+      }
+
+      const nextAutoCategory = autoClass?.category
+      const nextAutoCategorySource = autoClass?.source
+      const nextAutoExcluded = autoClass?.excluded
 
       let existing = await ctx.db
         .query('normalizedTransactions')
-        .withIndex('by_provider_accountNumber_dedupKey', (q) =>
+        .withIndex('by_householdId_provider_accountNumber_dedupKey', (q) =>
           q
+            .eq('householdId', batch.householdId)
             .eq('provider', rawTxn.provider)
             .eq('accountNumber', rawTxn.accountNumber)
             .eq('dedupKey', dedupKey),
@@ -222,8 +269,9 @@ export const reconcileBatch = internalMutation({
         const datePrefix = rawTxn.date.slice(0, 10)
         const sameDateTxns = await ctx.db
           .query('normalizedTransactions')
-          .withIndex('by_provider_accountNumber_date', (q) =>
+          .withIndex('by_householdId_provider_accountNumber_date', (q) =>
             q
+              .eq('householdId', batch.householdId)
               .eq('provider', rawTxn.provider)
               .eq('accountNumber', rawTxn.accountNumber)
               .gte('date', datePrefix)
@@ -243,7 +291,8 @@ export const reconcileBatch = internalMutation({
       }
 
       if (!existing) {
-        await ctx.db.insert('normalizedTransactions', {
+        const insertedId = await ctx.db.insert('normalizedTransactions', {
+          householdId: batch.householdId,
           provider: rawTxn.provider,
           accountNumber: rawTxn.accountNumber,
           dedupKey,
@@ -260,12 +309,20 @@ export const reconcileBatch = internalMutation({
           status: rawTxn.status,
           installments: rawTxn.installments,
           providerCategory: rawTxn.category,
+          merchantKey,
+          autoCategory: nextAutoCategory,
+          autoCategorySource: nextAutoCategorySource,
+          autoExcluded: nextAutoExcluded,
           firstSeenBatchDocId: batch._id,
           lastSeenBatchDocId: batch._id,
           firstSeenAt: batch.receivedAt,
           lastSeenAt: batch.receivedAt,
           updatedAt: now,
         })
+        const insertedDoc = await ctx.db.get(insertedId)
+        if (insertedDoc) {
+          await transactionsAggregate.insertIfDoesNotExist(ctx, insertedDoc)
+        }
         inserted += 1
         continue
       }
@@ -291,7 +348,11 @@ export const reconcileBatch = internalMutation({
         rawTxn.memo !== existing.memo ||
         rawTxn.status !== existing.status ||
         !installmentsEqual(rawTxn.installments, existing.installments) ||
-        rawTxn.category !== existing.providerCategory
+        rawTxn.category !== existing.providerCategory ||
+        merchantKey !== existing.merchantKey ||
+        nextAutoCategory !== existing.autoCategory ||
+        nextAutoCategorySource !== existing.autoCategorySource ||
+        nextAutoExcluded !== existing.autoExcluded
 
       if (hasMaterialChange) {
         // Deliberately omit `household` so user annotations are never overwritten.
@@ -310,10 +371,18 @@ export const reconcileBatch = internalMutation({
           status: rawTxn.status,
           installments: rawTxn.installments,
           providerCategory: rawTxn.category,
+          merchantKey,
+          autoCategory: nextAutoCategory,
+          autoCategorySource: nextAutoCategorySource,
+          autoExcluded: nextAutoExcluded,
           lastSeenBatchDocId: batch._id,
           lastSeenAt: Math.max(existing.lastSeenAt, batch.receivedAt),
           updatedAt: now,
         })
+        const updatedDoc = await ctx.db.get(existing._id)
+        if (updatedDoc) {
+          await transactionsAggregate.replaceOrInsert(ctx, existing, updatedDoc)
+        }
         updated += 1
       } else {
         if (batch.receivedAt > existing.lastSeenAt) {
@@ -341,5 +410,59 @@ export const reconcileBatch = internalMutation({
     })
 
     return stats
+  },
+})
+
+export const purgeUnassignedLegacyRecords = internalMutation({
+  args: {},
+  returns: v.object({
+    batchesDeleted: v.number(),
+    normalizedAccountsDeleted: v.number(),
+    normalizedTransactionsDeleted: v.number(),
+  }),
+  handler: async (ctx) => {
+    let batchesDeleted = 0
+    let normalizedAccountsDeleted = 0
+    let normalizedTransactionsDeleted = 0
+
+    const legacyBatches = await ctx.db
+      .query('rawIngestionBatches')
+      .withIndex('by_householdId_provider_receivedAt', (q) =>
+        q.eq('householdId', undefined),
+      )
+      .collect()
+
+    for (const batch of legacyBatches) {
+      if (batch.rawFileStorageId) {
+        await ctx.storage.delete(batch.rawFileStorageId)
+      }
+      await ctx.db.delete('rawIngestionBatches', batch._id)
+      batchesDeleted += 1
+    }
+
+    const legacyAccounts = await ctx.db
+      .query('normalizedAccounts')
+      .withIndex('by_householdId', (q) => q.eq('householdId', undefined))
+      .collect()
+    for (const acc of legacyAccounts) {
+      await ctx.db.delete('normalizedAccounts', acc._id)
+      normalizedAccountsDeleted += 1
+    }
+
+    const legacyTxns = await ctx.db
+      .query('normalizedTransactions')
+      .withIndex('by_householdId_date', (q) => q.eq('householdId', undefined))
+      .collect()
+    for (const txn of legacyTxns) {
+      await transactionsAggregate.deleteIfExists(ctx, txn)
+      await ctx.db.delete('normalizedTransactions', txn._id)
+      normalizedTransactionsDeleted += 1
+    }
+
+    return {
+      batchesDeleted,
+      normalizedAccountsDeleted,
+      normalizedTransactionsDeleted,
+    }
   },
 })

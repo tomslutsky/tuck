@@ -5,6 +5,7 @@ import {
   createRootRouteWithContext,
 } from '@tanstack/react-router'
 import { DirectionProvider } from '~/components/ui/direction'
+import { THEME_INIT_SCRIPT, ThemeProvider } from '~/lib/theme'
 import appCss from '../styles/app.css?url'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -62,12 +63,15 @@ function RootComponent() {
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
-    <html lang="he" dir="rtl">
+    <html lang="he" dir="rtl" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
-        <DirectionProvider direction="rtl">{children}</DirectionProvider>
+        <ThemeProvider>
+          <DirectionProvider direction="rtl">{children}</DirectionProvider>
+        </ThemeProvider>
         <Scripts />
       </body>
     </html>

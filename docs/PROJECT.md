@@ -1,6 +1,6 @@
 # FamFin · Project status
 
-**24 December 2026 · Monorepo, Electron companion and Stage 2 reconciliation**
+**25 December 2026 · Household auth, Overview workspace, IBKR/Schwab, categorization & scheduled companion**
 
 [Domain model](DOMAIN_MODEL.md) · [Architecture options](ARCHITECTURE_OPTIONS.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
@@ -10,14 +10,15 @@ The [reviewed v1 scope](PRD.md#8-release-boundaries-and-validation) has a candid
 
 **Working direction** — [A financial workspace with help in context](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The household can work directly or through conversation. The assistant notices consequential changes and brings them into the relevant comparison. The default opening screen is provisional.
 
-**Current focus** — [Monorepo, Electron companion and Keychain](DECISIONS.md#d16--monorepo-structure-electron-companion-and-macos-keychain) and [Sync plan and Stage 2 reconciliation](DECISIONS.md#d17--metadata-only-sync-plan-and-stage-2-reconciliation-in-convex). The repository now runs as an npm workspaces monorepo (`apps/web`, `apps/companion`, `packages/shared`, `packages/collector`, `packages/cli`, `convex/`). Convex exposes `GET /api/v1/sync-plan` (metadata-only) and automatically reconciles raw batches into deduplicated `normalizedAccounts` and `normalizedTransactions`. The Electron companion (`npm run dev:companion`) provides a Hebrew RTL TanStack Router SPA over macOS Keychain storage and a persistent `0700` Hapoalim browser profile. Raw financial records belong in Convex. Bank login information and browser sessions stay on the device.
+**Current focus** — Household-scoped web workspace (`apps/web`), Electron companion (`apps/companion`), and unified Convex ingestion/reconciliation pipeline (`convex/`). Convex Auth (`@convex-dev/auth` v2, username + password) gates all financial reads and writes by `householdId`. The Electron companion connects via 1-click browser approval (`/connect-companion` → scoped `ffk_` API key in macOS Keychain), runs Hapoalim headless with a persistent `0700` trusted-device profile and automatic visible SMS fallback, and runs a daily background schedule with missed-gap catch-up. The web app uses TanStack Start file routes with `convexQuery` loaders, a Hebrew RTL shadcn `Sidebar`, dark/light/system theme toggle, Overview homepage (`/` with unified ILS Net Worth via global Bank of Israel daily FX rates), paginated `@tanstack/react-table` ledger (`/transactions`) with Layers 1–3 categorization & merchant rules (`/rules`), grouped accounts (`/accounts`), and IBKR Flex + Schwab Equity Award Center views (`/investments`, `/equity`, `/sources`). Raw financial records belong in Convex. Bank login information and browser sessions stay on the device.
 
 ## Active work
 
 | Work | Owner | State | Completion check |
 | --- | --- | --- | --- |
 | CLI and ingestion API | Neon | [Scaffold complete](../packages/cli/README.md) | Upload a fictional collection without a bank login. Preserve original financial details. |
-| Monorepo, Electron companion & Keychain | Coordinator + subagents | Verified locally (53/53 tests, web & companion builds pass) | Launch `npm run dev:companion`, save ingest config in Keychain, run fixture dry-run and test Hapoalim persistent profile live. |
+| Monorepo, Electron companion & Keychain | Coordinator + subagents | Verified locally (82/82 tests, web & companion builds pass) | 1-click browser sign-in, headless Hapoalim persistent profile, daily scheduler + missed-gap catch-up, and macOS menu-bar mode. |
+| Household workspace, categorization & IBKR/Schwab | Coordinator + subagents | Verified locally (82/82 tests, 6/6 typechecks pass) | TanStack Start routes + `convexQuery` loaders, Overview Net Worth with daily BOI FX rates, `@convex-dev/aggregate` paginated ledger, merchant rules, and `/investments`, `/equity`, `/sources`. |
 | Sync plan & Stage 2 reconciliation | Coordinator + subagents | Verified locally (19/19 Convex tests pass) | Reconcile overlapping backfill + incremental batches, upgrade `pending` → `completed`, preserve household overlays, and return metadata-only sync plans. |
 | Ingestion verification | Coordinator | Verified locally with fictional records | Check that unauthorized and malformed requests store nothing, retries are safe and the web app still builds. |
 | Live collection | Coordinator | Live import verified locally | [Manual sign-in](../packages/cli/README.md#bank-hapoalim-with-sms-verification) works through collection and storage. Comparing the import against a bank statement remains open. |

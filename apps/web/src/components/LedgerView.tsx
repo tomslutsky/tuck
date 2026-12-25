@@ -1,31 +1,18 @@
-import { useMemo, useState } from 'react'
-import { useAuthActions } from '@convex-dev/auth/react'
-import { useQuery } from 'convex/react'
+import { useEffect, useMemo, useState } from 'react'
+import { convexQuery } from '@convex-dev/react-query'
+import { CANONICAL_CATEGORIES } from '@famfin/shared'
+import { useQuery } from '@tanstack/react-query'
+import { usePaginatedQuery } from 'convex/react'
+import { cn } from 'cn'
+import { CreditCard, Landmark, Search } from 'lucide-react'
 import {
-  CalendarRange,
-  Landmark,
-  LogOut,
-  PencilLine,
-  Search,
-  User,
-  WalletCards,
-} from 'lucide-react'
+  TransactionEditSheet,
+  type LedgerTransaction,
+} from '~/components/TransactionEditSheet'
+import { TransactionsDataTable } from '~/components/TransactionsDataTable'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '~/components/ui/card'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '~/components/ui/empty'
+import { Card, CardContent } from '~/components/ui/card'
 import {
   InputGroup,
   InputGroupAddon,
@@ -41,80 +28,51 @@ import {
 } from '~/components/ui/select'
 import { Separator } from '~/components/ui/separator'
 import { Skeleton } from '~/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '~/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
 import {
-  TransactionEditSheet,
-  type LedgerTransaction,
-} from '~/components/TransactionEditSheet'
+  formatAccountShort,
+  formatCurrency,
+  formatProvider,
+  formatTimestamp,
+  isCardProvider,
+} from '~/lib/format'
 import { api } from '../../../../convex/_generated/api'
 
-const PROVIDER_LABELS: Record<string, string> = {
-  hapoalim: 'בנק הפועלים',
-  leumi: 'בנק לאומי',
-  discount: 'בנק דיסקונט',
-  mizrahi: 'מזרחי טפחות',
-  beinleumi: 'הבינלאומי',
-  max: 'מקס',
-  isracard: 'ישראכרט',
-  visaCal: 'כאל',
-  amex: 'אמריקן אקספרס',
-  oneZero: 'וואן זירו',
+const CATEGORY_FILTER_ITEMS: Array<{ value: string; label: string }> = [
+  { value: 'all', label: 'כל הקטגוריות' },
+  { value: '__uncategorized__', label: 'ללא קטגוריה' },
+  ...CANONICAL_CATEGORIES.map((cat) => ({
+    value: cat.label,
+    label: cat.label,
+  })),
+]
+
+interface LedgerViewProps {
+  initialAccountKey?: string
+  onOpenAccounts?: () => void
 }
 
-function formatProvider(provider: string) {
-  return PROVIDER_LABELS[provider] ?? provider
-}
+export function LedgerView({
+  initialAccountKey,
+  onOpenAccounts,
+}: LedgerViewProps) {
+  const { data: accounts } = useQuery(convexQuery(api.ledger.listAccounts, {}))
 
-function formatCurrency(amount: number | undefined, currency = 'ILS') {
-  if (amount === undefined) return '—'
-  try {
-    return new Intl.NumberFormat('he-IL', {
-      style: 'currency',
-      currency,
-      maximumFractionDigits: 2,
-    }).format(amount)
-  } catch {
-    return `${amount.toFixed(2)} ${currency}`
-  }
-}
-
-function formatShortDate(iso: string | undefined) {
-  if (!iso) return '—'
-  const date = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso)
-  if (Number.isNaN(date.getTime())) return iso.slice(0, 10)
-  return new Intl.DateTimeFormat('he-IL', {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
-  }).format(date)
-}
-
-function formatTimestamp(ms: number) {
-  return new Intl.DateTimeFormat('he-IL', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(ms))
-}
-
-export function LedgerView() {
-  const { signOut } = useAuthActions()
-  const me = useQuery(api.users.currentUser)
-  const accounts = useQuery(api.ledger.listAccounts)
-
-  const [selectedAccountKey, setSelectedAccountKey] = useState<string>('all')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'completed' | 'pending'>('all')
+  const [selectedAccountKey, setSelectedAccountKey] = useState<string>(
+    initialAccountKey ?? 'all',
+  )
+  const [categoryFilter, setCategoryFilter] = useState<string>('all')
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'completed' | 'pending'
+  >('all')
   const [search, setSearch] = useState('')
   const [editingTxn, setEditingTxn] = useState<LedgerTransaction | null>(null)
+
+  useEffect(() => {
+    if (initialAccountKey) {
+      setSelectedAccountKey(initialAccountKey)
+    }
+  }, [initialAccountKey])
 
   const selectedAccount = useMemo(() => {
     if (selectedAccountKey === 'all' || !accounts) return undefined
@@ -123,319 +81,371 @@ export function LedgerView() {
     )
   }, [accounts, selectedAccountKey])
 
-  const transactions = useQuery(api.ledger.listTransactions, {
-    provider: selectedAccount?.provider,
-    accountNumber: selectedAccount?.accountNumber,
-    status: statusFilter === 'all' ? undefined : statusFilter,
-    search: search.trim() || undefined,
-    limit: 200,
-  })
+  const {
+    results: transactions,
+    status: paginationStatus,
+    loadMore,
+  } = usePaginatedQuery(
+    api.ledger.listTransactionsPage,
+    {
+      provider: selectedAccount?.provider,
+      accountNumber: selectedAccount?.accountNumber,
+      status: statusFilter === 'all' ? undefined : statusFilter,
+      category: categoryFilter === 'all' ? undefined : categoryFilter,
+      search: search.trim() || undefined,
+    },
+    { initialNumItems: 50 },
+  )
+
+  const { data: stats } = useQuery(
+    convexQuery(api.ledger.getTransactionStats, {
+      provider: selectedAccount?.provider,
+      accountNumber: selectedAccount?.accountNumber,
+      status: statusFilter === 'all' ? undefined : statusFilter,
+    }),
+  )
+
+  const { data: totalStats } = useQuery(
+    convexQuery(api.ledger.getTransactionStats, {}),
+  )
+
+  const isLoadingFirstPage = paginationStatus === 'LoadingFirstPage'
+  const totalCount =
+    stats && stats.totalCount >= transactions.length
+      ? stats.totalCount
+      : undefined
+
+  const summary = useMemo(() => {
+    if (!accounts) return null
+    const banks = accounts.filter((a) => !isCardProvider(a.provider))
+    const cards = accounts.filter((a) => isCardProvider(a.provider))
+    const activeAccounts = [
+      ...banks,
+      ...cards
+        .filter((a) => a.balance !== undefined && a.balance !== 0)
+        .sort((a, b) => Math.abs(b.balance ?? 0) - Math.abs(a.balance ?? 0)),
+    ]
+    const inactiveAccounts = cards.filter(
+      (a) => a.balance === undefined || a.balance === 0,
+    )
+
+    const checkingCash = banks.reduce((sum, a) => sum + (a.balance ?? 0), 0)
+    const openCardCharges = cards.reduce((sum, a) => sum + (a.balance ?? 0), 0)
+    const netAfterCards = checkingCash + openCardCharges
+    const latestSync = accounts.reduce<number | null>(
+      (latest, acc) =>
+        latest === null || acc.lastSuccessfulSyncAt > latest
+          ? acc.lastSuccessfulSyncAt
+          : latest,
+      null,
+    )
+
+    return {
+      checkingCash,
+      openCardCharges,
+      netAfterCards,
+      hasChecking: banks.some((b) => b.balance !== undefined),
+      hasOpenCards: cards.some((c) => c.balance !== undefined && c.balance !== 0),
+      activeAccounts,
+      inactiveAccounts,
+      latestSync,
+    }
+  }, [accounts])
+
+  const inactiveSelectItems = useMemo(() => {
+    if (!summary) return []
+    return summary.inactiveAccounts.map((acc) => ({
+      value: `${acc.provider}:${acc.accountNumber}`,
+      label: `${formatProvider(acc.provider)} · ${acc.accountNumber}`,
+    }))
+  }, [summary])
+
+  const isInactiveSelected = Boolean(
+    summary?.inactiveAccounts.some(
+      (a) => `${a.provider}:${a.accountNumber}` === selectedAccountKey,
+    ),
+  )
+
+  const filterToolbar = (
+    <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="min-w-52 flex-1">
+        <InputGroup>
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            placeholder="חיפוש לפי בית עסק, הערה או קטגוריה..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </InputGroup>
+      </div>
+
+      <Select
+        items={CATEGORY_FILTER_ITEMS}
+        value={categoryFilter}
+        onValueChange={(val) => setCategoryFilter(val ?? 'all')}
+      >
+        <SelectTrigger className="w-full sm:w-44">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {CATEGORY_FILTER_ITEMS.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+
+      <ToggleGroup
+        variant="outline"
+        size="sm"
+        value={[statusFilter]}
+        onValueChange={(vals) => {
+          const next = vals[0]
+          if (next === 'all' || next === 'completed' || next === 'pending') {
+            setStatusFilter(next)
+          }
+        }}
+      >
+        <ToggleGroupItem value="all">הכל</ToggleGroupItem>
+        <ToggleGroupItem value="completed">הושלם</ToggleGroupItem>
+        <ToggleGroupItem value="pending">ממתין</ToggleGroupItem>
+      </ToggleGroup>
+    </div>
+  )
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <WalletCards className="size-4" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-semibold text-foreground">
-                FamFin
-              </span>
-              <span className="text-xs text-muted-foreground">
-                חשבונות ותנועות מותאמות
-              </span>
-            </div>
+    <div className="flex flex-col gap-4">
+      {/* Compact financial summary strip — keeps transactions above the fold */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card px-5 py-3.5">
+        {summary === null ? (
+          <div className="flex w-full items-center gap-6">
+            <Skeleton className="h-10 w-36" />
+            <Skeleton className="h-10 w-32" />
+            <Skeleton className="h-10 w-36" />
           </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <div className="flex flex-col">
+                <span className="text-xs text-muted-foreground">
+                  מזומן בבנק (עו״ש)
+                </span>
+                <span
+                  dir="ltr"
+                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
+                >
+                  {summary.hasChecking
+                    ? formatCurrency(summary.checkingCash, 'ILS')
+                    : '—'}
+                </span>
+              </div>
 
-          <div className="flex items-center gap-2">
-            {me?.username && (
-              <Badge variant="secondary">
-                <User data-icon="inline-start" />
-                {me.username}
-              </Badge>
-            )}
-            <Button variant="outline" size="sm" onClick={() => void signOut()}>
-              <LogOut data-icon="inline-start" />
-              התנתקות
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6">
-        <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <h1 className="text-lg font-semibold text-foreground">
-              חשבונות מסונכרנים
-            </h1>
-            {accounts && (
-              <Badge variant="outline">{accounts.length} חשבונות</Badge>
-            )}
-          </div>
-
-          {accounts === undefined ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Skeleton className="h-32 w-full rounded-xl" />
-              <Skeleton className="h-32 w-full rounded-xl" />
-            </div>
-          ) : accounts.length === 0 ? (
-            <Card>
-              <CardContent className="py-6">
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <Landmark />
-                    </EmptyMedia>
-                    <EmptyTitle>עדיין אין חשבונות מסונכרנים</EmptyTitle>
-                    <EmptyDescription>
-                      הריצו סנכרון דרך אפליקציית Companion כדי לייבא חשבונות ותנועות ל־Convex.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {accounts.map((account) => (
-                <Card key={account._id}>
-                  <CardHeader>
-                    <div className="flex items-center justify-between gap-2">
-                      <CardTitle className="text-base">
-                        {formatProvider(account.provider)}
-                      </CardTitle>
-                      <Badge variant="secondary" dir="ltr">
-                        {account.accountNumber}
-                      </Badge>
-                    </div>
-                    <CardDescription>
-                      סנכרון אחרון: {formatTimestamp(account.lastSuccessfulSyncAt)}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-2">
-                    <div
+              {summary.hasOpenCards && (
+                <>
+                  <Separator orientation="vertical" className="hidden h-8 sm:block" />
+                  <div className="flex flex-col">
+                    <span className="text-xs text-muted-foreground">
+                      חיובי אשראי פתוחים
+                    </span>
+                    <span
                       dir="ltr"
-                      className="text-2xl font-semibold tracking-tight text-foreground"
+                      className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
                     >
-                      {formatCurrency(account.balance, account.currency ?? 'ILS')}
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <CalendarRange className="size-3.5 shrink-0" />
-                      <span>
-                        כיסוי: {formatShortDate(account.earliestCoveredDate)} –{' '}
-                        {formatShortDate(account.latestCoveredDate)}
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+                      {formatCurrency(summary.openCardCharges, 'ILS')}
+                    </span>
+                  </div>
+
+                  <Separator orientation="vertical" className="hidden h-8 sm:block" />
+                  <div className="flex flex-col">
+                    <span className="text-xs text-muted-foreground">
+                      יתרה לאחר אשראי
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="text-start text-lg font-semibold tracking-tight text-chart-4 tabular-nums"
+                    >
+                      {formatCurrency(summary.netAfterCards, 'ILS')}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              {totalStats && (
+                <span className="tabular-nums">
+                  {totalStats.totalCount.toLocaleString('he-IL')} תנועות
+                </span>
+              )}
+              {summary.latestSync && (
+                <>
+                  <span>·</span>
+                  <span>
+                    עודכן{' '}
+                    <span dir="ltr" className="inline-block tabular-nums">
+                      {formatTimestamp(summary.latestSync)}
+                    </span>
+                  </span>
+                </>
+              )}
+              {onOpenAccounts && accounts && accounts.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={onOpenAccounts}
+                >
+                  כל החשבונות ({accounts.length})
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Single-row compact account switcher pills */}
+      {summary && summary.activeAccounts.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="sm"
+            variant={selectedAccountKey === 'all' ? 'default' : 'outline'}
+            className="h-8 rounded-full px-3 text-xs"
+            onClick={() => setSelectedAccountKey('all')}
+          >
+            כל החשבונות
+          </Button>
+
+          {summary.activeAccounts.map((account) => {
+            const key = `${account.provider}:${account.accountNumber}`
+            const isSelected = selectedAccountKey === key
+            const isCard = isCardProvider(account.provider)
+            return (
+              <Button
+                key={account._id}
+                size="sm"
+                variant={isSelected ? 'default' : 'outline'}
+                className={cn(
+                  'h-8 gap-1.5 rounded-full px-3 text-xs font-normal',
+                  !isSelected && 'bg-card',
+                )}
+                onClick={() =>
+                  setSelectedAccountKey((curr) => (curr === key ? 'all' : key))
+                }
+              >
+                {isCard ? (
+                  <CreditCard data-icon="inline-start" />
+                ) : (
+                  <Landmark data-icon="inline-start" />
+                )}
+                <span className="font-medium">
+                  {formatProvider(account.provider)}
+                </span>
+                <span
+                  dir="ltr"
+                  className={cn(
+                    'font-mono text-[11px] tabular-nums',
+                    isSelected ? 'opacity-80' : 'text-muted-foreground',
+                  )}
+                >
+                  {formatAccountShort(account.accountNumber)}
+                </span>
+                {account.balance !== undefined && (
+                  <span
+                    dir="ltr"
+                    className={cn(
+                      'font-semibold tabular-nums',
+                      isSelected ? 'opacity-95' : 'text-foreground',
+                    )}
+                  >
+                    {formatCurrency(account.balance, account.currency ?? 'ILS')}
+                  </span>
+                )}
+              </Button>
+            )
+          })}
+
+          {summary.inactiveAccounts.length > 0 && (
+            <Select
+              items={inactiveSelectItems}
+              value={isInactiveSelected ? selectedAccountKey : ''}
+              onValueChange={(val) => {
+                if (val) setSelectedAccountKey(val)
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className={cn(
+                  'h-8 w-auto rounded-full px-3 text-xs',
+                  isInactiveSelected
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'text-muted-foreground',
+                )}
+              >
+                <SelectValue
+                  placeholder={`+${summary.inactiveAccounts.length} ללא יתרה`}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {inactiveSelectItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+      )}
+
+      {/* Main Transactions Data Table — immediately above the fold */}
+      <Card>
+        <CardContent className="pt-5">
+          {selectedAccount && (
+            <div className="mb-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <span>מסונן לחשבון:</span>
+                <Badge variant="secondary">
+                  {formatProvider(selectedAccount.provider)} ·{' '}
+                  <span dir="ltr" className="tabular-nums">
+                    {selectedAccount.accountNumber}
+                  </span>
+                </Badge>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => setSelectedAccountKey('all')}
+              >
+                נקה סינון
+              </Button>
             </div>
           )}
-        </section>
 
-        <Separator />
-
-        <section className="flex flex-col gap-4">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-col gap-1">
-                  <CardTitle>תנועות מותאמות</CardTitle>
-                  <CardDescription>
-                    לחיצה על תנועה מאפשרת להוסיף קטגוריה או הערת משק בית שנשמרת גם לאחר סנכרונים חוזרים.
-                  </CardDescription>
-                </div>
-
-                {transactions && (
-                  <Badge variant="outline">{transactions.length} תנועות</Badge>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center">
-                <div className="flex-1">
-                  <InputGroup>
-                    <InputGroupAddon>
-                      <Search />
-                    </InputGroupAddon>
-                    <InputGroupInput
-                      placeholder="חיפוש לפי בית עסק, הערה או קטגוריה..."
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  </InputGroup>
-                </div>
-
-                <Select
-                  value={selectedAccountKey}
-                  onValueChange={(val) => setSelectedAccountKey(val ?? 'all')}
-                >
-                  <SelectTrigger className="w-full sm:w-56">
-                    <SelectValue placeholder="כל החשבונות" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="all">כל החשבונות</SelectItem>
-                      {(accounts ?? []).map((account) => {
-                        const key = `${account.provider}:${account.accountNumber}`
-                        return (
-                          <SelectItem key={key} value={key}>
-                            {formatProvider(account.provider)} ·{' '}
-                            {account.accountNumber}
-                          </SelectItem>
-                        )
-                      })}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-
-                <ToggleGroup
-                  variant="outline"
-                  size="sm"
-                  value={[statusFilter]}
-                  onValueChange={(vals) => {
-                    const next = vals[0]
-                    if (
-                      next === 'all' ||
-                      next === 'completed' ||
-                      next === 'pending'
-                    ) {
-                      setStatusFilter(next)
-                    }
-                  }}
-                >
-                  <ToggleGroupItem value="all">הכל</ToggleGroupItem>
-                  <ToggleGroupItem value="completed">הושלם</ToggleGroupItem>
-                  <ToggleGroupItem value="pending">ממתין</ToggleGroupItem>
-                </ToggleGroup>
-              </div>
-            </CardHeader>
-
-            <CardContent>
-              {transactions === undefined ? (
-                <div className="flex flex-col gap-2">
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                </div>
-              ) : transactions.length === 0 ? (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <Search />
-                    </EmptyMedia>
-                    <EmptyTitle>לא נמצאו תנועות</EmptyTitle>
-                    <EmptyDescription>
-                      נסו לנקות את החיפוש או המסננים, או הריצו סנכרון חדש מה־Companion.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>תאריך</TableHead>
-                      <TableHead>תיאור</TableHead>
-                      <TableHead>קטגוריה</TableHead>
-                      <TableHead>סטטוס</TableHead>
-                      <TableHead className="text-end">סכום</TableHead>
-                      <TableHead className="w-12" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {transactions.map((txn) => {
-                      const category =
-                        txn.household?.category ?? txn.providerCategory
-                      return (
-                        <TableRow
-                          key={txn._id}
-                          className={
-                            txn.household?.excluded
-                              ? 'cursor-pointer opacity-60'
-                              : 'cursor-pointer'
-                          }
-                          onClick={() => setEditingTxn(txn)}
-                        >
-                          <TableCell className="whitespace-nowrap text-muted-foreground">
-                            {formatShortDate(txn.date)}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-medium text-foreground">
-                                {txn.description}
-                              </span>
-                              {(txn.household?.notes || txn.memo) && (
-                                <span className="truncate text-xs text-muted-foreground">
-                                  {txn.household?.notes ?? txn.memo}
-                                </span>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap items-center gap-1">
-                              {category ? (
-                                <Badge
-                                  variant={
-                                    txn.household?.category
-                                      ? 'default'
-                                      : 'secondary'
-                                  }
-                                >
-                                  {category}
-                                </Badge>
-                              ) : (
-                                <span className="text-xs text-muted-foreground">
-                                  —
-                                </span>
-                              )}
-                              {txn.household?.excluded && (
-                                <Badge variant="outline">מוחרג</Badge>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge
-                              variant={
-                                txn.status === 'completed'
-                                  ? 'secondary'
-                                  : 'outline'
-                              }
-                            >
-                              {txn.status === 'completed' ? 'הושלם' : 'ממתין'}
-                            </Badge>
-                          </TableCell>
-                          <TableCell
-                            dir="ltr"
-                            className="text-end font-mono font-medium whitespace-nowrap"
-                          >
-                            {formatCurrency(
-                              txn.chargedAmount,
-                              txn.chargedCurrency ?? txn.originalCurrency,
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label="עריכת תנועה"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setEditingTxn(txn)
-                              }}
-                            >
-                              <PencilLine />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </section>
-      </main>
+          <TransactionsDataTable
+            data={transactions}
+            isLoading={isLoadingFirstPage}
+            paginationStatus={paginationStatus}
+            totalCount={
+              totalCount !== undefined &&
+              !search.trim() &&
+              categoryFilter === 'all'
+                ? totalCount
+                : undefined
+            }
+            toolbarStart={filterToolbar}
+            onLoadMore={() => loadMore(50)}
+            onSelectTransaction={setEditingTxn}
+          />
+        </CardContent>
+      </Card>
 
       <TransactionEditSheet
         key={editingTxn?._id ?? 'closed'}

@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { syncPlanResponseSchema } from '@famfin/shared'
 import type { RawIngestionPayload, SyncPlanResponse } from '@famfin/shared'
 
@@ -66,6 +67,107 @@ export function deriveSyncPlanUrl(
     syncPlanUrl.searchParams.set('provider', provider)
   }
   return syncPlanUrl
+}
+
+const companionAuthResponseSchema = z.object({
+  apiKey: z.string().min(1),
+  keyPrefix: z.string().min(1),
+  householdId: z.string().min(1),
+  ingestUrl: z.string().min(1),
+})
+
+export type CompanionAuthResponse = z.infer<typeof companionAuthResponseSchema>
+
+export function deriveCompanionAuthUrl(serverUrl: string): URL {
+  const validated = validateIngestEndpointUrl(serverUrl)
+  const authUrl = new URL(validated.toString())
+  const normalizedPath = authUrl.pathname.replace(/\/+$/, '')
+  if (normalizedPath.endsWith('/api/v1/raw-ingestions')) {
+    authUrl.pathname =
+      normalizedPath.slice(0, -'/api/v1/raw-ingestions'.length) +
+      '/api/v1/companion-auth'
+  } else {
+    authUrl.pathname = '/api/v1/companion-auth'
+  }
+  authUrl.search = ''
+  return authUrl
+}
+
+export async function signInCompanion(options: {
+  serverUrl: string
+  username: string
+  password: string
+  deviceLabel?: string
+  fetchFn?: typeof fetch
+}): Promise<CompanionAuthResponse> {
+  const endpoint = deriveCompanionAuthUrl(options.serverUrl)
+  const fetchImpl = options.fetchFn ?? fetch
+
+  const response = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify({
+      username: options.username.trim(),
+      password: options.password,
+      ...(options.deviceLabel ? { deviceLabel: options.deviceLabel } : {}),
+    }),
+    redirect: 'error',
+  })
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('שם משתמש או סיסמה שגויים.')
+    }
+    if (response.status === 429) {
+      throw new Error('יותר מדי ניסיונות התחברות. נסו שוב בעוד רגע.')
+    }
+    throw new Error(`התחברות לשרת FamFin נכשלה (HTTP ${response.status}).`)
+  }
+
+  const parsed = companionAuthResponseSchema.safeParse(await response.json())
+  if (!parsed.success) {
+    throw new Error('השרת החזיר תשובת התחברות לא תקינה.')
+  }
+  return parsed.data
+}
+
+export async function exchangeCompanionLinkCode(options: {
+  siteUrl: string
+  code: string
+  deviceLabel?: string
+  fetchFn?: typeof fetch
+}): Promise<CompanionAuthResponse> {
+  const validated = validateIngestEndpointUrl(options.siteUrl)
+  const endpoint = new URL(validated.toString())
+  endpoint.pathname = '/api/v1/companion-auth/exchange'
+  endpoint.search = ''
+  const fetchImpl = options.fetchFn ?? fetch
+
+  const response = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify({
+      code: options.code,
+      ...(options.deviceLabel ? { deviceLabel: options.deviceLabel } : {}),
+    }),
+    redirect: 'error',
+  })
+
+  if (!response.ok) {
+    throw new Error(`אימות קוד החיבור נכשל (HTTP ${response.status}).`)
+  }
+
+  const parsed = companionAuthResponseSchema.safeParse(await response.json())
+  if (!parsed.success) {
+    throw new Error('השרת החזיר תשובת חיבור לא תקינה.')
+  }
+  return parsed.data
 }
 
 export interface FetchSyncPlanOptions {
