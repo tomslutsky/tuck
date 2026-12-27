@@ -8,10 +8,11 @@ import {
   DEFAULT_MIGRATIONS_FOLDER,
   IBKR_FLEX_TOKEN_SECRET_KEY,
   InMemoryBackendSecretStore,
-  action,
   createLocalBackend,
-  mutation,
-  query,
+  defineAction,
+  defineMutation,
+  defineQuery,
+  endpoint,
   router,
 } from './index.ts'
 import { categoryRules } from './schema.ts'
@@ -383,7 +384,7 @@ describe('Local-first FamFin Backend', () => {
     expect(portfolio.fxRates.some((r) => r.provider === 'boi')).toBe(true)
   })
 
-  it('enforces query/mutation/action constraints, atomic rollback, and onRevision commit notifications', async () => {
+  it('enforces defineQuery/defineMutation/defineAction & endpoint constraints, atomic rollback, and onRevision commit notifications', async () => {
     const { backend, caller, secretStore } = setup({
       fetchFn: async () =>
         new Response(JSON.stringify({ category: 'מתנות' }), {
@@ -392,103 +393,136 @@ describe('Local-first FamFin Backend', () => {
         }),
     })
 
-    // Build a small test router using the server.ts query/mutation/action primitives
-    const testRouter = router({
-      readInspect: query.handler(({ ctx }) => {
-        const raw = ctx as unknown as Record<string, unknown>
-        const rows = ctx.db.select().from(categoryRules).all()
-        let writeBlocked = false
-        try {
-          ;(ctx.db as unknown as { insert: (t: unknown) => unknown }).insert(
-            categoryRules,
-          )
-        } catch {
-          writeBlocked = true
-        }
-        return {
+    const inspectRulesQuery = defineQuery((ctx) => {
+      const raw = ctx as unknown as Record<string, unknown>
+      const rows = ctx.db.select().from(categoryRules).all()
+      let writeBlocked = false
+      try {
+        ;(ctx.db as unknown as { insert: (t: unknown) => unknown }).insert(
+          categoryRules,
+        )
+      } catch {
+        writeBlocked = true
+      }
+      return {
+        householdId: ctx.householdId,
+        ruleCount: rows.length,
+        hasFetch: 'fetch' in raw,
+        hasSecrets: 'secrets' in raw,
+        writeBlocked,
+      }
+    })
+
+    const writeThenFailMutation = defineMutation((ctx, input: { id: string }) => {
+      const raw = ctx as unknown as Record<string, unknown>
+      expect('fetch' in raw).toBe(false)
+      expect('secrets' in raw).toBe(false)
+      const now = Date.now()
+      ctx.db
+        .insert(categoryRules)
+        .values({
+          id: input.id,
           householdId: ctx.householdId,
-          ruleCount: rows.length,
-          hasFetch: 'fetch' in raw,
-          hasSecrets: 'secrets' in raw,
-          writeBlocked,
-        }
-      }),
+          matchKey: 'rollback-test',
+          sampleDescription: 'rollback-test',
+          category: 'בדיקה',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run()
+      throw new Error('forced rollback')
+    })
 
-      writeThenFail: mutation
-        .input(z.object({ id: z.string() }))
-        .handler(({ ctx, input }) => {
-          const raw = ctx as unknown as Record<string, unknown>
-          expect('fetch' in raw).toBe(false)
-          expect('secrets' in raw).toBe(false)
-          const now = Date.now()
-          ctx.db
-            .insert(categoryRules)
-            .values({
-              id: input.id,
-              householdId: ctx.householdId,
-              matchKey: 'rollback-test',
-              sampleDescription: 'rollback-test',
-              category: 'בדיקה',
-              createdAt: now,
-              updatedAt: now,
-            })
-            .run()
-          throw new Error('forced rollback')
-        }),
+    const writeAsyncRejectedMutation = defineMutation((ctx) => {
+      const now = Date.now()
+      ctx.db
+        .insert(categoryRules)
+        .values({
+          id: 'async-rule',
+          householdId: ctx.householdId,
+          matchKey: 'async-test',
+          sampleDescription: 'async-test',
+          category: 'בדיקה',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run()
+      return Promise.resolve('nope') as unknown as string
+    })
 
-      writeAsyncRejected: mutation.handler(({ ctx }) => {
+    const fetchCategoryAction = defineAction(async (ctx) => {
+      const raw = ctx as unknown as Record<string, unknown>
+      expect('db' in raw).toBe(false)
+      expect('backendDb' in raw).toBe(false)
+      expect('runQuery' in raw).toBe(false)
+      expect('runMutation' in raw).toBe(false)
+
+      await ctx.secrets.set('test:key', 'secret-val')
+      const res = await ctx.fetch('https://example.test/category')
+      const body = (await res.json()) as { category: string }
+      return {
+        category: body.category,
+        secret: await ctx.secrets.get('test:key'),
+      }
+    })
+
+    const insertRuleMutation = defineMutation(
+      (ctx, input: { category: string }) => {
         const now = Date.now()
         ctx.db
           .insert(categoryRules)
           .values({
-            id: 'async-rule',
+            id: 'action-rule-1',
             householdId: ctx.householdId,
-            matchKey: 'async-test',
-            sampleDescription: 'async-test',
-            category: 'בדיקה',
+            matchKey: 'action-merchant',
+            sampleDescription: 'action-merchant',
+            category: input.category,
             createdAt: now,
             updatedAt: now,
           })
           .run()
-        return Promise.resolve('nope') as unknown as string
-      }),
+      },
+    )
 
-      composeAction: action.handler(async ({ ctx }) => {
+    const countRulesQuery = defineQuery(
+      (ctx) => ctx.db.select().from(categoryRules).all().length,
+    )
+
+    // Build a small test router using endpoint + defineQuery/defineMutation/defineAction
+    const testRouter = router({
+      readInspect: endpoint.query(({ ctx }) => {
         const raw = ctx as unknown as Record<string, unknown>
+        expect(Object.keys(raw).sort()).toEqual([
+          'runAction',
+          'runMutation',
+          'runQuery',
+        ])
         expect('db' in raw).toBe(false)
         expect('backendDb' in raw).toBe(false)
+        expect('fetch' in raw).toBe(false)
+        expect('secrets' in raw).toBe(false)
+        return ctx.runQuery(inspectRulesQuery)
+      }),
 
-        await ctx.secrets.set('test:key', 'secret-val')
-        const res = await ctx.fetch('https://example.test/category')
-        const body = (await res.json()) as { category: string }
+      writeThenFail: endpoint
+        .input(z.object({ id: z.string() }))
+        .mutation(({ ctx, input }) =>
+          ctx.runMutation(writeThenFailMutation, input),
+        ),
 
-        const beforeCount = ctx.runQuery(
-          (q) => q.db.select().from(categoryRules).all().length,
-        )
+      writeAsyncRejected: endpoint.mutation(({ ctx }) =>
+        ctx.runMutation(writeAsyncRejectedMutation),
+      ),
 
-        ctx.runMutation((m) => {
-          const now = Date.now()
-          m.db
-            .insert(categoryRules)
-            .values({
-              id: 'action-rule-1',
-              householdId: m.householdId,
-              matchKey: 'action-merchant',
-              sampleDescription: 'action-merchant',
-              category: body.category,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .run()
-        })
-
-        const afterCount = ctx.runQuery(
-          (q) => q.db.select().from(categoryRules).all().length,
-        )
+      composeAction: endpoint.mutation(async ({ ctx }) => {
+        const beforeCount = ctx.runQuery(countRulesQuery)
+        const { category, secret } = await ctx.runAction(fetchCategoryAction)
+        ctx.runMutation(insertRuleMutation, { category })
+        const afterCount = ctx.runQuery(countRulesQuery)
         return {
           beforeCount,
           afterCount,
-          secret: await ctx.secrets.get('test:key'),
+          secret,
         }
       }),
     })

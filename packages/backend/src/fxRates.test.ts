@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createLocalBackend } from './index.ts'
 import type { LocalBackend } from './index.ts'
 
-describe('FX Rates & Symbol Prices service', () => {
+describe('FX Rates & Symbol Prices', () => {
   const openBackends: Array<LocalBackend> = []
 
   afterEach(() => {
@@ -17,13 +17,13 @@ describe('FX Rates & Symbol Prices service', () => {
       fetchFn,
     })
     openBackends.push(backend)
-    return backend
+    return { backend, caller: backend.createCaller() }
   }
 
   describe('syncBoiRates', () => {
     it('parses tracked BOI currencies, divides by unit, and upserts existing rates', async () => {
       let usdRate = 3.64
-      const backend = setup(async () =>
+      const { caller } = setup(async () =>
         new Response(
           JSON.stringify({
             exchangeRates: [
@@ -57,30 +57,32 @@ describe('FX Rates & Symbol Prices service', () => {
         ),
       )
 
-      const first = await backend.fxRates.syncBoiRates()
+      const first = await caller.fx.syncBoiRates()
       expect(first).toEqual({
         ratesUpserted: 3,
         usdIlsRate: 3.64,
         reportDate: '2026-12-20',
       })
 
-      const rates1 = backend.investments.getPortfolioOverview().fxRates
+      const rates1 = (await caller.investments.getPortfolioOverview()).fxRates
       expect(rates1).toHaveLength(3)
-      expect(rates1.find((r) => r.fromCurrency === 'EUR')?.rate).toBeCloseTo(3.92)
+      expect(rates1.find((r) => r.fromCurrency === 'EUR')?.rate).toBeCloseTo(
+        3.92,
+      )
       expect(rates1.find((r) => r.fromCurrency === 'JPY')).toBeUndefined()
 
       // Upsert updated USD rate for same reportDate
       usdRate = 3.71
-      const second = await backend.fxRates.syncBoiRates()
+      const second = await caller.fx.syncBoiRates()
       expect(second.usdIlsRate).toBe(3.71)
 
-      const rates2 = backend.investments.getPortfolioOverview().fxRates
+      const rates2 = (await caller.investments.getPortfolioOverview()).fxRates
       expect(rates2).toHaveLength(3)
       expect(rates2.find((r) => r.fromCurrency === 'USD')?.rate).toBe(3.71)
     })
 
     it('returns zero upserts when no tracked currencies are present', async () => {
-      const backend = setup(async () =>
+      const { caller } = setup(async () =>
         new Response(
           JSON.stringify({
             exchangeRates: [
@@ -96,7 +98,7 @@ describe('FX Rates & Symbol Prices service', () => {
         ),
       )
 
-      const res = await backend.fxRates.syncBoiRates()
+      const res = await caller.fx.syncBoiRates()
       expect(res).toEqual({
         ratesUpserted: 0,
         usdIlsRate: null,
@@ -105,25 +107,27 @@ describe('FX Rates & Symbol Prices service', () => {
     })
 
     it('throws on HTTP error or invalid BOI payload', async () => {
-      const httpErrorBackend = setup(async () => new Response('Unavailable', { status: 503 }))
-      await expect(httpErrorBackend.fxRates.syncBoiRates()).rejects.toThrow(
+      const { caller: httpErrorCaller } = setup(
+        async () => new Response('Unavailable', { status: 503 }),
+      )
+      await expect(httpErrorCaller.fx.syncBoiRates()).rejects.toThrow(
         'Bank of Israel FX API returned HTTP 503',
       )
 
-      const invalidPayloadBackend = setup(async () =>
+      const { caller: invalidPayloadCaller } = setup(async () =>
         new Response(JSON.stringify({ wrong: [] }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         }),
       )
-      await expect(invalidPayloadBackend.fxRates.syncBoiRates()).rejects.toThrow()
+      await expect(invalidPayloadCaller.fx.syncBoiRates()).rejects.toThrow()
     })
   })
 
   describe('syncSymbolPrices', () => {
     it('fetches quotes for explicit and grant symbols, skips invalid/EMPLOYER symbols, and tolerates per-symbol failures', async () => {
       const requestedUrls: Array<string> = []
-      const backend = setup(async (url) => {
+      const { caller } = setup(async (url) => {
         const urlStr = String(url)
         requestedUrls.push(urlStr)
         if (urlStr.includes('/AAPL?')) {
@@ -158,7 +162,7 @@ describe('FX Rates & Symbol Prices service', () => {
       })
 
       // Seed an equity grant with a real symbol and one with placeholder EMPLOYER
-      backend.investments.upsertEquityGrant({
+      await caller.investments.upsertEquityGrant({
         grantId: 'G-1',
         employerSymbol: 'AAPL',
         grantType: 'rsu',
@@ -167,7 +171,7 @@ describe('FX Rates & Symbol Prices service', () => {
         unvestedShares: 50,
         soldShares: 0,
       })
-      backend.investments.upsertEquityGrant({
+      await caller.investments.upsertEquityGrant({
         grantId: 'G-2',
         employerSymbol: 'EMPLOYER',
         grantType: 'rsu',
@@ -177,12 +181,9 @@ describe('FX Rates & Symbol Prices service', () => {
         soldShares: 0,
       })
 
-      const res = await backend.fxRates.syncSymbolPrices([
-        'MSFT',
-        'BADJSON',
-        'NETERR',
-        'INVALID SYMBOL!!',
-      ])
+      const res = await caller.fx.syncSymbolPrices({
+        symbols: ['MSFT', 'BADJSON', 'NETERR', 'INVALID SYMBOL!!'],
+      })
 
       expect(res.symbolsUpdated).toBe(1)
       expect(res.quotes).toEqual([
@@ -196,7 +197,7 @@ describe('FX Rates & Symbol Prices service', () => {
       expect(requestedUrls.some((u) => u.includes('EMPLOYER'))).toBe(false)
       expect(requestedUrls.some((u) => u.includes('INVALID'))).toBe(false)
 
-      const overview = backend.investments.getPortfolioOverview()
+      const overview = await caller.investments.getPortfolioOverview()
       expect(overview.symbolPrices).toEqual([
         {
           symbol: 'AAPL',
@@ -209,12 +210,14 @@ describe('FX Rates & Symbol Prices service', () => {
 
     it('returns empty result when there are no valid symbols to sync', async () => {
       let called = false
-      const backend = setup(async () => {
+      const { caller } = setup(async () => {
         called = true
         return new Response('{}')
       })
 
-      const res = await backend.fxRates.syncSymbolPrices(['EMPLOYER', 'bad sym'])
+      const res = await caller.fx.syncSymbolPrices({
+        symbols: ['EMPLOYER', 'bad sym'],
+      })
       expect(res).toEqual({ symbolsUpdated: 0, quotes: [] })
       expect(called).toBe(false)
     })

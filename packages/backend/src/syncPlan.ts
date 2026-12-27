@@ -8,9 +8,8 @@ import {
 } from '@famfin/shared'
 import { and, desc, eq } from 'drizzle-orm'
 import { normalizedAccounts, rawIngestionBatches } from './schema.ts'
+import { defineQuery } from './server.ts'
 import type { RawIngestionProvider, SyncPlanResponse } from '@famfin/shared'
-import type { BackendDatabase } from './db.ts'
-import type { HouseholdService } from './householdService.ts'
 
 function subtractMonthsUtc(nowMs: number, months: number): string {
   const date = new Date(nowMs)
@@ -46,24 +45,24 @@ function maxDate(a: string | null, b: string | null | undefined): string | null 
   return a >= b ? a : b
 }
 
-export function createSyncPlanService(
-  backendDb: BackendDatabase,
-  householdService: HouseholdService,
-) {
-  function computeSyncPlan(
-    providers: ReadonlyArray<RawIngestionProvider> = RAW_INGESTION_PROVIDERS,
-    now = Date.now(),
-  ): SyncPlanResponse {
-    const householdId = householdService.getHouseholdId()
+export interface ComputeSyncPlanInput {
+  providers?: ReadonlyArray<RawIngestionProvider>
+  now?: number
+}
+
+export const computeSyncPlan = defineQuery(
+  (ctx, input?: ComputeSyncPlanInput): SyncPlanResponse => {
+    const providers = input?.providers ?? RAW_INGESTION_PROVIDERS
+    const now = input?.now ?? Date.now()
     const providerPlans = []
 
     for (const provider of providers) {
-      const batches = backendDb.db
+      const batches = ctx.db
         .select()
         .from(rawIngestionBatches)
         .where(
           and(
-            eq(rawIngestionBatches.householdId, householdId),
+            eq(rawIngestionBatches.householdId, ctx.householdId),
             eq(rawIngestionBatches.provider, provider),
           ),
         )
@@ -74,12 +73,12 @@ export function createSyncPlanService(
       const lastSuccessfulSyncAt =
         batchCount > 0 ? batches[0].receivedAt : null
 
-      const accounts = backendDb.db
+      const accounts = ctx.db
         .select()
         .from(normalizedAccounts)
         .where(
           and(
-            eq(normalizedAccounts.householdId, householdId),
+            eq(normalizedAccounts.householdId, ctx.householdId),
             eq(normalizedAccounts.provider, provider),
           ),
         )
@@ -146,11 +145,5 @@ export function createSyncPlanService(
       generatedAt: now,
       providers: providerPlans,
     }
-  }
-
-  return {
-    computeSyncPlan,
-  }
-}
-
-export type SyncPlanService = ReturnType<typeof createSyncPlanService>
+  },
+)

@@ -2,151 +2,258 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createFileBlobStore, createInMemoryBlobStore } from './blobStore.ts'
 import { createBackendDb } from './db.ts'
-import { createFxRatesService } from './fxRatesService.ts'
-import { createHouseholdService } from './householdService.ts'
-import { createIbkrFlexService } from './ibkrFlexService.ts'
+import {
+  fetchBoiRates,
+  fetchYahooSymbolPrices,
+  listTrackedSymbols,
+  storeGlobalBoiRates,
+  storeSymbolPrices,
+} from './fx.ts'
+import {
+  ensureLocalHousehold,
+  findLocalHousehold,
+  getLocalHousehold,
+} from './household.ts'
+import { fetchIbkrFlexXml, readSecret, saveSecret } from './ibkr.ts'
 import {
   IBKR_FLEX_TOKEN_SECRET_KEY,
-  createInvestmentsService,
-} from './investmentsService.ts'
-import { createLedgerService } from './ledgerService.ts'
+  getIbkrConnection,
+  getIbkrConnectionRecord,
+  getPortfolioOverview,
+  ingestSchwabCollection,
+  persistBrokerageBatch,
+  persistEquityBatch,
+  saveIbkrConnectionRow,
+  updateIbkrSyncState,
+  uploadInvestmentExport,
+  upsertEquityGrant,
+} from './investments.ts'
+import {
+  deleteCategoryRule,
+  getMonthlySpendingSummary,
+  getTransactionStats,
+  listAccounts,
+  listCategoryRules,
+  listTransactions,
+  listTransactionsPage,
+  reclassifyHouseholdTransactions,
+  updateTransactionHousehold,
+} from './ledger.ts'
 import {
   fromMinorUnits,
   fromOptionalMinorUnits,
   toMinorUnits,
   toOptionalMinorUnits,
 } from './money.ts'
-import { createPensionService } from './pensionService.ts'
+import { getPensionOverview, uploadMaslekaXmls } from './pension.ts'
 import {
   RECONCILER_VERSION,
   computeDedupKey,
-  createReconciliationService,
-} from './reconciliationService.ts'
+  computeRawPayloadHash,
+  ingestRawBankPayload,
+} from './reconciliation.ts'
 import { appRouter } from './router.ts'
 import { InMemoryBackendSecretStore } from './secretStore.ts'
 import {
-  action,
-  mutation,
-  query,
+  createBackendRunner,
+  defineAction,
+  defineMutation,
+  defineQuery,
+  endpoint,
   revisionSubscription,
   router,
 } from './server.ts'
-import { createSyncPlanService } from './syncPlanService.ts'
+import { computeSyncPlan } from './syncPlan.ts'
 import type { BlobStore } from './blobStore.ts'
-import type { BackendDatabase, CreateBackendDbOptions } from './db.ts'
-import type { FxRatesService, SyncBoiRatesResult } from './fxRatesService.ts'
-import type { HouseholdService, LocalHousehold } from './householdService.ts'
-import type { IbkrFlexService, SyncIbkrResult } from './ibkrFlexService.ts'
+import type {
+  BackendDatabase,
+  BackendDrizzleDb,
+  CreateBackendDbOptions,
+} from './db.ts'
+import type {
+  BoiRateQuote,
+  SymbolPriceQuote,
+  SyncBoiRatesResult,
+  SyncSymbolPricesResult,
+} from './fx.ts'
+import type { LocalHousehold } from './household.ts'
+import type { FetchIbkrFlexXmlResult, SyncIbkrResult } from './ibkr.ts'
 import type {
   IbkrConnectionDto,
-  InvestmentsService,
+  IbkrConnectionRecord,
+  PersistBrokerageBatchInput,
+  PersistEquityBatchInput,
   PersistInvestmentResult,
   PortfolioOverviewDto,
-} from './investmentsService.ts'
+} from './investments.ts'
 import type {
   AccountSummaryDto,
   CategoryRuleDto,
   HouseholdAnnotationDto,
-  LedgerService,
+  ListTransactionsInput,
+  ListTransactionsPageInput,
   MonthlySpendingCategoryDto,
   MonthlySpendingSummaryDto,
   TransactionItemDto,
   TransactionPageCursor,
   TransactionPageResult,
-} from './ledgerService.ts'
+  TransactionStatsInput,
+  UpdateTransactionHouseholdInput,
+} from './ledger.ts'
 import type {
   PensionAccountDto,
   PensionOverviewDto,
-  PensionService,
   UploadMaslekaResult,
-} from './pensionService.ts'
+} from './pension.ts'
 import type {
+  DedupKeyInput,
+  IngestRawBankPayloadInput,
   IngestRawBankResult,
-  ReconciliationService,
   ReconciliationStats,
-} from './reconciliationService.ts'
+} from './reconciliation.ts'
 import type { AppRouter } from './router.ts'
 import type { BackendSecretStore } from './secretStore.ts'
 import type {
   ActionCtx,
+  ActionDef,
   BackendContext,
+  BackendRunner,
+  BackendRunnerDeps,
+  EndpointContext,
   MutationCtx,
+  MutationDef,
   QueryCtx,
+  QueryDef,
   ReadOnlyDrizzleDb,
+  RunActionFn,
+  RunMutationFn,
+  RunQueryFn,
 } from './server.ts'
-import type { SyncPlanService } from './syncPlanService.ts'
+import type { ComputeSyncPlanInput } from './syncPlan.ts'
 
 export {
-  action,
   appRouter,
   computeDedupKey,
+  computeRawPayloadHash,
+  computeSyncPlan,
   createBackendDb,
+  createBackendRunner,
   createFileBlobStore,
   createInMemoryBlobStore,
+  defineAction,
+  defineMutation,
+  defineQuery,
+  deleteCategoryRule,
+  endpoint,
+  ensureLocalHousehold,
+  fetchBoiRates,
+  fetchIbkrFlexXml,
+  fetchYahooSymbolPrices,
+  findLocalHousehold,
   fromMinorUnits,
   fromOptionalMinorUnits,
+  getIbkrConnection,
+  getIbkrConnectionRecord,
+  getLocalHousehold,
+  getMonthlySpendingSummary,
+  getPensionOverview,
+  getPortfolioOverview,
+  getTransactionStats,
   IBKR_FLEX_TOKEN_SECRET_KEY,
+  ingestRawBankPayload,
+  ingestSchwabCollection,
   InMemoryBackendSecretStore,
-  mutation,
-  query,
+  listAccounts,
+  listCategoryRules,
+  listTrackedSymbols,
+  listTransactions,
+  listTransactionsPage,
+  persistBrokerageBatch,
+  persistEquityBatch,
+  readSecret,
+  reclassifyHouseholdTransactions,
   RECONCILER_VERSION,
   revisionSubscription,
   router,
+  saveIbkrConnectionRow,
+  saveSecret,
+  storeGlobalBoiRates,
+  storeSymbolPrices,
   toMinorUnits,
   toOptionalMinorUnits,
+  updateIbkrSyncState,
+  updateTransactionHousehold,
+  uploadInvestmentExport,
+  uploadMaslekaXmls,
+  upsertEquityGrant,
 }
+
 export type {
   AccountSummaryDto,
   ActionCtx,
+  ActionDef,
   AppRouter,
   BackendContext,
   BackendDatabase,
+  BackendDrizzleDb,
+  BackendRunner,
+  BackendRunnerDeps,
   BackendSecretStore,
   BlobStore,
+  BoiRateQuote,
   CategoryRuleDto,
+  ComputeSyncPlanInput,
   CreateBackendDbOptions,
-  FxRatesService,
+  DedupKeyInput,
+  EndpointContext,
+  FetchIbkrFlexXmlResult,
   HouseholdAnnotationDto,
-  HouseholdService,
   IbkrConnectionDto,
-  IbkrFlexService,
+  IbkrConnectionRecord,
+  IngestRawBankPayloadInput,
   IngestRawBankResult,
-  InvestmentsService,
-  LedgerService,
+  ListTransactionsInput,
+  ListTransactionsPageInput,
   LocalHousehold,
   MonthlySpendingCategoryDto,
   MonthlySpendingSummaryDto,
   MutationCtx,
+  MutationDef,
   PensionAccountDto,
   PensionOverviewDto,
-  PensionService,
+  PersistBrokerageBatchInput,
+  PersistEquityBatchInput,
   PersistInvestmentResult,
   PortfolioOverviewDto,
   QueryCtx,
+  QueryDef,
   ReadOnlyDrizzleDb,
-  ReconciliationService,
   ReconciliationStats,
+  RunActionFn,
+  RunMutationFn,
+  RunQueryFn,
+  SymbolPriceQuote,
   SyncBoiRatesResult,
   SyncIbkrResult,
-  SyncPlanService,
+  SyncSymbolPricesResult,
   TransactionItemDto,
   TransactionPageCursor,
   TransactionPageResult,
+  TransactionStatsInput,
+  UpdateTransactionHouseholdInput,
   UploadMaslekaResult,
 }
 
+export type AppRouterCaller = ReturnType<AppRouter['createCaller']>
+
 export interface LocalBackend {
   readonly backendDb: BackendDatabase
-  readonly household: HouseholdService
-  readonly ledger: LedgerService
-  readonly reconciliation: ReconciliationService
-  readonly syncPlan: SyncPlanService
-  readonly investments: InvestmentsService
-  readonly fxRates: FxRatesService
-  readonly ibkrFlex: IbkrFlexService
-  readonly pension: PensionService
+  readonly runQuery: RunQueryFn
+  readonly runMutation: RunMutationFn
+  readonly runAction: RunActionFn
   readonly router: AppRouter
   createContext: () => BackendContext
+  createCaller: () => AppRouterCaller
   close: () => void
 }
 
@@ -178,61 +285,30 @@ export function createLocalBackend(
   const secretStore = options.secretStore ?? new InMemoryBackendSecretStore()
   const fetchFn = options.fetchFn ?? fetch
 
-  const household = createHouseholdService(backendDb)
-  // Ensure the local household exists immediately on boot.
-  household.ensureLocalHousehold()
+  let householdId = ''
 
-  const ledger = createLedgerService(backendDb, household)
-  const reconciliation = createReconciliationService(
-    backendDb,
-    household,
-    blobStore,
-  )
-  const syncPlan = createSyncPlanService(backendDb, household)
-  const investments = createInvestmentsService(
-    backendDb,
-    household,
-    blobStore,
-    secretStore,
-  )
-  const fxRates = createFxRatesService(backendDb, fetchFn)
-  const ibkrFlex = createIbkrFlexService(
-    backendDb,
-    household,
-    investments,
-    blobStore,
-    secretStore,
-    fetchFn,
-  )
-  const pension = createPensionService(backendDb, household, blobStore)
-
-  const context: BackendContext = {
+  const runner = createBackendRunner({
     backendDb,
     blobs: blobStore,
     secrets: secretStore,
     fetch: fetchFn,
-    household,
-    ledger,
-    reconciliation,
-    syncPlan,
-    investments,
-    fxRates,
-    ibkrFlex,
-    pension,
-  }
+    getHouseholdId: () => householdId,
+  })
+
+  // Ensure the local household exists immediately on boot.
+  const localHousehold =
+    runner.runQuery(findLocalHousehold) ??
+    runner.runMutation(ensureLocalHousehold)
+  householdId = localHousehold.id
 
   return {
     backendDb,
-    household,
-    ledger,
-    reconciliation,
-    syncPlan,
-    investments,
-    fxRates,
-    ibkrFlex,
-    pension,
+    runQuery: runner.runQuery,
+    runMutation: runner.runMutation,
+    runAction: runner.runAction,
     router: appRouter,
-    createContext: () => context,
+    createContext: runner.createContext,
+    createCaller: () => appRouter.createCaller(runner.createContext()),
     close() {
       backendDb.close()
     },

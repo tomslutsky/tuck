@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createLocalBackend } from './index.ts'
+import {
+  createLocalBackend,
+  getPensionOverview,
+  getPortfolioOverview,
+  uploadMaslekaXmls,
+} from './index.ts'
 
 const FICTIONAL_PENSION_XML = `<?xml version="1.0" encoding="utf-8"?>
 <Mimshak>
@@ -39,18 +44,18 @@ const FICTIONAL_PENSION_XML = `<?xml version="1.0" encoding="utf-8"?>
   </YeshutYatzran>
 </Mimshak>`
 
-describe('Pension (Masleka) service', () => {
+describe('Pension (Masleka)', () => {
   it('ingests Masleka XMLs, computes wealth buckets, and deduplicates repeated imports', () => {
     const backend = createLocalBackend({ dbPath: ':memory:' })
     try {
-      const first = backend.pension.uploadMaslekaXmls({
+      const first = backend.runMutation(uploadMaslekaXmls, {
         files: [{ name: 'report1.xml', content: FICTIONAL_PENSION_XML }],
       })
       expect(first.inserted).toBe(2)
       expect(first.updated).toBe(0)
       expect(first.asOfDate).toBe('2026-04-01')
 
-      const overview = backend.pension.getOverview()
+      const overview = backend.runQuery(getPensionOverview)
       expect(overview.accounts).toHaveLength(2)
       expect(overview.totals.retirement).toBe(200000)
       expect(overview.totals.accessible).toBe(50000)
@@ -58,7 +63,9 @@ describe('Pension (Masleka) service', () => {
 
       // Verify pension_accounts.last_batch_id stores raw_ingestion_batches.id (UUID), not masleka:<hash>
       const batchRow = backend.backendDb.sqlite
-        .prepare("SELECT id, batch_id, payload_kind FROM raw_ingestion_batches WHERE payload_kind = 'pension'")
+        .prepare(
+          "SELECT id, batch_id, payload_kind FROM raw_ingestion_batches WHERE payload_kind = 'pension'",
+        )
         .get() as { id: string; batch_id: string; payload_kind: string } | undefined
       expect(batchRow).toBeDefined()
       const acctRows = backend.backendDb.sqlite
@@ -71,11 +78,12 @@ describe('Pension (Masleka) service', () => {
       }
 
       // Verify recentBatches in portfolio overview includes 'pension' payloadKind
-      const recentBatches = backend.investments.getPortfolioOverview().recentBatches
+      const recentBatches =
+        backend.runQuery(getPortfolioOverview).recentBatches
       expect(recentBatches.some((b) => b.payloadKind === 'pension')).toBe(true)
 
       // Re-importing the exact same XML is idempotent
-      const second = backend.pension.uploadMaslekaXmls({
+      const second = backend.runMutation(uploadMaslekaXmls, {
         files: [{ name: 'report1.xml', content: FICTIONAL_PENSION_XML }],
       })
       expect(second.inserted).toBe(0)
@@ -83,12 +91,17 @@ describe('Pension (Masleka) service', () => {
       expect(second.unchanged).toBe(2)
 
       // Importing an older snapshot never overwrites newer data
-      const olderXml = FICTIONAL_PENSION_XML.replaceAll('20260401', '20260101').replace('200000', '180000')
-      const older = backend.pension.uploadMaslekaXmls({
+      const olderXml = FICTIONAL_PENSION_XML.replaceAll('20260401', '20260101').replace(
+        '200000',
+        '180000',
+      )
+      const older = backend.runMutation(uploadMaslekaXmls, {
         files: [{ name: 'old.xml', content: olderXml }],
       })
       expect(older.unchanged).toBe(2)
-      expect(backend.pension.getOverview().totals.retirement).toBe(200000)
+      expect(backend.runQuery(getPensionOverview).totals.retirement).toBe(
+        200000,
+      )
     } finally {
       backend.close()
     }

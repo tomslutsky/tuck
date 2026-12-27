@@ -44,3 +44,14 @@ These exercises leave the delivery order intact. They carry no claim of househol
 | M4 · Decide and revisit | Review together, preserve the choice and explain what changed on return. | [US-06 and US-07](PRD.md#m4--decide-together-and-return-later) |
 
 The [release tests](PRD.md#how-to-judge-success) are targets for validation. They cover first use, a new listing, monthly review, partner understanding and trust. A working walkthrough alone cannot pass those tests.
+
+## Connector extensibility (planned, no managed plugin host)
+
+When households or friends need banks, brokers, or sources FamFin does not support out of the box, extend ingestion through open data contracts and declarative mapping rather than a managed stdio plugin host:
+
+1. **Decoupled ingestion contracts & standard `famfin-batch.json` import**
+   - Relax closed provider enums (`RAW_INGESTION_PROVIDERS`, `INVESTMENT_PROVIDERS`, `z.literal('israeli-bank-scrapers')`, `z.literal('masleka')`) to validated provider slug strings, and move hardcoded provider quirks (`CARD_PROVIDERS`, `overlapDays`, `futureMonths`, and Hapoalim's `movement` dedup rule) into connector/batch metadata.
+   - Standardize the 5 versioned ingestion schemas in `packages/shared` (`bank/v1`, `brokerage/v1`, `equity/v1`, `pension/v1`, plus extracting `market/v1` to Zod) and export them as JSON Schemas.
+   - Support importing a validated `famfin-batch.json` (via UI file drop and a `famfin ingest` CLI command) so external scripts or AI-generated parsers can feed unsupported sources without recompiling FamFin.
+2. **Declarative CSV/XLSX import presets**
+   - Add a built-in CSV/XLSX column-mapper backed by shareable JSON presets (mapping date, amount, description, currency, date format, etc. into `bank/v1` or `brokerage/v1`) so non-technical users can import unsupported bank/broker exports with zero code and zero executable risk.

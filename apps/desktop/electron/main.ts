@@ -87,16 +87,13 @@ function getLocalBackend(): LocalBackend {
 
 function getCollector(): CollectorApi {
   if (!collectorInstance) {
-    const backend = getLocalBackend()
+    const caller = getLocalBackend().createCaller()
     collectorInstance = createCollector({
       secretStore,
       localSyncTarget: {
         computeSyncPlan: (provider) =>
-          backend.syncPlan.computeSyncPlan(provider ? [provider] : undefined),
-        ingestBankBatch: (payload) =>
-          backend.reconciliation.ingestRawBankPayload(payload, {
-            transport: 'local-collector',
-          }),
+          caller.sync.computePlan(provider ? { provider } : undefined),
+        ingestBankBatch: (payload) => caller.sync.ingestBankBatch(payload),
       },
     })
   }
@@ -116,11 +113,11 @@ function getScheduler(): CompanionScheduler {
     schedulerInstance = createCompanionScheduler({
       getCollector,
       onPostBankSync: async () => {
-        const backend = getLocalBackend()
+        const caller = getLocalBackend().createCaller()
         await Promise.allSettled([
-          backend.fxRates.syncBoiRates(),
-          backend.fxRates.syncSymbolPrices(),
-          backend.ibkrFlex.syncIbkrConnection({ force: false }),
+          caller.fx.syncBoiRates(),
+          caller.fx.syncSymbolPrices(),
+          caller.investments.triggerIbkrSync({ force: false }),
         ])
       },
       onSyncProgress: (progressEvent) => {
@@ -374,9 +371,10 @@ app.whenReady().then(async () => {
   createMainWindow()
 
   // Best-effort startup BOI FX & stock quote refresh so ILS net worth & RSUs are up to date.
+  const caller = backend.createCaller()
   void Promise.allSettled([
-    backend.fxRates.syncBoiRates(),
-    backend.fxRates.syncSymbolPrices(),
+    caller.fx.syncBoiRates(),
+    caller.fx.syncSymbolPrices(),
   ])
 
   app.on('activate', () => {

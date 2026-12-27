@@ -6,15 +6,45 @@ import {
 } from '@famfin/shared'
 import { z } from 'zod'
 import {
-  action,
-  mutation,
-  query,
-  revisionSubscription,
-  router,
-} from './server.ts'
-import type { BackendContext } from './server.ts'
+  fetchBoiRates,
+  fetchYahooSymbolPrices,
+  listTrackedSymbols,
+  storeGlobalBoiRates,
+  storeSymbolPrices,
+} from './fx.ts'
+import { getLocalHousehold } from './household.ts'
+import { fetchIbkrFlexXml, readSecret, saveSecret } from './ibkr.ts'
+import {
+  IBKR_FLEX_TOKEN_SECRET_KEY,
+  getIbkrConnection,
+  getIbkrConnectionRecord,
+  getPortfolioOverview,
+  persistBrokerageBatch,
+  saveIbkrConnectionRow,
+  updateIbkrSyncState,
+  uploadInvestmentExport,
+  upsertEquityGrant,
+} from './investments.ts'
+import {
+  deleteCategoryRule,
+  getMonthlySpendingSummary,
+  getTransactionStats,
+  listAccounts,
+  listCategoryRules,
+  listTransactions,
+  listTransactionsPage,
+  reclassifyHouseholdTransactions,
+  updateTransactionHousehold,
+} from './ledger.ts'
+import { getPensionOverview, uploadMaslekaXmls } from './pension.ts'
+import { ingestRawBankPayload } from './reconciliation.ts'
+import { endpoint, revisionSubscription, router } from './server.ts'
+import { computeSyncPlan } from './syncPlan.ts'
+import type { SyncBoiRatesResult, SyncSymbolPricesResult } from './fx.ts'
+import type { SyncIbkrResult } from './ibkr.ts'
+import type { BackendContext, EndpointContext } from './server.ts'
 
-export type { BackendContext }
+export type { BackendContext, EndpointContext }
 
 const providerSchema = z.enum(RAW_INGESTION_PROVIDERS)
 const statusSchema = z.enum(['completed', 'pending'])
@@ -70,35 +100,35 @@ const equityTrancheInput = z.object({
 
 export const appRouter = router({
   household: router({
-    current: query.handler(({ ctx }) => ctx.household.ensureLocalHousehold()),
+    current: endpoint.query(({ ctx }) => ctx.runQuery(getLocalHousehold)),
   }),
 
   ledger: router({
-    listAccounts: query.handler(({ ctx }) => ctx.ledger.listAccounts()),
+    listAccounts: endpoint.query(({ ctx }) => ctx.runQuery(listAccounts)),
 
-    listTransactions: query
+    listTransactions: endpoint
       .input(listTransactionsInput.optional())
-      .handler(({ ctx, input }) => ctx.ledger.listTransactions(input ?? {})),
+      .query(({ ctx, input }) => ctx.runQuery(listTransactions, input ?? {})),
 
-    listTransactionsPage: query
+    listTransactionsPage: endpoint
       .input(listTransactionsPageInput.optional())
-      .handler(({ ctx, input }) =>
-        ctx.ledger.listTransactionsPage(input ?? {}),
+      .query(({ ctx, input }) =>
+        ctx.runQuery(listTransactionsPage, input ?? {}),
       ),
 
-    getTransactionStats: query
+    getTransactionStats: endpoint
       .input(transactionStatsInput.optional())
-      .handler(({ ctx, input }) =>
-        ctx.ledger.getTransactionStats(input ?? {}),
+      .query(({ ctx, input }) =>
+        ctx.runQuery(getTransactionStats, input ?? {}),
       ),
 
-    getMonthlySpendingSummary: query
+    getMonthlySpendingSummary: endpoint
       .input(monthlySpendingSummaryInput.optional())
-      .handler(({ ctx, input }) =>
-        ctx.ledger.getMonthlySpendingSummary(input ?? {}),
+      .query(({ ctx, input }) =>
+        ctx.runQuery(getMonthlySpendingSummary, input ?? {}),
       ),
 
-    updateTransactionHousehold: mutation
+    updateTransactionHousehold: endpoint
       .input(
         z.object({
           transactionId: z.string().min(1),
@@ -108,42 +138,54 @@ export const appRouter = router({
           applyToSimilar: z.boolean().optional(),
         }),
       )
-      .handler(({ ctx, input }) =>
-        ctx.ledger.updateTransactionHousehold(input),
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(updateTransactionHousehold, input),
       ),
 
-    reclassifyHouseholdTransactions: mutation.handler(({ ctx }) =>
-      ctx.ledger.reclassifyHouseholdTransactions(),
+    reclassifyHouseholdTransactions: endpoint.mutation(({ ctx }) =>
+      ctx.runMutation(reclassifyHouseholdTransactions),
     ),
 
-    listCategoryRules: query.handler(({ ctx }) =>
-      ctx.ledger.listCategoryRules(),
+    listCategoryRules: endpoint.query(({ ctx }) =>
+      ctx.runQuery(listCategoryRules),
     ),
 
-    deleteCategoryRule: mutation
+    deleteCategoryRule: endpoint
       .input(z.object({ ruleId: z.string().min(1) }))
-      .handler(({ ctx, input }) => ctx.ledger.deleteCategoryRule(input.ruleId)),
+      .mutation(({ ctx, input }) => ctx.runMutation(deleteCategoryRule, input)),
   }),
 
   investments: router({
-    getPortfolioOverview: query.handler(({ ctx }) =>
-      ctx.investments.getPortfolioOverview(),
+    getPortfolioOverview: endpoint.query(({ ctx }) =>
+      ctx.runQuery(getPortfolioOverview),
     ),
 
-    getIbkrConnection: query.handler(({ ctx }) =>
-      ctx.investments.getIbkrConnection(),
+    getIbkrConnection: endpoint.query(({ ctx }) =>
+      ctx.runQuery(getIbkrConnection),
     ),
 
-    testIbkrConnection: action
+    testIbkrConnection: endpoint
       .input(
         z.object({
           flexQueryId: z.string().trim().min(1).max(64),
           flexToken: z.string().trim().max(256),
         }),
       )
-      .handler(({ ctx, input }) => ctx.ibkrFlex.testIbkrConnection(input)),
+      .mutation(async ({ ctx, input }) => {
+        const token =
+          input.flexToken.trim() ||
+          (await ctx.runAction(readSecret, {
+            key: IBKR_FLEX_TOKEN_SECRET_KEY,
+          }))
+        if (!token) return { status: 'missing' as const }
+        const { status } = await ctx.runAction(fetchIbkrFlexXml, {
+          flexQueryId: input.flexQueryId,
+          flexToken: token,
+        })
+        return { status }
+      }),
 
-    saveIbkrConnection: action
+    saveIbkrConnection: endpoint
       .input(
         z.object({
           label: z.string().min(1),
@@ -152,13 +194,105 @@ export const appRouter = router({
           enabled: z.boolean().optional(),
         }),
       )
-      .handler(({ ctx, input }) => ctx.investments.saveIbkrConnection(input)),
+      .mutation(async ({ ctx, input }) => {
+        const trimmedToken = input.flexToken.trim()
+        if (trimmedToken.length > 0) {
+          await ctx.runAction(saveSecret, {
+            key: IBKR_FLEX_TOKEN_SECRET_KEY,
+            value: trimmedToken,
+          })
+        }
+        return ctx.runMutation(saveIbkrConnectionRow, {
+          label: input.label,
+          flexQueryId: input.flexQueryId,
+          enabled: input.enabled,
+        })
+      }),
 
-    triggerIbkrSync: action.handler(({ ctx }) =>
-      ctx.ibkrFlex.syncIbkrConnection({ force: true }),
-    ),
+    triggerIbkrSync: endpoint
+      .input(z.object({ force: z.boolean().optional() }).optional())
+      .mutation(async ({ ctx, input }): Promise<SyncIbkrResult> => {
+        const force = input?.force ?? true
+        const conn = ctx.runQuery(getIbkrConnectionRecord)
 
-    uploadInvestmentExport: mutation
+        if (!conn) {
+          if (force) {
+            throw new Error('No IBKR Flex connection configured')
+          }
+          return { skipped: true }
+        }
+        if (!conn.enabled && !force) {
+          return { skipped: true }
+        }
+
+        const flexToken = await ctx.runAction(readSecret, {
+          key: conn.secretKey,
+        })
+        if (!flexToken) {
+          throw new Error('IBKR Flex token not found in OS Keychain')
+        }
+
+        ctx.runMutation(updateIbkrSyncState, {
+          connectionId: conn.id,
+          status: 'running',
+        })
+
+        try {
+          const report = await ctx.runAction(fetchIbkrFlexXml, {
+            flexQueryId: conn.flexQueryId,
+            flexToken,
+          })
+          if (report.status !== 'ok') {
+            throw new Error(
+              {
+                request:
+                  'IBKR Flex request failed. Check your token and query ID.',
+                retry: 'IBKR Flex report unavailable. Try again later.',
+                report: 'Unable to read IBKR Flex XML report.',
+              }[report.status],
+            )
+          }
+
+          const result = ctx.runMutation(persistBrokerageBatch, {
+            rawBlob: { content: report.statementXml, ext: 'xml' },
+            batchIdPrefix: `ibkr-flex:${conn.flexQueryId}`,
+            transport: 'local-cron',
+            source: {
+              collector: 'ibkr-flex',
+              collectorVersion: '1.0.0',
+              provider: 'ibkr',
+              mode: 'live',
+            },
+            scrapedAt: new Date().toISOString(),
+            payload: report.parsed,
+          })
+
+          ctx.runMutation(updateIbkrSyncState, {
+            connectionId: conn.id,
+            status: 'ok',
+            lastSyncAt: Date.now(),
+          })
+
+          return {
+            skipped: false,
+            batchId: result.batchId,
+            status: result.status,
+          }
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : 'Unknown IBKR Flex sync error'
+          ctx.runMutation(updateIbkrSyncState, {
+            connectionId: conn.id,
+            status: 'error',
+            lastError: message,
+          })
+          throw error
+        }
+      }),
+
+    uploadInvestmentExport: endpoint
       .input(
         z.object({
           provider: z.enum(['ibkr', 'schwab']),
@@ -168,11 +302,11 @@ export const appRouter = router({
           mode: z.enum(['live', 'fixture']).optional(),
         }),
       )
-      .handler(({ ctx, input }) =>
-        ctx.investments.uploadInvestmentExport(input),
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(uploadInvestmentExport, input),
       ),
 
-    upsertEquityGrant: mutation
+    upsertEquityGrant: endpoint
       .input(
         z.object({
           provider: z.enum(['schwab', 'trustee']).optional(),
@@ -190,22 +324,48 @@ export const appRouter = router({
           tranches: z.array(equityTrancheInput).optional(),
         }),
       )
-      .handler(({ ctx, input }) => ctx.investments.upsertEquityGrant(input)),
+      .mutation(({ ctx, input }) => ctx.runMutation(upsertEquityGrant, input)),
   }),
 
   fx: router({
-    syncBoiRates: action.handler(({ ctx }) => ctx.fxRates.syncBoiRates()),
-    syncSymbolPrices: action
+    syncBoiRates: endpoint.mutation(
+      async ({ ctx }): Promise<SyncBoiRatesResult> => {
+        const rates = await ctx.runAction(fetchBoiRates)
+        if (rates.length === 0) {
+          return { ratesUpserted: 0, usdIlsRate: null, reportDate: null }
+        }
+        const stored = ctx.runMutation(storeGlobalBoiRates, rates)
+        const usd = rates.find((r) => r.fromCurrency === 'USD')
+        return {
+          ...stored,
+          usdIlsRate: usd?.rate ?? null,
+          reportDate: usd?.reportDate ?? null,
+        }
+      },
+    ),
+
+    syncSymbolPrices: endpoint
       .input(z.object({ symbols: z.array(z.string()).optional() }).optional())
-      .handler(({ ctx, input }) =>
-        ctx.fxRates.syncSymbolPrices(input?.symbols),
-      ),
+      .mutation(async ({ ctx, input }): Promise<SyncSymbolPricesResult> => {
+        const symbols = ctx.runQuery(listTrackedSymbols, {
+          explicitSymbols: input?.symbols,
+        })
+        if (symbols.length === 0) {
+          return { symbolsUpdated: 0, quotes: [] }
+        }
+        const quotes = await ctx.runAction(fetchYahooSymbolPrices, { symbols })
+        if (quotes.length === 0) {
+          return { symbolsUpdated: 0, quotes: [] }
+        }
+        const { symbolsUpdated } = ctx.runMutation(storeSymbolPrices, quotes)
+        return { symbolsUpdated, quotes }
+      }),
   }),
 
   pension: router({
-    getOverview: query.handler(({ ctx }) => ctx.pension.getOverview()),
+    getOverview: endpoint.query(({ ctx }) => ctx.runQuery(getPensionOverview)),
 
-    uploadMasleka: mutation
+    uploadMasleka: endpoint
       .input(
         z.object({
           files: z
@@ -219,22 +379,25 @@ export const appRouter = router({
             .max(50),
         }),
       )
-      .handler(({ ctx, input }) => ctx.pension.uploadMaslekaXmls(input)),
+      .mutation(({ ctx, input }) => ctx.runMutation(uploadMaslekaXmls, input)),
   }),
 
   sync: router({
-    computePlan: query
+    computePlan: endpoint
       .input(z.object({ provider: providerSchema.optional() }).optional())
-      .handler(({ ctx, input }) =>
-        ctx.syncPlan.computeSyncPlan(
-          input?.provider ? [input.provider] : RAW_INGESTION_PROVIDERS,
-        ),
+      .query(({ ctx, input }) =>
+        ctx.runQuery(computeSyncPlan, {
+          providers: input?.provider
+            ? [input.provider]
+            : RAW_INGESTION_PROVIDERS,
+        }),
       ),
 
-    ingestBankBatch: mutation
+    ingestBankBatch: endpoint
       .input(rawIngestionPayloadSchema)
-      .handler(({ ctx, input }) =>
-        ctx.reconciliation.ingestRawBankPayload(input, {
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(ingestRawBankPayload, {
+          rawPayload: input,
           transport: 'local-collector',
         }),
       ),

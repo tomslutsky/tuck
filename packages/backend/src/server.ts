@@ -1,31 +1,7 @@
 import { initTRPC } from '@trpc/server'
-import type { z } from 'zod'
 import type { BlobStore } from './blobStore.ts'
-import type { BackendDatabase, BackendDrizzleDb } from './db.ts'
-import type { FxRatesService } from './fxRatesService.ts'
-import type { HouseholdService } from './householdService.ts'
-import type { IbkrFlexService } from './ibkrFlexService.ts'
-import type { InvestmentsService } from './investmentsService.ts'
-import type { LedgerService } from './ledgerService.ts'
-import type { PensionService } from './pensionService.ts'
-import type { ReconciliationService } from './reconciliationService.ts'
+import type { BackendDatabase, BackendDrizzleDb, CommitListener } from './db.ts'
 import type { BackendSecretStore } from './secretStore.ts'
-import type { SyncPlanService } from './syncPlanService.ts'
-
-export interface BackendContext {
-  backendDb: BackendDatabase
-  blobs: BlobStore
-  secrets: BackendSecretStore
-  fetch: typeof fetch
-  household: HouseholdService
-  ledger: LedgerService
-  reconciliation: ReconciliationService
-  syncPlan: SyncPlanService
-  investments: InvestmentsService
-  fxRates: FxRatesService
-  ibkrFlex: IbkrFlexService
-  pension: PensionService
-}
 
 export type ReadOnlyDrizzleDb = Pick<
   BackendDrizzleDb,
@@ -35,51 +11,60 @@ export type ReadOnlyDrizzleDb = Pick<
 export interface QueryCtx {
   readonly db: ReadOnlyDrizzleDb
   readonly householdId: string
-  readonly household: Pick<
-    HouseholdService,
-    'ensureLocalHousehold' | 'getHouseholdId'
-  >
-  readonly ledger: Pick<
-    LedgerService,
-    | 'listAccounts'
-    | 'listTransactions'
-    | 'listTransactionsPage'
-    | 'getTransactionStats'
-    | 'getMonthlySpendingSummary'
-    | 'listCategoryRules'
-  >
-  readonly investments: Pick<
-    InvestmentsService,
-    'getPortfolioOverview' | 'getIbkrConnection'
-  >
-  readonly pension: Pick<PensionService, 'getOverview'>
-  readonly syncPlan: Pick<SyncPlanService, 'computeSyncPlan'>
 }
 
 export interface MutationCtx {
   readonly db: BackendDrizzleDb
   readonly householdId: string
   readonly blobs: BlobStore
-  readonly household: HouseholdService
-  readonly ledger: LedgerService
-  readonly reconciliation: ReconciliationService
-  readonly syncPlan: SyncPlanService
-  readonly investments: Omit<InvestmentsService, 'saveIbkrConnection'>
-  readonly pension: PensionService
 }
 
 export interface ActionCtx {
   readonly fetch: typeof fetch
   readonly secrets: BackendSecretStore
   readonly blobs: BlobStore
-  readonly householdId: string
-  readonly ibkrFlex: IbkrFlexService
-  readonly fxRates: FxRatesService
-  readonly investments: Pick<InvestmentsService, 'saveIbkrConnection'>
-  readonly runQuery: <T>(fn: (ctx: QueryCtx) => T) => T
-  readonly runMutation: <T>(
-    fn: (ctx: MutationCtx) => T extends PromiseLike<unknown> ? never : T,
-  ) => T
+}
+
+export interface QueryDef<TInput, TOutput> {
+  readonly kind: 'query'
+  readonly handler: (ctx: QueryCtx, input: TInput) => TOutput
+}
+
+export interface MutationDef<TInput, TOutput> {
+  readonly kind: 'mutation'
+  readonly handler: (ctx: MutationCtx, input: TInput) => TOutput
+}
+
+export interface ActionDef<TInput, TOutput> {
+  readonly kind: 'action'
+  readonly handler: (ctx: ActionCtx, input: TInput) => Promise<TOutput>
+}
+
+export type RunQueryFn = <TInput, TOutput>(
+  def: QueryDef<TInput, TOutput>,
+  ...args: undefined extends TInput ? [input?: TInput] : [input: TInput]
+) => TOutput
+
+export type RunMutationFn = <TInput, TOutput>(
+  def: MutationDef<TInput, TOutput>,
+  ...args: undefined extends TInput ? [input?: TInput] : [input: TInput]
+) => TOutput
+
+export type RunActionFn = <TInput, TOutput>(
+  def: ActionDef<TInput, TOutput>,
+  ...args: undefined extends TInput ? [input?: TInput] : [input: TInput]
+) => Promise<TOutput>
+
+export interface EndpointContext {
+  readonly runQuery: RunQueryFn
+  readonly runMutation: RunMutationFn
+  readonly runAction: RunActionFn
+}
+
+const ON_COMMIT = Symbol('famfin.onCommit')
+
+export interface BackendContext extends EndpointContext {
+  readonly [ON_COMMIT]: (listener: CommitListener) => () => void
 }
 
 const FORBIDDEN_READ_ONLY_DB_PROPS = new Set<string | symbol>([
@@ -114,89 +99,150 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   )
 }
 
-function assertSyncMutationResult(value: unknown): void {
+function assertSyncQueryResult(value: unknown): void {
   if (isPromiseLike(value)) {
     throw new Error(
-      'Mutation handlers must be synchronous so SQLite write locks are never held across async I/O. Use action() for async external I/O.',
+      'Query handlers must be synchronous. Use defineAction() for async external I/O.',
     )
   }
 }
 
-export function createQueryCtx(ctx: BackendContext): QueryCtx {
-  return {
-    db: createReadOnlyDb(ctx.backendDb.db),
-    householdId: ctx.household.getHouseholdId(),
-    household: {
-      ensureLocalHousehold: ctx.household.ensureLocalHousehold,
-      getHouseholdId: ctx.household.getHouseholdId,
-    },
-    ledger: {
-      listAccounts: ctx.ledger.listAccounts,
-      listTransactions: ctx.ledger.listTransactions,
-      listTransactionsPage: ctx.ledger.listTransactionsPage,
-      getTransactionStats: ctx.ledger.getTransactionStats,
-      getMonthlySpendingSummary: ctx.ledger.getMonthlySpendingSummary,
-      listCategoryRules: ctx.ledger.listCategoryRules,
-    },
-    investments: {
-      getPortfolioOverview: ctx.investments.getPortfolioOverview,
-      getIbkrConnection: ctx.investments.getIbkrConnection,
-    },
-    pension: {
-      getOverview: ctx.pension.getOverview,
-    },
-    syncPlan: {
-      computeSyncPlan: ctx.syncPlan.computeSyncPlan,
-    },
+function assertSyncMutationResult(value: unknown): void {
+  if (isPromiseLike(value)) {
+    throw new Error(
+      'Mutation handlers must be synchronous so SQLite write locks are never held across async I/O. Use defineAction() for async external I/O.',
+    )
   }
 }
 
-export function createMutationCtx(
-  ctx: BackendContext,
-  txDb: BackendDrizzleDb,
-): MutationCtx {
-  const { saveIbkrConnection: _omitted, ...dbInvestments } = ctx.investments
-  return {
-    db: txDb,
-    householdId: ctx.household.getHouseholdId(),
-    blobs: ctx.blobs,
-    household: ctx.household,
-    ledger: ctx.ledger,
-    reconciliation: ctx.reconciliation,
-    syncPlan: ctx.syncPlan,
-    investments: dbInvestments,
-    pension: ctx.pension,
-  }
+type AssertSync<TOutput, TMessage extends string> = [
+  Extract<TOutput, PromiseLike<unknown>>,
+] extends [never]
+  ? []
+  : [TMessage]
+
+/**
+ * Defines a synchronous, read-only database query.
+ * Receives `{ db: ReadOnlyDrizzleDb, householdId }` and has no access to
+ * write methods, `fetch`, or `secrets`.
+ */
+export function defineQuery<TInput = void, TOutput = unknown>(
+  handler: (ctx: QueryCtx, input: TInput) => TOutput,
+  ..._assertSync: AssertSync<
+    TOutput,
+    'Query handlers must be synchronous; use defineAction for async I/O'
+  >
+): QueryDef<TInput, TOutput> {
+  return Object.freeze({ kind: 'query' as const, handler })
 }
 
-export function createActionCtx(ctx: BackendContext): ActionCtx {
+/**
+ * Defines a synchronous, transactional database mutation.
+ * Executed inside `backendDb.writeTransaction(...)` by `runMutation`.
+ * Receives `{ db, householdId, blobs }`, rejects Promises at compile time and
+ * runtime, rolls back atomically on throw, and notifies `onCommit` on commit.
+ */
+export function defineMutation<TInput = void, TOutput = unknown>(
+  handler: (ctx: MutationCtx, input: TInput) => TOutput,
+  ..._assertSync: AssertSync<
+    TOutput,
+    'Mutation handlers must be synchronous; use defineAction for async I/O'
+  >
+): MutationDef<TInput, TOutput> {
+  return Object.freeze({ kind: 'mutation' as const, handler })
+}
+
+/**
+ * Defines an asynchronous external I/O action.
+ * Receives `{ fetch, secrets, blobs }` with NO database access so network and
+ * Keychain I/O are never performed inside SQLite transactions.
+ */
+export function defineAction<TInput = void, TOutput = unknown>(
+  handler: (ctx: ActionCtx, input: TInput) => Promise<TOutput>,
+): ActionDef<TInput, TOutput> {
+  return Object.freeze({ kind: 'action' as const, handler })
+}
+
+export interface BackendRunnerDeps {
+  readonly backendDb: BackendDatabase
+  readonly blobs: BlobStore
+  readonly secrets: BackendSecretStore
+  readonly fetch: typeof fetch
+  readonly getHouseholdId: () => string
+}
+
+export interface BackendRunner {
+  readonly runQuery: RunQueryFn
+  readonly runMutation: RunMutationFn
+  readonly runAction: RunActionFn
+  readonly createContext: () => BackendContext
+}
+
+export function createBackendRunner(deps: BackendRunnerDeps): BackendRunner {
+  const readOnlyDb = createReadOnlyDb(deps.backendDb.db)
+
+  const runQuery: RunQueryFn = (def, ...args) => {
+    if (def.kind !== 'query') {
+      throw new Error('runQuery expects a QueryDef created with defineQuery()')
+    }
+    const qCtx: QueryCtx = {
+      db: readOnlyDb,
+      householdId: deps.getHouseholdId(),
+    }
+    const result = def.handler(qCtx, args[0] as never)
+    assertSyncQueryResult(result)
+    return result
+  }
+
+  const runMutation: RunMutationFn = (def, ...args) => {
+    if (def.kind !== 'mutation') {
+      throw new Error(
+        'runMutation expects a MutationDef created with defineMutation()',
+      )
+    }
+    return deps.backendDb.writeTransaction((txDb) => {
+      const mCtx: MutationCtx = {
+        db: txDb,
+        householdId: deps.getHouseholdId(),
+        blobs: deps.blobs,
+      }
+      const result = def.handler(mCtx, args[0] as never)
+      assertSyncMutationResult(result)
+      return result
+    })
+  }
+
+  const runAction: RunActionFn = async (def, ...args) => {
+    if (def.kind !== 'action') {
+      throw new Error(
+        'runAction expects an ActionDef created with defineAction()',
+      )
+    }
+    const aCtx: ActionCtx = {
+      fetch: deps.fetch,
+      secrets: deps.secrets,
+      blobs: deps.blobs,
+    }
+    return await def.handler(aCtx, args[0] as never)
+  }
+
+  const context: BackendContext = Object.freeze({
+    runQuery,
+    runMutation,
+    runAction,
+    [ON_COMMIT]: deps.backendDb.onCommit,
+  })
+
   return {
-    fetch: ctx.fetch,
-    secrets: ctx.secrets,
-    blobs: ctx.blobs,
-    householdId: ctx.household.getHouseholdId(),
-    ibkrFlex: ctx.ibkrFlex,
-    fxRates: ctx.fxRates,
-    investments: {
-      saveIbkrConnection: ctx.investments.saveIbkrConnection,
-    },
-    runQuery<T>(fn: (q: QueryCtx) => T): T {
-      return fn(createQueryCtx(ctx))
-    },
-    runMutation<T>(
-      fn: (m: MutationCtx) => T extends PromiseLike<unknown> ? never : T,
-    ): T {
-      return ctx.backendDb.writeTransaction((txDb) => {
-        const result = fn(createMutationCtx(ctx, txDb))
-        assertSyncMutationResult(result)
-        return result
-      })
-    },
+    runQuery,
+    runMutation,
+    runAction,
+    createContext: () => context,
   }
 }
 
 function createRevisionStream(
-  backendDb: BackendDatabase,
+  onCommit: (listener: CommitListener) => () => void,
   signal?: AbortSignal,
 ): AsyncIterable<number> {
   return {
@@ -223,7 +269,7 @@ function createRevisionStream(
 
       const unsub = closed
         ? () => {}
-        : backendDb.onCommit((revision) => {
+        : onCommit((revision) => {
             queue.push(revision)
             notify()
           })
@@ -258,99 +304,19 @@ const t = initTRPC.context<BackendContext>().create()
 export const router = t.router
 
 /**
- * Read-only query builder.
- * Exposes read-only `db`, `householdId`, and read-only service access.
- * Never opens a write transaction and never exposes `fetch` or `secrets`.
+ * Orchestrator procedure builder for all API endpoints.
+ * Strips internal transport hooks so endpoint handlers strictly see ONLY
+ * `{ runQuery, runMutation, runAction }` — never direct `db`, `fetch`, or `secrets`.
  */
-export const query = {
-  input<TSchema extends z.ZodType>(schema: TSchema) {
-    return {
-      handler<TOutput>(
-        fn: (opts: { ctx: QueryCtx; input: z.infer<TSchema> }) => TOutput,
-      ) {
-        return t.procedure
-          .input(schema)
-          .query(({ ctx, input }) =>
-            fn({ ctx: createQueryCtx(ctx), input: input as z.infer<TSchema> }),
-          )
-      },
-    }
-  },
-  handler<TOutput>(fn: (opts: { ctx: QueryCtx }) => TOutput) {
-    return t.procedure.query(({ ctx }) => fn({ ctx: createQueryCtx(ctx) }))
-  },
-}
-
-/**
- * Transactional mutation builder.
- * Automatically executes inside `backendDb.writeTransaction(...)`, exposes
- * transactional `db`, `householdId`, and `blobs`, and emits a DB revision on
- * commit. Intentionally omits `fetch` and `secrets` and rejects async handlers
- * so SQLite write locks are never held across external I/O.
- */
-export const mutation = {
-  input<TSchema extends z.ZodType>(schema: TSchema) {
-    return {
-      handler<TOutput>(
-        fn: (opts: {
-          ctx: MutationCtx
-          input: z.infer<TSchema>
-        }) => TOutput extends PromiseLike<unknown> ? never : TOutput,
-      ) {
-        return t.procedure.input(schema).mutation(({ ctx, input }) =>
-          ctx.backendDb.writeTransaction((txDb) => {
-            const result = fn({
-              ctx: createMutationCtx(ctx, txDb),
-              input: input as z.infer<TSchema>,
-            })
-            assertSyncMutationResult(result)
-            return result
-          }),
-        )
-      },
-    }
-  },
-  handler<TOutput>(
-    fn: (opts: {
-      ctx: MutationCtx
-    }) => TOutput extends PromiseLike<unknown> ? never : TOutput,
-  ) {
-    return t.procedure.mutation(({ ctx }) =>
-      ctx.backendDb.writeTransaction((txDb) => {
-        const result = fn({ ctx: createMutationCtx(ctx, txDb) })
-        assertSyncMutationResult(result)
-        return result
-      }),
-    )
-  },
-}
-
-/**
- * External I/O action builder.
- * Exposes `fetch`, `secrets`, `blobs`, external-I/O services, and composable
- * `runQuery(...)` / `runMutation(...)` helpers. Intentionally omits direct `db`
- * access so network and Keychain I/O stay outside SQLite write transactions.
- */
-export const action = {
-  input<TSchema extends z.ZodType>(schema: TSchema) {
-    return {
-      handler<TOutput>(
-        fn: (opts: { ctx: ActionCtx; input: z.infer<TSchema> }) => TOutput,
-      ) {
-        return t.procedure
-          .input(schema)
-          .mutation(({ ctx, input }) =>
-            fn({ ctx: createActionCtx(ctx), input: input as z.infer<TSchema> }),
-          )
-      },
-    }
-  },
-  handler<TOutput>(fn: (opts: { ctx: ActionCtx }) => TOutput) {
-    return t.procedure.mutation(({ ctx }) =>
-      fn({ ctx: createActionCtx(ctx) }),
-    )
-  },
-}
+export const endpoint = t.procedure.use(({ ctx, next }) =>
+  next({
+    ctx: {
+      runQuery: ctx.runQuery,
+      runMutation: ctx.runMutation,
+      runAction: ctx.runAction,
+    } satisfies EndpointContext,
+  }),
+)
 
 /**
  * Single lightweight database revision stream powered directly by
@@ -358,5 +324,5 @@ export const action = {
  * write transaction commits, with zero query re-execution inside the backend.
  */
 export const revisionSubscription = t.procedure.subscription(
-  ({ ctx, signal }) => createRevisionStream(ctx.backendDb, signal),
+  ({ ctx, signal }) => createRevisionStream(ctx[ON_COMMIT], signal),
 )
