@@ -119,7 +119,7 @@ export interface CollectorApi {
 export type { SyncPlanProviderStatus, SyncPlanResponse, SyncKind }
 
 export { createCollector } from './collector.ts'
-export type { CreateCollectorOptions, ScraperLike } from './collector.ts'
+export type { CreateCollectorOptions, LocalSyncTarget, ScraperLike } from './collector.ts'
 
 export {
   DEFAULT_KEYCHAIN_SERVICE,

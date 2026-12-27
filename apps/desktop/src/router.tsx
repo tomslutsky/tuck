@@ -1,0 +1,152 @@
+import {
+  Outlet,
+  createHashHistory,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  useNavigate,
+} from '@tanstack/react-router'
+import { AccountsView } from '~/components/AccountsView'
+import { CategoryRulesView } from '~/components/CategoryRulesView'
+import { EquityView } from '~/components/EquityView'
+import { LedgerView } from '~/components/LedgerView'
+import { OverviewView } from '~/components/OverviewView'
+import { PortfolioView } from '~/components/PortfolioView'
+import { SourcesView } from '~/components/SourcesView'
+import { WorkspaceShell } from '~/components/WorkspaceShell'
+import { ProviderPage } from '~/routes/ProviderPage'
+import { SettingsPage } from '~/routes/SettingsPage'
+import type { QueryClient } from '@tanstack/react-query'
+
+export interface RouterContext {
+  queryClient: QueryClient
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: () => (
+    <WorkspaceShell>
+      <Outlet />
+    </WorkspaceShell>
+  ),
+  notFoundComponent: () => (
+    <div className="py-10 text-center text-sm text-muted-foreground">
+      העמוד המבוקש לא נמצא.
+    </div>
+  ),
+})
+
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: OverviewView,
+})
+
+const transactionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/transactions',
+  validateSearch: (search: Record<string, unknown>): { account?: string } =>
+    typeof search.account === 'string' ? { account: search.account } : {},
+  component: function TransactionsRouteComponent() {
+    const { account } = transactionsRoute.useSearch()
+    const navigate = useNavigate()
+    return (
+      <LedgerView
+        initialAccountKey={account}
+        onOpenAccounts={() => void navigate({ to: '/accounts' })}
+      />
+    )
+  },
+})
+
+const accountsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/accounts',
+  component: function AccountsRouteComponent() {
+    const navigate = useNavigate()
+    return (
+      <AccountsView
+        onSelectAccount={(accountKey) =>
+          void navigate({
+            to: '/transactions',
+            search: { account: accountKey },
+          })
+        }
+      />
+    )
+  },
+})
+
+const rulesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/rules',
+  component: function RulesRouteComponent() {
+    const navigate = useNavigate()
+    return (
+      <CategoryRulesView
+        onNavigateToLedger={() => void navigate({ to: '/transactions' })}
+      />
+    )
+  },
+})
+
+const investmentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/investments',
+  component: PortfolioView,
+})
+
+const equityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/equity',
+  component: EquityView,
+})
+
+const sourcesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sources',
+  component: SourcesView,
+})
+
+const providerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/providers/$providerId',
+  component: function ProviderRouteComponent() {
+    const { providerId } = providerRoute.useParams()
+    return <ProviderPage providerId={providerId} />
+  },
+})
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: SettingsPage,
+})
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  transactionsRoute,
+  accountsRoute,
+  rulesRoute,
+  investmentsRoute,
+  equityRoute,
+  sourcesRoute,
+  providerRoute,
+  settingsRoute,
+])
+
+export function createDesktopRouter(queryClient: QueryClient) {
+  return createRouter({
+    routeTree,
+    history: createHashHistory(),
+    context: { queryClient },
+    defaultPreload: 'intent',
+  })
+}
+
+export type DesktopRouter = ReturnType<typeof createDesktopRouter>
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: DesktopRouter
+  }
+}

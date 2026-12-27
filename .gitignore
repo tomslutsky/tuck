@@ -29,3 +29,9 @@ apps/*/release/
 /playwright/.cache/
 
 app.config.timestamp_*.js
+
+# Local financial stores and SQLite sidecars
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*

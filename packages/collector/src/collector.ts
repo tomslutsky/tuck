@@ -37,7 +37,11 @@ import {
   getDefaultProfileBaseDir,
   resetBrowserSession as resetSession,
 } from './session.ts'
-import type { SyncKind, SyncPlanResponse } from '@famfin/shared'
+import type {
+  RawIngestionPayload,
+  SyncKind,
+  SyncPlanResponse,
+} from '@famfin/shared'
 import type {
   ScraperCredentials,
   ScraperOptions,
@@ -69,6 +73,27 @@ export interface ScraperLike {
   ): void
 }
 
+export interface LocalSyncTarget {
+  computeSyncPlan(
+    provider?: RawIngestionProvider,
+  ): Promise<SyncPlanResponse> | SyncPlanResponse
+  ingestBankBatch(payload: RawIngestionPayload):
+    | Promise<{
+        status: 'ingested' | 'duplicate' | 'conflict'
+        batchId: string
+        receivedAt: number
+        accountCount: number
+        transactionCount: number
+      }>
+    | {
+        status: 'ingested' | 'duplicate' | 'conflict'
+        batchId: string
+        receivedAt: number
+        accountCount: number
+        transactionCount: number
+      }
+}
+
 export interface CreateCollectorOptions {
   secretStore?: SecretStore
   profileBaseDir?: string
@@ -76,6 +101,8 @@ export interface CreateCollectorOptions {
   createScraperFn?: typeof createScraper
   createHapoalimScraperFn?: (options: PersistentHapoalimOptions) => ScraperLike
   now?: () => Date
+  /** When set, sync plans and ingestion go directly to the local SQLite backend instead of HTTP. */
+  localSyncTarget?: LocalSyncTarget
 }
 
 function formatIsoDate(date: Date): string {
@@ -112,6 +139,7 @@ export function createCollector(
     ((hapoalimOptions: PersistentHapoalimOptions) =>
       new PersistentHapoalim(hapoalimOptions))
   const nowFn = options.now ?? (() => new Date())
+  const localSyncTarget = options.localSyncTarget
 
   function listProviders(): ProviderDescriptor[] {
     return RAW_INGESTION_PROVIDERS.map((id) => {
@@ -128,9 +156,16 @@ export function createCollector(
 
   async function getConfigStatus(): Promise<KeychainConfigStatus> {
     const [ingestConfig, configuredProviders] = await Promise.all([
-      loadIngestConfig(secretStore),
+      localSyncTarget ? Promise.resolve(null) : loadIngestConfig(secretStore),
       listConfiguredProviders(secretStore),
     ])
+    if (localSyncTarget) {
+      return {
+        hasIngestToken: true,
+        ingestUrl: 'local://sqlite',
+        configuredProviders,
+      }
+    }
     return {
       hasIngestToken: Boolean(ingestConfig?.token),
       ingestUrl: ingestConfig?.url ?? null,
@@ -199,6 +234,9 @@ export function createCollector(
     if (provider) {
       assertValidProvider(provider)
     }
+    if (localSyncTarget) {
+      return await localSyncTarget.computeSyncPlan(provider)
+    }
     const ingestConfig = await loadIngestConfig(secretStore)
     if (!ingestConfig || !ingestConfig.token || !ingestConfig.url) {
       throw new Error(
@@ -242,8 +280,14 @@ export function createCollector(
 
       emit('planning', `Planning sync for ${provider}`)
 
-      const ingestConfig = await loadIngestConfig(secretStore)
-      if (!dryRun && (!ingestConfig || !ingestConfig.token || !ingestConfig.url)) {
+      const ingestConfig = localSyncTarget
+        ? null
+        : await loadIngestConfig(secretStore)
+      if (
+        !dryRun &&
+        !localSyncTarget &&
+        (!ingestConfig || !ingestConfig.token || !ingestConfig.url)
+      ) {
         throw new Error(
           'Ingestion config is not set. Save ingest URL and token first.',
         )
@@ -265,13 +309,19 @@ export function createCollector(
           (CARD_PROVIDERS.has(provider) ? DEFAULT_FUTURE_MONTHS : 0)
       } else if (mode === 'incremental') {
         syncKind = 'incremental'
-      } else if (mode === 'auto' && !runOptions.startDate && ingestConfig) {
-        const plan = await fetchSyncPlanHttp({
-          ingestUrl: ingestConfig.url,
-          token: ingestConfig.token,
-          provider,
-          fetchFn,
-        })
+      } else if (
+        mode === 'auto' &&
+        !runOptions.startDate &&
+        (localSyncTarget || ingestConfig)
+      ) {
+        const plan = localSyncTarget
+          ? await localSyncTarget.computeSyncPlan(provider)
+          : await fetchSyncPlanHttp({
+              ingestUrl: ingestConfig!.url,
+              token: ingestConfig!.token,
+              provider,
+              fetchFn,
+            })
         const providerPlan = plan.providers.find(
           (entry) => entry.provider === provider,
         )
@@ -331,13 +381,34 @@ export function createCollector(
         }
       }
 
-      emit('uploading', `Uploading sanitized batch for ${provider}`)
-      const uploaded = await uploadRawIngestion({
-        ingestUrl: ingestConfig!.url,
-        token: ingestConfig!.token,
-        payload,
-        fetchFn,
-      })
+      emit('uploading', `Saving sanitized batch for ${provider}`)
+      let uploaded: {
+        status: 'ingested' | 'duplicate'
+        batchId: string
+        receivedAt: number
+        accountCount: number
+        transactionCount: number
+      }
+      if (localSyncTarget) {
+        const res = await localSyncTarget.ingestBankBatch(payload)
+        if (res.status === 'conflict') {
+          throw new Error('Batch ID conflict with existing records')
+        }
+        uploaded = {
+          status: res.status,
+          batchId: res.batchId,
+          receivedAt: res.receivedAt,
+          accountCount: res.accountCount,
+          transactionCount: res.transactionCount,
+        }
+      } else {
+        uploaded = await uploadRawIngestion({
+          ingestUrl: ingestConfig!.url,
+          token: ingestConfig!.token,
+          payload,
+          fetchFn,
+        })
+      }
 
       emit('completed', `Sync completed for ${provider}`)
       return {

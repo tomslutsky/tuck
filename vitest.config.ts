@@ -6,16 +6,16 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          name: 'convex',
-          include: ['convex/**/*.test.ts'],
-          environment: 'edge-runtime',
+          name: 'shared',
+          include: ['packages/shared/src/**/*.test.ts'],
+          environment: 'node',
         },
       },
       {
         extends: true,
         test: {
-          name: 'shared',
-          include: ['packages/shared/src/**/*.test.ts'],
+          name: 'backend',
+          include: ['packages/backend/src/**/*.test.ts'],
           environment: 'node',
         },
       },
@@ -38,8 +38,8 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          name: 'companion',
-          include: ['apps/companion/electron/**/*.test.ts'],
+          name: 'desktop',
+          include: ['apps/desktop/electron/**/*.test.ts'],
           environment: 'node',
         },
       },

@@ -114,6 +114,11 @@ export const brokerageIngestionPayloadSchema = z.object({
   fxRates: z.array(fxRateSnapshotSchema),
   accounts: z.array(brokerageAccountPayloadSchema),
 })
+export type BrokerageActivity = z.infer<typeof brokerageActivitySchema>
+export type EquityGrantInput = z.infer<typeof equityGrantInputSchema>
+export type EquityVestingTrancheInput = z.infer<
+  typeof equityVestingTrancheInputSchema
+>
 export type BrokerageIngestionPayload = z.infer<
   typeof brokerageIngestionPayloadSchema
 >

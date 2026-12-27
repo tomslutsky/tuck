@@ -1,0 +1,449 @@
+import {
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core'
+
+export const households = sqliteTable('households', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+export const rawIngestionBatches = sqliteTable(
+  'raw_ingestion_batches',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    batchId: text('batch_id').notNull(),
+    payloadHash: text('payload_hash').notNull(),
+    payloadKind: text('payload_kind').notNull().default('bank'), // 'bank' | 'brokerage' | 'equity'
+    transport: text('transport').notNull().default('local-collector'), // 'local-collector' | 'file-upload' | 'local-cron' | 'manual'
+    rawBlobPath: text('raw_blob_path'),
+    rawAccountsJson: text('raw_accounts_json'),
+    receivedAt: integer('received_at').notNull(),
+    provider: text('provider').notNull(),
+    sourceJson: text('source_json').notNull(),
+    coverageStartDate: text('coverage_start_date').notNull(),
+    coverageScrapedAt: text('coverage_scraped_at').notNull(),
+    coverageJson: text('coverage_json').notNull(),
+    accountCount: integer('account_count').notNull(),
+    transactionCount: integer('transaction_count').notNull(),
+    futureDebitsJson: text('future_debits_json'),
+    reconciliationStatus: text('reconciliation_status').notNull().default('pending'), // 'pending' | 'done' | 'failed'
+    reconciledAt: integer('reconciled_at'),
+    reconcilerVersion: integer('reconciler_version'),
+    reconciliationStatsJson: text('reconciliation_stats_json'),
+    reconciliationError: text('reconciliation_error'),
+  },
+  (table) => [
+    uniqueIndex('uidx_batches_batch_id').on(table.batchId),
+    index('idx_batches_household_provider_received').on(
+      table.householdId,
+      table.provider,
+      table.receivedAt,
+    ),
+    index('idx_batches_household_received').on(
+      table.householdId,
+      table.receivedAt,
+    ),
+  ],
+)
+
+export const normalizedAccounts = sqliteTable(
+  'normalized_accounts',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    accountNumber: text('account_number').notNull(),
+    currency: text('currency'),
+    /** Balance in integer minor units (e.g. agorot / cents). */
+    balanceMinor: integer('balance_minor'),
+    balanceDate: text('balance_date'),
+    /** Credit card frame in integer minor units. */
+    cardFrameMinor: integer('card_frame_minor'),
+    cardType: text('card_type'), // 'bankIssued' | 'companyIssued'
+    savingsAccount: integer('savings_account', { mode: 'boolean' }),
+    earliestCoveredDate: text('earliest_covered_date'),
+    latestCoveredDate: text('latest_covered_date'),
+    lastSuccessfulSyncAt: integer('last_successful_sync_at').notNull(),
+    lastBatchId: text('last_batch_id')
+      .notNull()
+      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_accounts_household_provider_number').on(
+      table.householdId,
+      table.provider,
+      table.accountNumber,
+    ),
+    index('idx_accounts_household').on(table.householdId),
+  ],
+)
+
+export const normalizedTransactions = sqliteTable(
+  'normalized_transactions',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    accountNumber: text('account_number').notNull(),
+    dedupKey: text('dedup_key').notNull(),
+    externalId: text('external_id'),
+    type: text('type').notNull(), // 'normal' | 'installments'
+    date: text('date').notNull(),
+    processedDate: text('processed_date').notNull(),
+    originalAmountMinor: integer('original_amount_minor').notNull(),
+    originalCurrency: text('original_currency').notNull(),
+    chargedAmountMinor: integer('charged_amount_minor').notNull(),
+    chargedCurrency: text('charged_currency'),
+    description: text('description').notNull(),
+    memo: text('memo'),
+    status: text('status').notNull(), // 'completed' | 'pending'
+    installmentNumber: integer('installment_number'),
+    installmentTotal: integer('installment_total'),
+    providerCategory: text('provider_category'),
+    merchantKey: text('merchant_key'),
+    autoCategory: text('auto_category'),
+    autoCategorySource: text('auto_category_source'), // 'rule' | 'heuristic' | 'provider'
+    autoExcluded: integer('auto_excluded', { mode: 'boolean' }),
+    firstSeenBatchId: text('first_seen_batch_id')
+      .notNull()
+      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    lastSeenBatchId: text('last_seen_batch_id')
+      .notNull()
+      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    firstSeenAt: integer('first_seen_at').notNull(),
+    lastSeenAt: integer('last_seen_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    // Household overlay fields (never overwritten by bank reconciliation)
+    householdCategory: text('household_category'),
+    householdNotes: text('household_notes'),
+    householdExcluded: integer('household_excluded', { mode: 'boolean' }),
+  },
+  (table) => [
+    uniqueIndex('uidx_txns_household_provider_acct_dedup').on(
+      table.householdId,
+      table.provider,
+      table.accountNumber,
+      table.dedupKey,
+    ),
+    index('idx_txns_household_date_id').on(
+      table.householdId,
+      table.date,
+      table.id,
+    ),
+    index('idx_txns_household_provider_acct_date').on(
+      table.householdId,
+      table.provider,
+      table.accountNumber,
+      table.date,
+    ),
+    index('idx_txns_household_merchant_key').on(
+      table.householdId,
+      table.merchantKey,
+    ),
+    index('idx_txns_household_status').on(table.householdId, table.status),
+  ],
+)
+
+export const categoryRules = sqliteTable(
+  'category_rules',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    matchKey: text('match_key').notNull(),
+    sampleDescription: text('sample_description').notNull(),
+    category: text('category').notNull(),
+    excluded: integer('excluded', { mode: 'boolean' }),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_rules_household_match_key').on(
+      table.householdId,
+      table.matchKey,
+    ),
+  ],
+)
+
+// ---------------------------------------------------------------------------
+// Stage 2: Brokerage & Equity Awards (IBKR, Schwab EAC, Israeli Trustee)
+// ---------------------------------------------------------------------------
+
+export const normalizedBrokerageAccounts = sqliteTable(
+  'normalized_brokerage_accounts',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(), // 'ibkr' | 'schwab' | 'trustee'
+    accountNumber: text('account_number').notNull(),
+    baseCurrency: text('base_currency').notNull(),
+    navInBaseMinor: integer('nav_in_base_minor'),
+    navDate: text('nav_date'),
+    earliestCoveredDate: text('earliest_covered_date'),
+    latestCoveredDate: text('latest_covered_date'),
+    lastSuccessfulSyncAt: integer('last_successful_sync_at').notNull(),
+    lastBatchId: text('last_batch_id')
+      .notNull()
+      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_brokerage_accts_household_provider_num').on(
+      table.householdId,
+      table.provider,
+      table.accountNumber,
+    ),
+    index('idx_brokerage_accts_household').on(table.householdId),
+  ],
+)
+
+export const normalizedCashBalances = sqliteTable(
+  'normalized_cash_balances',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    accountNumber: text('account_number').notNull(),
+    currency: text('currency').notNull(),
+    endingCashMinor: integer('ending_cash_minor').notNull(),
+    settledCashMinor: integer('settled_cash_minor'),
+    accruedDividendsMinor: integer('accrued_dividends_minor'),
+    asOfDate: text('as_of_date').notNull(),
+    lastBatchId: text('last_batch_id')
+      .notNull()
+      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_cash_household_provider_acct_ccy').on(
+      table.householdId,
+      table.provider,
+      table.accountNumber,
+      table.currency,
+    ),
+    index('idx_cash_household').on(table.householdId),
+  ],
+)
+
+export const normalizedPositions = sqliteTable(
+  'normalized_positions',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    accountNumber: text('account_number').notNull(),
+    symbol: text('symbol').notNull(),
+    isin: text('isin'),
+    assetCategory: text('asset_category'),
+    description: text('description'),
+    currency: text('currency').notNull(),
+    quantity: real('quantity').notNull(),
+    multiplier: real('multiplier'),
+    markPrice: real('mark_price'),
+    marketValueMinor: integer('market_value_minor').notNull(),
+    costBasisMinor: integer('cost_basis_minor'),
+    unrealizedPnlMinor: integer('unrealized_pnl_minor'),
+    asOfDate: text('as_of_date').notNull(),
+    restrictionStatus: text('restriction_status').notNull().default('sellable'),
+    lastBatchId: text('last_batch_id')
+      .notNull()
+      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_pos_household_provider_acct_symbol').on(
+      table.householdId,
+      table.provider,
+      table.accountNumber,
+      table.symbol,
+    ),
+    index('idx_pos_household').on(table.householdId),
+  ],
+)
+
+export const normalizedBrokerageActivities = sqliteTable(
+  'normalized_brokerage_activities',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    accountNumber: text('account_number').notNull(),
+    dedupKey: text('dedup_key').notNull(),
+    externalId: text('external_id'),
+    activityType: text('activity_type').notNull(),
+    date: text('date').notNull(),
+    settlementDate: text('settlement_date'),
+    symbol: text('symbol'),
+    quantity: real('quantity'),
+    price: real('price'),
+    amountMinor: integer('amount_minor').notNull(),
+    currency: text('currency').notNull(),
+    feeMinor: integer('fee_minor'),
+    fxRateToBase: real('fx_rate_to_base'),
+    description: text('description').notNull(),
+    firstSeenBatchId: text('first_seen_batch_id')
+      .notNull()
+      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    lastSeenBatchId: text('last_seen_batch_id')
+      .notNull()
+      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_brok_act_household_provider_acct_dedup').on(
+      table.householdId,
+      table.provider,
+      table.accountNumber,
+      table.dedupKey,
+    ),
+    index('idx_brok_act_household_date').on(table.householdId, table.date),
+  ],
+)
+
+export const fxRateSnapshots = sqliteTable(
+  'fx_rate_snapshots',
+  {
+    id: text('id').primaryKey(),
+    /** Null for global rates (e.g. Bank of Israel representative rates). */
+    householdId: text('household_id').references(() => households.id, {
+      onDelete: 'cascade',
+    }),
+    provider: text('provider').notNull(), // 'ibkr' | 'schwab' | 'trustee' | 'boi'
+    fromCurrency: text('from_currency').notNull(),
+    toCurrency: text('to_currency').notNull(),
+    rate: real('rate').notNull(),
+    reportDate: text('report_date').notNull(),
+    lastBatchId: text('last_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_fx_household_pair_date').on(
+      table.householdId,
+      table.fromCurrency,
+      table.toCurrency,
+      table.reportDate,
+    ),
+  ],
+)
+
+export const equityGrants = sqliteTable(
+  'equity_grants',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(), // 'schwab' | 'trustee'
+    grantId: text('grant_id').notNull(),
+    employerSymbol: text('employer_symbol').notNull(),
+    grantType: text('grant_type').notNull(),
+    grantDate: text('grant_date'),
+    totalShares: real('total_shares').notNull(),
+    vestedShares: real('vested_shares').notNull(),
+    unvestedShares: real('unvested_shares').notNull(),
+    soldShares: real('sold_shares').notNull(),
+    section102LockupDate: text('section102_lockup_date'),
+    trusteeName: text('trustee_name'),
+    notes: text('notes'),
+    lastBatchId: text('last_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_grants_household_grant_id').on(
+      table.householdId,
+      table.grantId,
+    ),
+    index('idx_grants_household').on(table.householdId),
+  ],
+)
+
+export const equityVestingTranches = sqliteTable(
+  'equity_vesting_tranches',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    grantRowId: text('grant_row_id')
+      .notNull()
+      .references(() => equityGrants.id, { onDelete: 'cascade' }),
+    grantId: text('grant_id').notNull(),
+    vestDate: text('vest_date').notNull(),
+    shares: real('shares').notNull(),
+    status: text('status').notNull(),
+    fmvAtVestMinor: integer('fmv_at_vest_minor'),
+    currency: text('currency'),
+    taxWithheldShares: real('tax_withheld_shares'),
+    taxWithheldAmountMinor: integer('tax_withheld_amount_minor'),
+    netSharesDelivered: real('net_shares_delivered'),
+    section102ReleaseDate: text('section102_release_date'),
+    lastBatchId: text('last_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_tranches_household_grant_vest').on(
+      table.householdId,
+      table.grantId,
+      table.vestDate,
+    ),
+    index('idx_tranches_household').on(table.householdId),
+    index('idx_tranches_grant_row').on(table.grantRowId),
+  ],
+)
+
+export const ibkrConnections = sqliteTable(
+  'ibkr_connections',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    flexQueryId: text('flex_query_id').notNull(),
+    /** Key name in OS Keychain / SecretStore; actual token is NEVER stored in SQLite. */
+    secretKey: text('secret_key').notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    lastSyncAt: integer('last_sync_at'),
+    lastSyncStatus: text('last_sync_status'), // 'ok' | 'error' | 'running'
+    lastError: text('last_error'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_ibkr_household').on(table.householdId),
+    index('idx_ibkr_enabled').on(table.enabled),
+  ],
+)

@@ -1,27 +1,24 @@
 # FamFin · Project status
 
-**25 December 2026 · Household auth, Overview workspace, IBKR/Schwab, categorization & scheduled companion**
+**27 December 2026 · Local-first Electron architecture (SQLite + Drizzle + tRPC IPC + live queries)**
 
 [Domain model](DOMAIN_MODEL.md) · [Architecture options](ARCHITECTURE_OPTIONS.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
 ## Where we are
 
-The [reviewed v1 scope](PRD.md#8-release-boundaries-and-validation) has a candidate domain model and two options for keeping history. Both have been compared on paper against three fictional situations. The household has yet to try them. The app now runs locally with TanStack Start and Convex. The web UI still displays sample numbers. The [local CLI](../packages/cli/README.md) can send financial records to a write-only Convex endpoint. A live import with manual bank sign-in succeeded on the local deployment. The stored counts and links between transactions and account snapshots matched the import receipt. How to reconcile successive imports and preserve financial history remains open.
+FamFin has been refactored from Convex + separate web/companion apps into a single standalone, local-first Electron desktop application (`apps/desktop`) backed by an Electron-independent TypeScript backend (`packages/backend`) using native SQLite (`better-sqlite3`), Drizzle ORM with programmatic migrations, integer minor units for monetary amounts, content-addressed local blob storage, macOS Keychain secret storage, tRPC v11 over sandboxed Electron IPC, and a lightweight backend-driven live query engine (`LiveQueryRegistry`). All financial data, bank credentials, IBKR Flex tokens, and browser sessions stay strictly on the user's computer.
 
 **Working direction** — [A financial workspace with help in context](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The household can work directly or through conversation. The assistant notices consequential changes and brings them into the relevant comparison. The default opening screen is provisional.
 
-**Current focus** — Household-scoped web workspace (`apps/web`), Electron companion (`apps/companion`), and unified Convex ingestion/reconciliation pipeline (`convex/`). Convex Auth (`@convex-dev/auth` v2, username + password) gates all financial reads and writes by `householdId`. The Electron companion connects via 1-click browser approval (`/connect-companion` → scoped `ffk_` API key in macOS Keychain), runs Hapoalim headless with a persistent `0700` trusted-device profile and automatic visible SMS fallback, and runs a daily background schedule with missed-gap catch-up. The web app uses TanStack Start file routes with `convexQuery` loaders, a Hebrew RTL shadcn `Sidebar`, dark/light/system theme toggle, Overview homepage (`/` with unified ILS Net Worth via global Bank of Israel daily FX rates), paginated `@tanstack/react-table` ledger (`/transactions`) with Layers 1–3 categorization & merchant rules (`/rules`), grouped accounts (`/accounts`), and IBKR Flex + Schwab Equity Award Center views (`/investments`, `/equity`, `/sources`). Raw financial records belong in Convex. Bank login information and browser sessions stay on the device.
+**Current focus** — Unified local-first desktop workspace (`apps/desktop`) + Electron-free local backend (`packages/backend`) + local bank collector (`packages/collector`). The desktop app combines the Hebrew RTL shadcn `Sidebar`, dark/light/system theme toggle, Overview homepage (`/` with unified ILS Net Worth via Bank of Israel daily FX rates), keyset-paginated `@tanstack/react-table` ledger (`/transactions`) with Layers 1–3 categorization & merchant rules (`/rules`), grouped accounts (`/accounts`), IBKR Flex + Schwab Equity Award Center views (`/investments`, `/equity`), unified Sources & Sync (`/sources` with direct local Israeli bank scraping + Hapoalim persistent `0700` trusted-device profile), and daily background scheduling with missed-gap catch-up (`/settings`).
 
 ## Active work
 
 | Work | Owner | State | Completion check |
 | --- | --- | --- | --- |
-| CLI and ingestion API | Neon | [Scaffold complete](../packages/cli/README.md) | Upload a fictional collection without a bank login. Preserve original financial details. |
-| Monorepo, Electron companion & Keychain | Coordinator + subagents | Verified locally (82/82 tests, web & companion builds pass) | 1-click browser sign-in, headless Hapoalim persistent profile, daily scheduler + missed-gap catch-up, and macOS menu-bar mode. |
-| Household workspace, categorization & IBKR/Schwab | Coordinator + subagents | Verified locally (82/82 tests, 6/6 typechecks pass) | TanStack Start routes + `convexQuery` loaders, Overview Net Worth with daily BOI FX rates, `@convex-dev/aggregate` paginated ledger, merchant rules, and `/investments`, `/equity`, `/sources`. |
-| Sync plan & Stage 2 reconciliation | Coordinator + subagents | Verified locally (19/19 Convex tests pass) | Reconcile overlapping backfill + incremental batches, upgrade `pending` → `completed`, preserve household overlays, and return metadata-only sync plans. |
-| Ingestion verification | Coordinator | Verified locally with fictional records | Check that unauthorized and malformed requests store nothing, retries are safe and the web app still builds. |
-| Live collection | Coordinator | Live import verified locally | [Manual sign-in](../packages/cli/README.md#bank-hapoalim-with-sms-verification) works through collection and storage. Comparing the import against a bank statement remains open. |
+| Desktop migration | Coordinator | Electron and SQLite | Run the desktop build and verify local storage, account links and reconciliation. |
+| Bank and card ingestion | Coordinator | Live imports checked locally | Preserve separate movements with repeated bank references. Verify completeness against statements before treating totals as reliable. |
+| First month review | Tom and coordinator | In progress | Separate credit card settlements, transfers and savings from spending. Review uncategorized movements and confirm which sources are missing. |
 | Ordinary month and an open choice | Coordinator | [Worked example](ux/ORDINARY_MONTH.md#when-a-statement-changes-a-saved-decision) | Separate the reserve breach in a trial from the adopted plan. |
 | Private and shared comparisons | Coordinator | [Worked example](ux/PARTNER_REVIEW.md) | Vary private pay without changing shared answers or suggestions. |
 | Six months off work | Coordinator | [Worked example](ux/TIME_OFF.md) | Verify the limiting date and the minimum recurring income. |

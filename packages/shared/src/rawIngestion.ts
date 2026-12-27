@@ -115,4 +115,5 @@ export function ingestionSchema(unknownKeys: 'strip' | 'reject') {
   })
 }
 export const rawIngestionPayloadSchema = ingestionSchema('reject')
+export type RawIngestionProvider = (typeof RAW_INGESTION_PROVIDERS)[number]
 export type RawIngestionPayload = z.infer<typeof rawIngestionPayloadSchema>

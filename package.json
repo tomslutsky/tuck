@@ -8,33 +8,23 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "concurrently --kill-others-on-fail --prefix \"[{name}]\" --names convex,web --prefix-colors cyan,magenta \"convex dev\" \"npm -w @famfin/web run dev\"",
-    "dev:all": "concurrently --kill-others-on-fail --prefix \"[{name}]\" --names convex,web,companion --prefix-colors cyan,magenta,yellow \"convex dev\" \"npm -w @famfin/web run dev\" \"npm -w @famfin/companion run dev\"",
-    "dev:convex": "convex dev",
-    "dev:web": "npm -w @famfin/web run dev",
-    "dev:companion": "npm -w @famfin/companion run dev",
+    "dev": "npm -w @famfin/desktop run dev",
+    "dev:desktop": "npm -w @famfin/desktop run dev",
     "doctor": "node scripts/doctor.mjs",
-    "typecheck": "npm -w @famfin/shared run typecheck && tsc --noEmit -p convex && npm -w @famfin/web run typecheck && npm -w @famfin/collector run typecheck && npm -w @famfin/cli run typecheck && npm -w @famfin/companion run typecheck",
-    "build": "npm run typecheck && npm -w @famfin/web run build && npm -w @famfin/companion run build",
-    "start": "npm -w @famfin/web run start",
+    "typecheck": "npm -w @famfin/shared run typecheck && npm -w @famfin/backend run typecheck && npm -w @famfin/collector run typecheck && npm -w @famfin/cli run typecheck && npm -w @famfin/desktop run typecheck",
+    "build": "npm run typecheck && npm -w @famfin/desktop run build",
+    "start": "npm -w @famfin/desktop run start",
     "test": "vitest run",
     "cli": "npm -w @famfin/cli run start --",
     "format": "prettier --write .",
     "lint": "npm run typecheck && eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {
-    "@convex-dev/aggregate": "^0.4.2",
-    "@convex-dev/auth": "^2.1.0",
-    "convex": "^1.52.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@convex-dev/eslint-plugin": "^5.0.1",
-    "@edge-runtime/vm": "^5.0.0",
     "@tanstack/eslint-config": "^0.5.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "concurrently": "^10.1.0",
-    "convex-test": "^0.0.76",
     "prettier": "^3.10.1",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"

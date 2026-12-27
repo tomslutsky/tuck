@@ -1,9 +1,15 @@
 import { defineConfig, globalIgnores } from 'eslint/config'
 import { tanstackConfig } from '@tanstack/eslint-config'
-import convexPlugin from '@convex-dev/eslint-plugin'
 
 export default defineConfig([
   ...tanstackConfig,
-  ...convexPlugin.configs.recommended,
-  globalIgnores(['convex/_generated']),
+  {
+    files: ['apps/desktop/**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: {
+        project: ['apps/desktop/tsconfig.web.json', 'apps/desktop/tsconfig.node.json'],
+      },
+    },
+  },
+  globalIgnores(['**/dist/**', '**/drizzle/**']),
 ])
