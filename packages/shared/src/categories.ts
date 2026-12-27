@@ -19,7 +19,7 @@ export type CanonicalCategoryId = (typeof CANONICAL_CATEGORIES)[number]['id']
 export type CanonicalCategoryLabel =
   (typeof CANONICAL_CATEGORIES)[number]['label']
 
-export const CATEGORY_LABELS: readonly string[] = CANONICAL_CATEGORIES.map(
+export const CATEGORY_LABELS: ReadonlyArray<string> = CANONICAL_CATEGORIES.map(
   (c) => c.label,
 )
 
@@ -61,7 +61,7 @@ export function normalizeMerchantKey(description: string): string {
     .slice(0, 120)
 }
 
-const CARD_SETTLEMENT_PATTERNS: readonly RegExp[] = [
+const CARD_SETTLEMENT_PATTERNS: ReadonlyArray<RegExp> = [
   /ישראכרט|isracard/i,
   /מקס\s*איט|max\s*it|לאומי\s*קארד|leumi\s*card/i,
   /\bכאל\b|כרטיסי\s*אשראי\s*לישראל|visa\s*cal|\bcal\b/i,

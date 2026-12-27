@@ -286,7 +286,7 @@ export function SettingsPage() {
                   הפעלה אוטומטית בהדלקת המחשב
                 </FieldLabel>
                 <FieldDescription>
-                  מפעיל את FamFin Companion אוטומטית עם הכניסה למערכת.
+                  מפעיל את FamFin אוטומטית עם הכניסה למערכת.
                 </FieldDescription>
               </FieldContent>
               <Switch
@@ -420,15 +420,15 @@ export function SettingsPage() {
             <li className="flex items-start gap-2.5">
               <Lock className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
               <span>
-                פרטי ההתחברות לבנקים ומפתח ה־API נשמרים בצורה מוצפנת במחשב
-                בלבד ואינם נחשפים לממשק.
+                פרטי ההתחברות לבנקים, כרטיסי האשראי ו־IBKR נשמרים בצורה מוצפנת
+                ב־macOS Keychain בלבד ואינם נחשפים לממשק.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
               <Lock className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
               <span>
-                איסוף התנועות מתבצע מקומית מהמחשב שלכם; רק הנתונים הפיננסיים
-                נשלחים בחיבור מוצפן אל FamFin.
+                איסוף התנועות והנתונים הפיננסיים מתבצע ונשמר מקומית בקובץ
+                SQLite במחשב זה בלבד, ללא שרת חיצוני.
               </span>
             </li>
           </ul>
@@ -459,7 +459,7 @@ export function SettingsPage() {
             <CardHeader>
               <CardTitle>בדיקת דמה מקומית</CardTitle>
               <CardDescription>
-                מריצה סנכרון דמה ללא חיבור לבנק וללא שליחת נתונים לשרת.
+                מריצה סנכרון דמה מקומי ללא חיבור לבנק וללא שמירה במסד הנתונים.
               </CardDescription>
             </CardHeader>
 

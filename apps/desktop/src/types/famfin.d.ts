@@ -1,5 +1,4 @@
 import type {
-  ConnectViaBrowserOptions,
   FamFinBridge,
   RendererRunSyncOptions,
   ScheduleConfig,
@@ -10,7 +9,6 @@ import type {
 } from '../../electron/ipc.ts'
 
 export type {
-  ConnectViaBrowserOptions,
   FamFinBridge,
   RendererRunSyncOptions,
   ScheduleConfig,

@@ -10,13 +10,13 @@ import {
   createInvestmentsService,
 } from './investmentsService.ts'
 import { createLedgerService } from './ledgerService.ts'
-import { LiveQueryRegistry } from './liveQuery.ts'
 import {
   fromMinorUnits,
   fromOptionalMinorUnits,
   toMinorUnits,
   toOptionalMinorUnits,
 } from './money.ts'
+import { createPensionService } from './pensionService.ts'
 import {
   RECONCILER_VERSION,
   computeDedupKey,
@@ -24,38 +24,60 @@ import {
 } from './reconciliationService.ts'
 import { appRouter } from './router.ts'
 import { InMemoryBackendSecretStore } from './secretStore.ts'
+import {
+  action,
+  mutation,
+  query,
+  revisionSubscription,
+  router,
+} from './server.ts'
 import { createSyncPlanService } from './syncPlanService.ts'
-import type { BackendSecretStore } from './secretStore.ts'
-import type { AppRouter, BackendContext } from './router.ts'
-import type {
-  IngestRawBankResult,
-  ReconciliationService,
-  ReconciliationStats,
-} from './reconciliationService.ts'
-import type { LiveQueryMetrics, LiveQuerySnapshot } from './liveQuery.ts'
-import type {
-  AccountSummaryDto,
-  CategoryRuleDto,
-  HouseholdAnnotationDto,
-  LedgerService,
-  TransactionItemDto,
-  TransactionPageCursor,
-  TransactionPageResult,
-} from './ledgerService.ts'
+import type { BlobStore } from './blobStore.ts'
+import type { BackendDatabase, CreateBackendDbOptions } from './db.ts'
+import type { FxRatesService, SyncBoiRatesResult } from './fxRatesService.ts'
+import type { HouseholdService, LocalHousehold } from './householdService.ts'
+import type { IbkrFlexService, SyncIbkrResult } from './ibkrFlexService.ts'
 import type {
   IbkrConnectionDto,
   InvestmentsService,
   PersistInvestmentResult,
   PortfolioOverviewDto,
 } from './investmentsService.ts'
-import type { IbkrFlexService, SyncIbkrResult } from './ibkrFlexService.ts'
-import type { HouseholdService, LocalHousehold } from './householdService.ts'
-import type { FxRatesService, SyncBoiRatesResult } from './fxRatesService.ts'
-import type { BackendDatabase, CreateBackendDbOptions } from './db.ts'
-import type { BlobStore } from './blobStore.ts'
+import type {
+  AccountSummaryDto,
+  CategoryRuleDto,
+  HouseholdAnnotationDto,
+  LedgerService,
+  MonthlySpendingCategoryDto,
+  MonthlySpendingSummaryDto,
+  TransactionItemDto,
+  TransactionPageCursor,
+  TransactionPageResult,
+} from './ledgerService.ts'
+import type {
+  PensionAccountDto,
+  PensionOverviewDto,
+  PensionService,
+  UploadMaslekaResult,
+} from './pensionService.ts'
+import type {
+  IngestRawBankResult,
+  ReconciliationService,
+  ReconciliationStats,
+} from './reconciliationService.ts'
+import type { AppRouter } from './router.ts'
+import type { BackendSecretStore } from './secretStore.ts'
+import type {
+  ActionCtx,
+  BackendContext,
+  MutationCtx,
+  QueryCtx,
+  ReadOnlyDrizzleDb,
+} from './server.ts'
 import type { SyncPlanService } from './syncPlanService.ts'
 
 export {
+  action,
   appRouter,
   computeDedupKey,
   createBackendDb,
@@ -65,13 +87,17 @@ export {
   fromOptionalMinorUnits,
   IBKR_FLEX_TOKEN_SECRET_KEY,
   InMemoryBackendSecretStore,
-  LiveQueryRegistry,
+  mutation,
+  query,
   RECONCILER_VERSION,
+  revisionSubscription,
+  router,
   toMinorUnits,
   toOptionalMinorUnits,
 }
 export type {
   AccountSummaryDto,
+  ActionCtx,
   AppRouter,
   BackendContext,
   BackendDatabase,
@@ -87,11 +113,17 @@ export type {
   IngestRawBankResult,
   InvestmentsService,
   LedgerService,
-  LiveQueryMetrics,
-  LiveQuerySnapshot,
   LocalHousehold,
+  MonthlySpendingCategoryDto,
+  MonthlySpendingSummaryDto,
+  MutationCtx,
+  PensionAccountDto,
+  PensionOverviewDto,
+  PensionService,
   PersistInvestmentResult,
   PortfolioOverviewDto,
+  QueryCtx,
+  ReadOnlyDrizzleDb,
   ReconciliationService,
   ReconciliationStats,
   SyncBoiRatesResult,
@@ -100,11 +132,11 @@ export type {
   TransactionItemDto,
   TransactionPageCursor,
   TransactionPageResult,
+  UploadMaslekaResult,
 }
 
 export interface LocalBackend {
   readonly backendDb: BackendDatabase
-  readonly liveQueries: LiveQueryRegistry
   readonly household: HouseholdService
   readonly ledger: LedgerService
   readonly reconciliation: ReconciliationService
@@ -112,6 +144,7 @@ export interface LocalBackend {
   readonly investments: InvestmentsService
   readonly fxRates: FxRatesService
   readonly ibkrFlex: IbkrFlexService
+  readonly pension: PensionService
   readonly router: AppRouter
   createContext: () => BackendContext
   close: () => void
@@ -126,7 +159,6 @@ export interface CreateLocalBackendOptions {
   migrationsFolder?: string
   secretStore?: BackendSecretStore
   fetchFn?: typeof fetch
-  coalesceMs?: number
 }
 
 export function createLocalBackend(
@@ -144,15 +176,7 @@ export function createLocalBackend(
       : createFileBlobStore(path.join(path.dirname(options.dbPath), 'blobs'))
 
   const secretStore = options.secretStore ?? new InMemoryBackendSecretStore()
-
-  const liveQueries = new LiveQueryRegistry({
-    getRevision: () => backendDb.getRevision(),
-    coalesceMs: options.coalesceMs ?? 0,
-  })
-
-  const unsubCommit = backendDb.onCommit((revision) => {
-    liveQueries.notifyWriteCommitted(revision)
-  })
+  const fetchFn = options.fetchFn ?? fetch
 
   const household = createHouseholdService(backendDb)
   // Ensure the local household exists immediately on boot.
@@ -171,19 +195,22 @@ export function createLocalBackend(
     blobStore,
     secretStore,
   )
-  const fxRates = createFxRatesService(backendDb, options.fetchFn)
+  const fxRates = createFxRatesService(backendDb, fetchFn)
   const ibkrFlex = createIbkrFlexService(
     backendDb,
     household,
     investments,
     blobStore,
     secretStore,
-    options.fetchFn,
+    fetchFn,
   )
+  const pension = createPensionService(backendDb, household, blobStore)
 
   const context: BackendContext = {
     backendDb,
-    liveQueries,
+    blobs: blobStore,
+    secrets: secretStore,
+    fetch: fetchFn,
     household,
     ledger,
     reconciliation,
@@ -191,11 +218,11 @@ export function createLocalBackend(
     investments,
     fxRates,
     ibkrFlex,
+    pension,
   }
 
   return {
     backendDb,
-    liveQueries,
     household,
     ledger,
     reconciliation,
@@ -203,11 +230,10 @@ export function createLocalBackend(
     investments,
     fxRates,
     ibkrFlex,
+    pension,
     router: appRouter,
     createContext: () => context,
     close() {
-      unsubCommit()
-      liveQueries.dispose()
       backendDb.close()
     },
   }

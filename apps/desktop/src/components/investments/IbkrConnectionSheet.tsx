@@ -26,7 +26,7 @@ import {
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
 import { formatTimestamp } from '~/lib/format'
-import { useSaveIbkrConnection } from '~/lib/trpc'
+import { trpc, useSaveIbkrConnection } from '~/lib/trpc'
 import { Num } from './shared'
 import type { IbkrConnection } from './shared'
 
@@ -37,13 +37,19 @@ const ibkrConnectionSchema = z.object({
     .trim()
     .min(1, 'יש להזין את מזהה השאילתה (Query ID)')
     .max(64, 'עד 64 תווים'),
-  flexToken: z
-    .string()
-    .trim()
-    .min(1, 'יש להדביק את טוקן ה־Flex')
-    .max(256, 'עד 256 תווים'),
+  flexToken: z.string().trim().max(256, 'עד 256 תווים'),
   enabled: z.boolean(),
 })
+
+const feedback = {
+  ok: 'החיבור תקין. דוח Flex התקבל ונקרא בהצלחה. הבדיקה לא שמרה נתונים.',
+  missing: 'לא נמצא טוקן שמור. הדביקו טוקן Flex ונסו שוב.',
+  request:
+    'לא ניתן לבקש דוח מ־IBKR. בדקו את מזהה השאילתה, הטוקן והחיבור לאינטרנט.',
+  report: 'לא ניתן לקרוא את הדוח. ודאו שהשאילתה מחזירה דוח פעילות בפורמט XML.',
+  retry: 'הדוח לא התקבל בזמן. נסו שוב בעוד רגע.',
+  error: 'בדיקת החיבור נכשלה. נסו שוב.',
+}
 
 interface IbkrConnectionSheetProps {
   open: boolean
@@ -92,6 +98,15 @@ function IbkrConnectionForm({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const hasToken = Boolean(connection?.hasToken)
 
+  const [checking, setChecking] = useState(false)
+  const [result, setResult] = useState<keyof typeof feedback | null>(null)
+  const schema = ibkrConnectionSchema.refine(
+    (value) => hasToken || !!value.flexToken,
+    {
+      path: ['flexToken'],
+      message: 'יש להדביק את טוקן ה־Flex',
+    },
+  )
   const form = useForm({
     defaultValues: {
       label: connection?.label ?? 'IBKR',
@@ -99,8 +114,9 @@ function IbkrConnectionForm({
       flexToken: '',
       enabled: connection?.enabled ?? true,
     },
-    validators: { onSubmit: ibkrConnectionSchema },
+    validators: { onSubmit: schema },
     onSubmit: async ({ value }) => {
+      if (checking) return
       setSubmitError(null)
       try {
         await saveIbkrConnection.mutateAsync({
@@ -115,6 +131,24 @@ function IbkrConnectionForm({
       }
     },
   })
+
+  async function testConnection() {
+    const { flexToken, flexQueryId } = form.state.values
+    setChecking(true)
+    setResult(null)
+    setSubmitError(null)
+    try {
+      const response = await trpc.investments.testIbkrConnection.mutate({
+        flexToken: flexToken.trim(),
+        flexQueryId: flexQueryId.trim(),
+      })
+      setResult(response.status)
+    } catch {
+      setResult('error')
+    } finally {
+      setChecking(false)
+    }
+  }
 
   return (
     <>
@@ -177,7 +211,9 @@ function IbkrConnectionForm({
                       onChange={(e) => field.handleChange(e.target.value)}
                       aria-invalid={isInvalid || undefined}
                     />
-                    {isInvalid && <FieldError errors={field.state.meta.errors} />}
+                    {isInvalid && (
+                      <FieldError errors={field.state.meta.errors} />
+                    )}
                   </Field>
                 )
               }}
@@ -201,10 +237,16 @@ function IbkrConnectionForm({
                       placeholder="123456"
                       value={field.state.value}
                       onBlur={field.handleBlur}
-                      onChange={(e) => field.handleChange(e.target.value)}
+                      disabled={checking}
+                      onChange={(e) => {
+                        setResult(null)
+                        field.handleChange(e.target.value)
+                      }}
                       aria-invalid={isInvalid || undefined}
                     />
-                    {isInvalid && <FieldError errors={field.state.meta.errors} />}
+                    {isInvalid && (
+                      <FieldError errors={field.state.meta.errors} />
+                    )}
                   </Field>
                 )
               }}
@@ -227,15 +269,21 @@ function IbkrConnectionForm({
                       placeholder={hasToken ? '••••••••••••' : undefined}
                       value={field.state.value}
                       onBlur={field.handleBlur}
-                      onChange={(e) => field.handleChange(e.target.value)}
+                      disabled={checking}
+                      onChange={(e) => {
+                        setResult(null)
+                        field.handleChange(e.target.value)
+                      }}
                       aria-invalid={isInvalid || undefined}
                     />
                     <FieldDescription>
                       {hasToken
-                        ? 'הטוקן השמור לא מוצג. כדי לשמור שינויים, הדביקו אותו שוב.'
-                        : 'נשמר בשרת בלבד ולא מוצג שוב בדפדפן.'}
+                        ? 'השאירו ריק כדי להשתמש בטוקן השמור, או הדביקו טוקן חדש.'
+                        : 'הטוקן יישמר בצרור המפתחות של macOS רק לאחר השמירה.'}
                     </FieldDescription>
-                    {isInvalid && <FieldError errors={field.state.meta.errors} />}
+                    {isInvalid && (
+                      <FieldError errors={field.state.meta.errors} />
+                    )}
                   </Field>
                 )
               }}
@@ -248,7 +296,9 @@ function IbkrConnectionForm({
               children={(field) => (
                 <Field orientation="horizontal">
                   <FieldContent>
-                    <FieldLabel htmlFor={field.name}>סנכרון יומי אוטומטי</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>
+                      סנכרון יומי אוטומטי
+                    </FieldLabel>
                     <FieldDescription>
                       אפשר תמיד לסנכרן ידנית מעמוד התיק.
                     </FieldDescription>
@@ -283,21 +333,51 @@ function IbkrConnectionForm({
         )}
       </div>
 
-      <SheetFooter className="flex-row justify-start border-t">
-        <form.Subscribe
-          selector={(state) => state.isSubmitting}
-          children={(isSubmitting) => (
-            <Button
-              type="submit"
-              form="ibkr-connection-form"
-              disabled={isSubmitting}
-            >
-              {isSubmitting && <Spinner data-icon="inline-start" />}
-              {hasToken ? 'שמירת שינויים' : 'חיבור'}
-            </Button>
+      <SheetFooter className="border-t">
+        <div role="status" aria-live="polite">
+          {result && (
+            <Alert variant={result === 'ok' ? 'default' : 'destructive'}>
+              {result === 'ok' ? <ShieldCheck /> : <AlertCircle />}
+              <AlertDescription>{feedback[result]}</AlertDescription>
+            </Alert>
           )}
-        />
-        <SheetClose render={<Button variant="ghost" />}>ביטול</SheetClose>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <form.Subscribe
+            selector={(state) =>
+              !state.isSubmitting &&
+              !!state.values.flexQueryId.trim() &&
+              (hasToken || !!state.values.flexToken.trim()) &&
+              state.values.flexQueryId.trim().length <= 64 &&
+              state.values.flexToken.trim().length <= 256
+            }
+            children={(ready) => (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!ready || checking}
+                onClick={() => void testConnection()}
+              >
+                {checking && <Spinner data-icon="inline-start" />}
+                {checking ? 'בודק חיבור…' : 'בדיקת חיבור'}
+              </Button>
+            )}
+          />
+          <form.Subscribe
+            selector={(state) => state.isSubmitting}
+            children={(isSubmitting) => (
+              <Button
+                type="submit"
+                form="ibkr-connection-form"
+                disabled={isSubmitting || checking}
+              >
+                {isSubmitting && <Spinner data-icon="inline-start" />}
+                {hasToken ? 'שמירת שינויים' : 'שמירת חיבור'}
+              </Button>
+            )}
+          />
+          <SheetClose render={<Button variant="ghost" />}>ביטול</SheetClose>
+        </div>
       </SheetFooter>
     </>
   )

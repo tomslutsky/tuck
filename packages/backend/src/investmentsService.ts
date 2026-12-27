@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { parseIbkrFlexXml, parseSchwabEacExport } from '@famfin/shared'
-import { and, desc, eq, isNull } from 'drizzle-orm'
-import { sha256HexSync } from './blobStore.ts'
-import { canonicalSerialize } from './liveQuery.ts'
+import { and, desc, eq, isNull, notInArray } from 'drizzle-orm'
+import { parseSchwabXlsxToJson } from './schwabXlsx.ts'
+import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import {
   fromMinorUnits,
   fromOptionalMinorUnits,
@@ -33,6 +33,7 @@ import type {
   EquityVestingTrancheInput,
   InvestmentProvider,
   PositionRestrictionStatus,
+  SchwabCollectionFile,
 } from '@famfin/shared'
 import type { BackendSecretStore } from './secretStore.ts'
 
@@ -186,6 +187,9 @@ export function createInvestmentsService(
           .get()
 
         const navMinor = toOptionalMinorUnits(acct.navInBase)
+        const isLatestSnapshot =
+          !existingAcct?.latestCoveredDate ||
+          input.payload.coverageEnd >= existingAcct.latestCoveredDate
 
         if (existingAcct) {
           db.update(normalizedBrokerageAccounts)
@@ -283,6 +287,29 @@ export function createInvestmentsService(
           }
         }
 
+        if (isLatestSnapshot) {
+          const presentCurrencies = Array.from(
+            new Set(acct.cashBalances.map((c) => c.currency)),
+          )
+          const cashAccountCond = and(
+            eq(normalizedCashBalances.householdId, householdId),
+            eq(normalizedCashBalances.provider, input.payload.provider),
+            eq(normalizedCashBalances.accountNumber, acct.accountNumber),
+          )
+          if (presentCurrencies.length > 0) {
+            db.delete(normalizedCashBalances)
+              .where(
+                and(
+                  cashAccountCond,
+                  notInArray(normalizedCashBalances.currency, presentCurrencies),
+                ),
+              )
+              .run()
+          } else {
+            db.delete(normalizedCashBalances).where(cashAccountCond).run()
+          }
+        }
+
         for (const pos of acct.positions) {
           const existingPos = db
             .select()
@@ -348,6 +375,29 @@ export function createInvestmentsService(
               })
               .run()
             inserted += 1
+          }
+        }
+
+        if (isLatestSnapshot) {
+          const presentSymbols = Array.from(
+            new Set(acct.positions.map((p) => p.symbol)),
+          )
+          const posAccountCond = and(
+            eq(normalizedPositions.householdId, householdId),
+            eq(normalizedPositions.provider, input.payload.provider),
+            eq(normalizedPositions.accountNumber, acct.accountNumber),
+          )
+          if (presentSymbols.length > 0) {
+            db.delete(normalizedPositions)
+              .where(
+                and(
+                  posAccountCond,
+                  notInArray(normalizedPositions.symbol, presentSymbols),
+                ),
+              )
+              .run()
+          } else {
+            db.delete(normalizedPositions).where(posAccountCond).run()
           }
         }
 
@@ -559,23 +609,52 @@ export function createInvestmentsService(
           .get()
 
         if (existingGrant) {
+          // A file may contain a single vest or a subset of the future schedule.
+          // Merge by grant/date before recomputing balances. A settled event
+          // takes precedence over an older copy of the schedule.
+          const prior = db.select().from(equityVestingTranches)
+            .where(eq(equityVestingTranches.grantRowId, existingGrant.id)).all()
+          const merged = new Map(prior.map(t => [t.vestDate, {
+            status: t.status, shares: t.shares, net: t.netSharesDelivered ?? t.shares,
+          }]))
+          const incoming = input.payload.tranches.filter(t => t.grantId === grant.grantId)
+          let transitioned = 0
+          for (const t of incoming) {
+            const before = merged.get(t.vestDate)
+            if (t.status === 'unvested' && before && before.status !== 'unvested') continue
+            if (before?.status === 'unvested' && t.status === 'vested') transitioned += before.shares
+            merged.set(t.vestDate, {status:t.status, shares:t.shares, net:t.netSharesDelivered ?? t.shares})
+          }
+          let scheduled = 0
+          let delivered = 0
+          let gross = 0
+          for (const row of merged.values()) {
+            if (row.status === 'unvested') scheduled += row.shares
+            else if (row.status !== 'forfeited') {
+              delivered += row.net
+              gross += row.shares
+            }
+          }
           const unvestedShares = Math.max(
-            grant.unvestedShares,
-            existingGrant.unvestedShares,
+            scheduled,
+            existingGrant.unvestedShares - transitioned,
+            incoming.length ? 0 : grant.unvestedShares,
           )
+          const vestedShares = Math.max(existingGrant.vestedShares, grant.vestedShares, delivered)
           const totalShares = Math.max(
+            existingGrant.totalShares,
             grant.totalShares,
-            grant.vestedShares + unvestedShares,
+            Math.max(vestedShares, gross) + unvestedShares,
           )
           db.update(equityGrants)
             .set({
-              employerSymbol: grant.employerSymbol,
+              employerSymbol: grant.employerSymbol === 'EMPLOYER' ? existingGrant.employerSymbol : grant.employerSymbol,
               grantType: grant.grantType,
               grantDate: grant.grantDate ?? existingGrant.grantDate,
               totalShares,
-              vestedShares: grant.vestedShares,
+              vestedShares,
               unvestedShares,
-              soldShares: grant.soldShares,
+              soldShares: Math.max(grant.soldShares, existingGrant.soldShares),
               section102LockupDate:
                 grant.section102LockupDate ?? existingGrant.section102LockupDate,
               trusteeName: grant.trusteeName ?? existingGrant.trusteeName,
@@ -645,6 +724,10 @@ export function createInvestmentsService(
           )
           .get()
 
+        if (existingTranche && tranche.status === 'unvested' && existingTranche.status !== 'unvested') {
+          unchanged += 1
+          continue
+        }
         if (existingTranche) {
           db.update(equityVestingTranches)
             .set({
@@ -779,9 +862,47 @@ export function createInvestmentsService(
     })
   }
 
+  function ingestSchwabCollection(input: { files: ReadonlyArray<SchwabCollectionFile> }) {
+    const skippedKinds = new Set<SchwabCollectionFile['kind']>()
+    const reports = input.files.flatMap(file => {
+      try {
+        const payload = parseSchwabEacExport(file.content, file.format)
+        if (file.kind === 'vesting' && !payload.tranches.length) throw new Error('Empty schedule')
+        return [{file, payload}]
+      } catch {
+        // Never expose provider data or parser diagnostics to the renderer.
+        skippedKinds.add(file.kind)
+        return []
+      }
+    })
+    if (!reports.length) throw new Error('No supported Schwab EAC reports')
+    const grants = new Set<string>()
+    const tranches = new Set<string>()
+    const scrapedAt = new Date().toISOString()
+    return backendDb.writeTransaction(() => {
+      for (const {file, payload} of reports) {
+        const blob = blobStore.put(file.content, file.format)
+        persistEquityBatch({
+          batchId: 'schwab-eac:' + file.kind + ':' + blob.hash,
+          payloadHash: blob.hash,
+          transport: 'local-collector',
+          rawBlobPath: blob.relativePath,
+          source: {collector: 'schwab-eac', collectorVersion: '1.0.0', provider: 'schwab', mode: 'live'},
+          scrapedAt,
+          payload,
+        })
+        for (const grant of payload.grants) grants.add(grant.grantId)
+        for (const tranche of payload.tranches) {
+          tranches.add(JSON.stringify([tranche.grantId, tranche.vestDate]))
+        }
+      }
+      return {grantCount: grants.size, vestingCount: tranches.size, skippedKinds: [...skippedKinds]}
+    })
+  }
+
   function uploadInvestmentExport(input: {
     provider: 'ibkr' | 'schwab'
-    format?: 'xml' | 'json' | 'csv'
+    format?: 'xml' | 'json' | 'csv' | 'xlsx'
     content: string
     batchId?: string
     mode?: 'live' | 'fixture'
@@ -789,9 +910,11 @@ export function createInvestmentsService(
     const ext =
       input.provider === 'ibkr'
         ? 'xml'
-        : input.format === 'csv'
-          ? 'csv'
-          : 'json'
+        : input.format === 'xlsx'
+          ? 'xlsx'
+          : input.format === 'csv'
+            ? 'csv'
+            : 'json'
     const blob = blobStore.put(input.content, ext)
     const batchId =
       input.batchId ?? `upload:${input.provider}:${blob.hash.slice(0, 16)}`
@@ -815,11 +938,15 @@ export function createInvestmentsService(
       })
     }
 
-    const schwabFormat =
-      input.format === 'csv' || input.format === 'json'
-        ? input.format
-        : undefined
-    const parsed = parseSchwabEacExport(input.content, schwabFormat)
+    const parsed =
+      input.format === 'xlsx'
+        ? parseSchwabEacExport(parseSchwabXlsxToJson(input.content), 'json')
+        : parseSchwabEacExport(
+            input.content,
+            input.format === 'csv' || input.format === 'json'
+              ? input.format
+              : undefined,
+          )
     return persistEquityBatch({
       batchId,
       payloadHash: blob.hash,
@@ -899,7 +1026,27 @@ export function createInvestmentsService(
           .run()
       }
 
-      if (input.tranches) {
+      if (input.tranches !== undefined) {
+        const submittedVestDates = Array.from(
+          new Set(input.tranches.map((t) => t.vestDate)),
+        )
+        const grantTranchesCond = and(
+          eq(equityVestingTranches.householdId, householdId),
+          eq(equityVestingTranches.grantRowId, grantRowId),
+        )
+        if (submittedVestDates.length > 0) {
+          db.delete(equityVestingTranches)
+            .where(
+              and(
+                grantTranchesCond,
+                notInArray(equityVestingTranches.vestDate, submittedVestDates),
+              ),
+            )
+            .run()
+        } else {
+          db.delete(equityVestingTranches).where(grantTranchesCond).run()
+        }
+
         for (const tranche of input.tranches) {
           const existingTranche = db
             .select()
@@ -1110,14 +1257,26 @@ export function createInvestmentsService(
       .from(fxRateSnapshots)
       .where(isNull(fxRateSnapshots.householdId))
       .all()
-    const fxRates = [...householdFx, ...globalFx].map((fx) => ({
-      id: fx.id,
-      provider: fx.provider as InvestmentProvider | 'boi',
-      fromCurrency: fx.fromCurrency,
-      toCurrency: fx.toCurrency,
-      rate: fx.rate,
-      reportDate: fx.reportDate,
-    }))
+    const allFx = [...householdFx, ...globalFx]
+    const fxRates = allFx
+      .filter((fx) => fx.provider !== 'yahoo')
+      .map((fx) => ({
+        id: fx.id,
+        provider: fx.provider as InvestmentProvider | 'boi',
+        fromCurrency: fx.fromCurrency,
+        toCurrency: fx.toCurrency,
+        rate: fx.rate,
+        reportDate: fx.reportDate,
+      }))
+
+    const symbolPrices = allFx
+      .filter((fx) => fx.provider === 'yahoo')
+      .map((fx) => ({
+        symbol: fx.fromCurrency,
+        price: fx.rate,
+        currency: fx.toCurrency,
+        reportDate: fx.reportDate,
+      }))
 
     const grants = backendDb.db
       .select()
@@ -1186,7 +1345,11 @@ export function createInvestmentsService(
       .map((b) => ({
         id: b.id,
         batchId: b.batchId,
-        payloadKind: b.payloadKind as 'bank' | 'brokerage' | 'equity',
+        payloadKind: b.payloadKind as
+          | 'bank'
+          | 'brokerage'
+          | 'equity'
+          | 'pension',
         transport: b.transport,
         provider: b.provider,
         receivedAt: b.receivedAt,
@@ -1203,6 +1366,7 @@ export function createInvestmentsService(
       cashBalances,
       positions,
       fxRates,
+      symbolPrices,
       equityGrants: equityGrantsDto,
       equitySummary: {
         vestedUnsoldShares,
@@ -1215,6 +1379,7 @@ export function createInvestmentsService(
   return {
     persistBrokerageBatch,
     persistEquityBatch,
+    ingestSchwabCollection,
     uploadInvestmentExport,
     upsertEquityGrant,
     saveIbkrConnection,

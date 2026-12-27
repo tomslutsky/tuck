@@ -80,7 +80,7 @@ describe('createCollector', () => {
   it('runs fixture dry-run without ingest config and emits progress events', async () => {
     const store = new InMemorySecretStore()
     const fetchFn = vi.fn()
-    const events: SyncProgressEvent[] = []
+    const events: Array<SyncProgressEvent> = []
     const collector = createCollector({
       secretStore: store,
       profileBaseDir: tempProfileDir,
@@ -116,7 +116,7 @@ describe('createCollector', () => {
 
   it('runs fixture upload through /api/v1/raw-ingestions', async () => {
     const store = new InMemorySecretStore()
-    const events: SyncProgressEvent[] = []
+    const events: Array<SyncProgressEvent> = []
     const mockFetch = vi.fn(() =>
       Promise.resolve(
         new Response(
@@ -172,7 +172,7 @@ describe('createCollector', () => {
 
   it('resolves auto sync plan from server, uses persistent Hapoalim profile, and emits progress', async () => {
     const store = new InMemorySecretStore()
-    const events: SyncProgressEvent[] = []
+    const events: Array<SyncProgressEvent> = []
     let capturedHapoalimOptions: PersistentHapoalimOptions | undefined
 
     const mockFetch = vi.fn((input: Parameters<typeof fetch>[0]) => {
@@ -299,13 +299,13 @@ describe('PersistentHapoalim smart login', () => {
       userDataDir: '/tmp/famfin-test-hapoalim-profile',
     })
 
-    const opts = (scraper as unknown as { options: { args?: string[]; showBrowser?: boolean } }).options
+    const opts = (scraper as unknown as { options: { args?: Array<string>; showBrowser?: boolean } }).options
     expect(opts.showBrowser).toBe(true)
     expect(opts.args).toContain(
       `--user-data-dir=${path.resolve('/tmp/famfin-test-hapoalim-profile')}`,
     )
 
-    const evaluate = vi.fn((fn: (allowed: string[]) => boolean, allowed: string[]) => {
+    const evaluate = vi.fn((fn: (allowed: Array<string>) => boolean, allowed: Array<string>) => {
       vi.stubGlobal(
         'location',
         new URL('https://login.bankhapoalim.co.il/ng-portals/rb/he/homepage'),

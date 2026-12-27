@@ -77,7 +77,7 @@ export function AccountsView({ onSelectAccount }: AccountsViewProps) {
               </EmptyMedia>
               <EmptyTitle>אין חשבונות מסונכרנים עדיין</EmptyTitle>
               <EmptyDescription>
-                חברו בנק או כרטיס אשראי באפליקציית ה־Companion כדי לראות אותם כאן.
+                חברו בנק או כרטיס אשראי במסך מקורות וסנכרון כדי לראות אותם כאן.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

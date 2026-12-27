@@ -9,11 +9,9 @@ import type {
 } from './trpcIpc.ts'
 import type {
   RawIngestionProvider,
-  SignInAndProvisionOptions,
   SyncProgressEvent,
 } from '@famfin/collector'
 import type {
-  ConnectViaBrowserOptions,
   FamFinBridge,
   RendererRunSyncOptions,
   ScheduleConfig,
@@ -23,14 +21,6 @@ import type {
 const famfinBridge: FamFinBridge = {
   listProviders: () => ipcRenderer.invoke(IPC_CHANNELS.listProviders),
   getConfigStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getConfigStatus),
-  saveIngestConfig: (config: { token: string; url: string }) =>
-    ipcRenderer.invoke(IPC_CHANNELS.saveIngestConfig, config),
-  signInAndProvisionKey: (options: SignInAndProvisionOptions) =>
-    ipcRenderer.invoke(IPC_CHANNELS.signInAndProvisionKey, options),
-  connectViaBrowser: (options?: ConnectViaBrowserOptions) =>
-    ipcRenderer.invoke(IPC_CHANNELS.connectViaBrowser, options),
-  deleteIngestConfig: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.deleteIngestConfig),
   saveProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,

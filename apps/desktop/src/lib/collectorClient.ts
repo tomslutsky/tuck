@@ -9,7 +9,7 @@ export function isElectronBridgeAvailable(): boolean {
 export function getBridge(): FamFinBridge {
   if (!isElectronBridgeAvailable() || !window.famfin) {
     throw new Error(
-      'גשר ה־Electron אינו זמין. יש להפעיל את האפליקציה דרך Electron Companion.',
+      'גשר ה־Electron אינו זמין. יש להפעיל את אפליקציית FamFin השולחנית.',
     )
   }
   return window.famfin

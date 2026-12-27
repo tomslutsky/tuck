@@ -85,3 +85,13 @@ This extends [D07](#d07--compare-the-experience-before-choosing-technology). We 
 ### D17 · Metadata-only sync plan and Stage 2 reconciliation in Convex
 
 **Project direction.** Keep the local companion stateless regarding sync history. Before collecting, it queries `GET /api/v1/sync-plan` (authenticated with `FAMFIN_INGEST_TOKEN`, returning only sync dates and recommended backfill vs. incremental overlap windows—never financial records). Convex remains the operational store: immutable `rawIngestionBatches` trigger asynchronous Stage 2 reconciliation (`reconcileBatch`) into `normalizedAccounts` and `normalizedTransactions`, deduplicating overlapping batches, upgrading `pending` to `completed` in place, tracking coverage dates, and keeping household annotations separate from bank-sourced facts.
+
+## 27 December 2026
+
+### D18 · Standalone local-first Electron app with SQLite and tRPC over IPC
+
+**Project direction.** Supersedes [D14](#d14--development-foundation), [D15](#d15--web-workspace-with-a-local-collection-companion), [D16](#d16--monorepo-structure-electron-companion-and-macos-keychain), and [D17](#d17--metadata-only-sync-plan-and-stage-2-reconciliation-in-convex). Consolidate FamFin into a single standalone local-first Electron desktop app (`apps/desktop`) backed by a local SQLite database (`better-sqlite3` + Drizzle ORM in `packages/backend`, free of Electron imports) rather than a hosted web app + Convex + separate companion.
+
+- **Transport & reactivity:** Expose the backend to the React renderer via tRPC v11 over sandboxed Electron IPC (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`) paired with TanStack Query and live-query subscriptions for immediate UI updates after local writes and syncs.
+- **Storage & privacy:** Keep all financial records, normalized accounts/transactions, investments, equity grants, FX rates, and household annotations in a local SQLite file under Electron `userData`, with bank and IBKR credentials stored in macOS Keychain—no remote backend server or cloud ingestion API key required.
+- **Collection & scheduling:** Run `@famfin/collector` (Israeli bank scrapers) directly against the local backend (`localSyncTarget`), alongside scheduled BOI FX, Yahoo quote, and IBKR Flex refreshes and local Schwab EAC export imports. Retain the React, TanStack Router/Form, Zod, and shadcn on Base UI (Hebrew RTL, Nova preset) UI foundation.

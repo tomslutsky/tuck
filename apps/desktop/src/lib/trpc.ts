@@ -14,7 +14,8 @@ import type {
   AppRouter,
   CategoryRuleDto,
   IbkrConnectionDto,
-  LiveQuerySnapshot,
+  MonthlySpendingSummaryDto,
+  PensionOverviewDto,
   TransactionItemDto,
   TransactionPageCursor,
 } from '@famfin/backend'
@@ -157,26 +158,43 @@ export const backendKeys = {
   rules: ['backend', 'rules'] as const,
   portfolio: ['backend', 'portfolio'] as const,
   ibkrConnection: ['backend', 'ibkrConnection'] as const,
+  pension: ['backend', 'pension'] as const,
+  monthlySpending: (month?: string) =>
+    ['backend', 'monthlySpending', month ?? 'current'] as const,
 }
 
-export function useAccounts() {
+/**
+ * Opens one global subscription to `sync.onRevision` and invalidates all
+ * mounted backend TanStack queries whenever a SQLite write transaction commits.
+ */
+export function useBackendSync() {
   const queryClient = useQueryClient()
-  const query = useQuery<Array<AccountSummaryDto>>({
-    queryKey: backendKeys.accounts,
-    queryFn: () => trpc.ledger.listAccounts.query(),
-    staleTime: Infinity,
-  })
 
   useEffect(() => {
-    const sub = trpc.ledger.liveAccounts.subscribe(undefined, {
-      onData(snapshot: LiveQuerySnapshot<Array<AccountSummaryDto>>) {
-        queryClient.setQueryData(backendKeys.accounts, snapshot.data)
+    let lastRevision = -1
+    const sub = trpc.sync.onRevision.subscribe(undefined, {
+      onData(revision: number) {
+        if (revision > lastRevision) {
+          lastRevision = revision
+          void queryClient.invalidateQueries({ queryKey: backendKeys.all })
+        }
       },
     })
     return () => sub.unsubscribe()
   }, [queryClient])
+}
 
-  return query
+export function BackendLiveSync() {
+  useBackendSync()
+  return null
+}
+
+export function useAccounts() {
+  return useQuery<Array<AccountSummaryDto>>({
+    queryKey: backendKeys.accounts,
+    queryFn: () => trpc.ledger.listAccounts.query(),
+    staleTime: Infinity,
+  })
 }
 
 export function useTransactions(
@@ -189,28 +207,11 @@ export function useTransactions(
     limit?: number
   } = {},
 ) {
-  const queryClient = useQueryClient()
-  const key = backendKeys.transactions(params)
-  const serialized = JSON.stringify(params)
-
-  const query = useQuery<Array<TransactionItemDto>>({
-    queryKey: key,
+  return useQuery<Array<TransactionItemDto>>({
+    queryKey: backendKeys.transactions(params),
     queryFn: () => trpc.ledger.listTransactions.query(params),
     staleTime: Infinity,
   })
-
-  useEffect(() => {
-    const parsed = JSON.parse(serialized) as typeof params
-    const sub = trpc.ledger.liveTransactions.subscribe(parsed, {
-      onData(snapshot: LiveQuerySnapshot<Array<TransactionItemDto>>) {
-        queryClient.setQueryData(backendKeys.transactions(parsed), snapshot.data)
-      },
-    })
-    return () => sub.unsubscribe()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serialized, queryClient])
-
-  return query
 }
 
 export function useTransactionStats(
@@ -220,94 +221,37 @@ export function useTransactionStats(
     status?: 'completed' | 'pending'
   } = {},
 ) {
-  const queryClient = useQueryClient()
-  const key = backendKeys.stats(params)
-  const serialized = JSON.stringify(params)
-
-  const query = useQuery<{ totalCount: number }>({
-    queryKey: key,
+  return useQuery<{ totalCount: number }>({
+    queryKey: backendKeys.stats(params),
     queryFn: () => trpc.ledger.getTransactionStats.query(params),
     staleTime: Infinity,
   })
-
-  useEffect(() => {
-    const parsed = JSON.parse(serialized) as typeof params
-    const sub = trpc.ledger.liveTransactionStats.subscribe(parsed, {
-      onData(snapshot: LiveQuerySnapshot<{ totalCount: number }>) {
-        queryClient.setQueryData(backendKeys.stats(parsed), snapshot.data)
-      },
-    })
-    return () => sub.unsubscribe()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serialized, queryClient])
-
-  return query
 }
 
 export function useCategoryRules() {
-  const queryClient = useQueryClient()
-  const query = useQuery<Array<CategoryRuleDto>>({
+  return useQuery<Array<CategoryRuleDto>>({
     queryKey: backendKeys.rules,
     queryFn: () => trpc.ledger.listCategoryRules.query(),
     staleTime: Infinity,
   })
-
-  useEffect(() => {
-    const sub = trpc.ledger.liveCategoryRules.subscribe(undefined, {
-      onData(snapshot: LiveQuerySnapshot<Array<CategoryRuleDto>>) {
-        queryClient.setQueryData(backendKeys.rules, snapshot.data)
-      },
-    })
-    return () => sub.unsubscribe()
-  }, [queryClient])
-
-  return query
 }
 
 export function usePortfolioOverview() {
-  const queryClient = useQueryClient()
-  const query = useQuery<PortfolioOverviewData>({
+  return useQuery<PortfolioOverviewData>({
     queryKey: backendKeys.portfolio,
     queryFn: () => trpc.investments.getPortfolioOverview.query(),
     staleTime: Infinity,
   })
-
-  useEffect(() => {
-    const sub = trpc.investments.livePortfolioOverview.subscribe(undefined, {
-      onData(snapshot) {
-        queryClient.setQueryData(backendKeys.portfolio, snapshot.data)
-      },
-    })
-    return () => sub.unsubscribe()
-  }, [queryClient])
-
-  return query
 }
 
 export function useIbkrConnection() {
-  const queryClient = useQueryClient()
-  const query = useQuery<IbkrConnectionDto | null>({
+  return useQuery<IbkrConnectionDto | null>({
     queryKey: backendKeys.ibkrConnection,
     queryFn: () => trpc.investments.getIbkrConnection.query(),
     staleTime: Infinity,
   })
-
-  useEffect(() => {
-    const sub = trpc.investments.liveIbkrConnection.subscribe(undefined, {
-      onData(snapshot: LiveQuerySnapshot<IbkrConnectionDto | null>) {
-        queryClient.setQueryData(backendKeys.ibkrConnection, snapshot.data)
-      },
-    })
-    return () => sub.unsubscribe()
-  }, [queryClient])
-
-  return query
 }
 
-/**
- * Live keyset-paginated transactions hook powered by TanStack Query's
- * useInfiniteQuery + backend revision subscription for automatic refresh.
- */
 export function usePaginatedTransactions(
   params: {
     provider?: RawIngestionProvider
@@ -318,11 +262,8 @@ export function usePaginatedTransactions(
   },
   initialNumItems = 50,
 ) {
-  const queryClient = useQueryClient()
-  const key = backendKeys.transactionsPage(params)
-
   const infinite = useInfiniteQuery({
-    queryKey: key,
+    queryKey: backendKeys.transactionsPage(params),
     initialPageParam: null as TransactionPageCursor | null,
     queryFn: ({ pageParam }) =>
       trpc.ledger.listTransactionsPage.query({
@@ -332,23 +273,8 @@ export function usePaginatedTransactions(
       }),
     getNextPageParam: (lastPage) =>
       lastPage.isDone ? undefined : lastPage.nextCursor,
+    staleTime: Infinity,
   })
-
-  // Refresh paginated pages whenever any backend write transaction commits.
-  useEffect(() => {
-    let seenInitial = false
-    const sub = trpc.ledger.onRevision.subscribe(undefined, {
-      onData() {
-        if (!seenInitial) {
-          seenInitial = true
-          return
-        }
-        void queryClient.invalidateQueries({ queryKey: key })
-      },
-    })
-    return () => sub.unsubscribe()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(params), queryClient])
 
   const results: Array<TransactionItemDto> =
     infinite.data?.pages.flatMap((p) => p.page) ?? []
@@ -371,6 +297,22 @@ export function usePaginatedTransactions(
       }
     },
   }
+}
+
+export function usePensionOverview() {
+  return useQuery<PensionOverviewDto>({
+    queryKey: backendKeys.pension,
+    queryFn: () => trpc.pension.getOverview.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useMonthlySpendingSummary(month?: string) {
+  return useQuery<MonthlySpendingSummaryDto>({
+    queryKey: backendKeys.monthlySpending(month),
+    queryFn: () => trpc.ledger.getMonthlySpendingSummary.query({ month }),
+    staleTime: Infinity,
+  })
 }
 
 export function useUpdateTransactionHousehold() {
@@ -427,5 +369,25 @@ export function useUploadInvestmentExport() {
         typeof trpc.investments.uploadInvestmentExport.mutate
       >[0],
     ) => trpc.investments.uploadInvestmentExport.mutate(input),
+  })
+}
+
+export function useRefreshMarketData() {
+  return useMutation({
+    mutationFn: async () => {
+      const [fx, quotes] = await Promise.all([
+        trpc.fx.syncBoiRates.mutate(),
+        trpc.fx.syncSymbolPrices.mutate(),
+      ])
+      return { fx, quotes }
+    },
+  })
+}
+
+export function useUploadMasleka() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.pension.uploadMasleka.mutate>[0],
+    ) => trpc.pension.uploadMasleka.mutate(input),
   })
 }

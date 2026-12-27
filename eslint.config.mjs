@@ -11,5 +11,5 @@ export default defineConfig([
       },
     },
   },
-  globalIgnores(['**/dist/**', '**/drizzle/**']),
+  globalIgnores(['**/dist/**', '**/drizzle/**', '.agents/**', '.claude/**']),
 ])

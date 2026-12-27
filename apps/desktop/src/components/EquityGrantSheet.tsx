@@ -267,7 +267,7 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
           section102LockupDate: value.section102LockupDate.trim() || undefined,
           trusteeName: value.trusteeName.trim() || undefined,
           notes: value.notes.trim() || undefined,
-          tranches: parsedTranches.length > 0 ? parsedTranches : undefined,
+          tranches: parsedTranches,
         })
         onSaved()
       } catch (err) {

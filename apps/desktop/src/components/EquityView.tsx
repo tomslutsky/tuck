@@ -162,15 +162,11 @@ export function EquityView() {
         }
         actions={
           <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setImportOpen(true)}
-            >
+            <Button size="sm" onClick={() => setImportOpen(true)}>
               <FileUp data-icon="inline-start" />
               ייבוא מ־Schwab
             </Button>
-            <Button size="sm" onClick={handleOpenNewGrant}>
+            <Button variant="outline" size="sm" onClick={handleOpenNewGrant}>
               <Plus data-icon="inline-start" />
               הוספת מענק
             </Button>
@@ -190,18 +186,19 @@ export function EquityView() {
                 </EmptyMedia>
                 <EmptyTitle>עוד אין מענקי מניות</EmptyTitle>
                 <EmptyDescription>
-                  הוסיפו מענק RSU / ESPP עם תאריך שחרור סעיף 102 ונאמן, או ייבאו
-                  קובץ יצוא מ־Schwab Equity Award Center.
+                  ייבאו קובץ Excel (.xlsx) מ־Schwab Equity Award Center (Equity
+                  Details) — כולל מענקים ולוחות הבשלה עתידיים — או הוסיפו מענק
+                  ידנית.
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-                <Button onClick={handleOpenNewGrant}>
-                  <Plus data-icon="inline-start" />
-                  הוספת מענק
-                </Button>
-                <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <Button onClick={() => setImportOpen(true)}>
                   <FileUp data-icon="inline-start" />
                   ייבוא מ־Schwab
+                </Button>
+                <Button variant="outline" onClick={handleOpenNewGrant}>
+                  <Plus data-icon="inline-start" />
+                  הוספת מענק
                 </Button>
               </EmptyContent>
             </Empty>

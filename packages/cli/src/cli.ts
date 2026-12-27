@@ -16,7 +16,6 @@ import { sanitizeScraperResultToPayload } from './payload.ts'
 import { runProviderScrape } from './scraper.ts'
 import { validateIngestEndpointUrl } from './security.ts'
 import { uploadRawIngestionPayload } from './upload.ts'
-import type { RawIngestionProvider } from '@famfin/collector'
 import type { CreateScraperFn } from './scraper.ts'
 
 export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
@@ -190,7 +189,7 @@ export async function runCli(
   if (options.resetSession) {
     try {
       await resetBrowserSession(
-        provider as RawIngestionProvider,
+        provider,
         deps.profileBaseDir,
       )
       stdout(JSON.stringify({ status: 'reset', provider }))
@@ -212,7 +211,7 @@ export async function runCli(
       const plan = await fetchSyncPlan({
         ingestUrl: endpointUrl,
         token: ingestToken,
-        provider: provider as RawIngestionProvider | undefined,
+        provider: provider,
         fetchFn: deps.fetchFn,
       })
       stdout(JSON.stringify(plan))

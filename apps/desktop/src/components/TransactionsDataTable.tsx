@@ -318,7 +318,7 @@ export function TransactionsDataTable({
             </EmptyMedia>
             <EmptyTitle>לא נמצאו תנועות</EmptyTitle>
             <EmptyDescription>
-              נסו לנקות את החיפוש או המסננים, או הריצו סנכרון חדש מה־Companion.
+              נסו לנקות את החיפוש או המסננים, או הריצו סנכרון חדש ממסך מקורות וסנכרון.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

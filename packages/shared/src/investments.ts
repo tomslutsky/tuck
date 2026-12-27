@@ -500,7 +500,7 @@ export function normalizeUsOrIsoDate(raw: string | undefined): string | undefine
   if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
     return trimmed.slice(0, 10)
   }
-  const usMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(trimmed)
+  const usMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/.exec(trimmed)
   if (usMatch) {
     const month = usMatch[1].padStart(2, '0')
     const day = usMatch[2].padStart(2, '0')
@@ -564,7 +564,7 @@ function parseCsvRows(csv: string): Array<Record<string, string>> {
 
   // Find header row (Schwab CSVs sometimes include a title banner row before headers)
   const headerIdx = lines.findIndex((row) =>
-    row.some((cell) => /^(Date|Action)$/i.test(cell.trim())),
+    row.some((cell) => /^(Date|Action|Transaction Date|(?:Award|Grant)\s*(?:ID|Date)|Vesting Date)$/i.test(cell.trim())),
   )
   if (headerIdx === -1) return []
   const headers = lines[headerIdx]
@@ -590,15 +590,69 @@ function getField(rec: RawSchwabRecord, ...keys: Array<string>): unknown {
   }
   const lowerMap = new Map<string, unknown>()
   for (const [k, v] of Object.entries(rec)) {
-    lowerMap.set(k.toLowerCase(), v)
+    lowerMap.set(k.toLowerCase().replace(/\s/g, ''), v)
   }
   for (const key of keys) {
-    const found = lowerMap.get(key.toLowerCase())
+    const found = lowerMap.get(key.toLowerCase().replace(/\s/g, ''))
     if (found !== undefined && found !== null && found !== '') {
       return found
     }
   }
   return undefined
+}
+
+export type SchwabCollectionFile = {
+  kind: 'awards' | 'vesting' | 'history'
+  format: 'json' | 'csv'
+  content: string
+}
+
+function parseAwardRecords(records: Array<RawSchwabRecord>): EquityIngestionPayload {
+  const awards = new Map<string, EquityGrantInput>()
+  const scheduled = new Map<string, EquityVestingTrancheInput>()
+  const dates: Array<string> = []
+  for (const row of records) {
+    const grantId = String(getField(row, 'AwardID', 'GrantID') ?? '').trim()
+    if (!grantId || /^(total|subtotal|--|n[a/]a)$/i.test(grantId)) continue
+    const symbol = String(getField(row, 'Symbol', 'Ticker') ?? 'EMPLOYER').trim().toUpperCase()
+    const type = String(getField(row, 'AwardType', 'GrantType') ?? 'RSU')
+    const grantType = /espp|stock purchase/i.test(type) ? 'espp' : /option/i.test(type) ? 'option' : 'rsu'
+    const grantDate = normalizeUsOrIsoDate(String(getField(row, 'AwardDate', 'GrantDate') ?? ''))
+    const vestDate = normalizeUsOrIsoDate(String(getField(row, 'VestingDate', 'VestDate') ?? ''))
+    const shares = parseSchwabMoney(getField(row, 'VestingQuantity', 'SharesVesting', 'VestQuantity', 'Quantity'))
+    const total = parseSchwabMoney(getField(row, 'AwardQuantity','GrantedQuantity','TotalShares','SharesGranted','GrantQuantity','QuantityGranted'))
+    const unvested = parseSchwabMoney(getField(row, 'UnvestedQuantity','UnvestedShares','UnvestedUnits','Unvested'))
+    const vested = parseSchwabMoney(getField(row, 'NetSharesDelivered','NetSharesVested'))
+    if (vestDate && shares !== undefined && shares > 0) {
+      const key = JSON.stringify([grantId, vestDate])
+      const prior = scheduled.get(key)
+      if (prior && prior.shares !== shares) throw new Error('Conflicting vesting quantities')
+      scheduled.set(key, { grantId, vestDate, shares, status: 'unvested' })
+      dates.push(vestDate)
+    } else if (total === undefined && unvested === undefined && vested === undefined) continue
+    if (grantDate) dates.push(grantDate)
+    const old = awards.get(grantId)
+    awards.set(grantId, {
+      grantId, grantDate: grantDate ?? old?.grantDate, grantType, employerSymbol: symbol,
+      totalShares: total ?? old?.totalShares ?? 0,
+      vestedShares: vested ?? old?.vestedShares ?? 0,
+      unvestedShares: unvested ?? old?.unvestedShares ?? 0,
+      soldShares: 0,
+    })
+  }
+  if (!awards.size) throw new Error('No supported Schwab award quantities')
+  const tranches = [...scheduled.values()]
+  for (const grant of awards.values()) {
+    const future = tranches.filter(t => t.grantId === grant.grantId).reduce((n,t) => n+t.shares,0)
+    grant.unvestedShares = Math.max(grant.unvestedShares, future)
+    grant.totalShares = Math.max(grant.totalShares, grant.unvestedShares + grant.vestedShares)
+  }
+  dates.sort()
+  const today = new Date().toISOString().slice(0,10)
+  return equityIngestionPayloadSchema.parse({
+    provider:'schwab', grants: [...awards.values()], tranches, activities: [],
+    coverageStart: dates[0] ?? today, coverageEnd: dates.at(-1) ?? today,
+  })
 }
 
 export function parseSchwabEacExport(
@@ -619,7 +673,7 @@ export function parseSchwabEacExport(
       )
     } else if (typeof parsed === 'object' && parsed !== null) {
       const obj = parsed as Record<string, unknown>
-      const txList = obj.Transactions ?? obj.transactions ?? obj.Activities
+      const txList = obj.Transactions ?? obj.transactions ?? obj.Activities ?? obj.Awards ?? obj.awards ?? obj.Grants ?? obj.VestingSchedule
       if (Array.isArray(txList)) {
         rawRecords = txList.filter(
           (item): item is RawSchwabRecord =>
@@ -634,6 +688,11 @@ export function parseSchwabEacExport(
   if (rawRecords.length === 0) {
     throw new Error('No Schwab Equity Award records found in export')
   }
+
+  if (rawRecords.some(row =>
+    getField(row, 'AwardID', 'GrantID') !== undefined &&
+    getField(row, 'Action', 'Event', 'TransactionDate', 'Date') === undefined
+  )) return parseAwardRecords(rawRecords)
 
   const grantsMap = new Map<
     string,
@@ -744,7 +803,7 @@ export function parseSchwabEacExport(
       return existing
     }
 
-    if (isVestOrLapse || isEspp) {
+    if ((isVestOrLapse || isEspp) && !isSale && !isTaxWithholding && !isDividend) {
       const grant = ensureGrant()
       const sharesWithheld = Math.abs(
         parseSchwabMoney(
@@ -833,6 +892,7 @@ export function parseSchwabEacExport(
   }
 
   const today = new Date().toISOString().slice(0, 10)
+  if (!tranches.length && !activities.length) throw new Error('No supported Schwab activity')
   const grants: EquityIngestionPayload['grants'] = Array.from(
     grantsMap.values(),
   ).map((g) => ({

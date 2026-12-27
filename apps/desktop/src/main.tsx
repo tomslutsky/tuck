@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { DirectionProvider } from '~/components/ui/direction'
 import { TooltipProvider } from '~/components/ui/tooltip'
 import { SyncActivityProvider } from '~/lib/SyncActivityContext'
+import { BackendLiveSync } from '~/lib/trpc'
 import { ThemeProvider } from '~/lib/theme'
 import { createDesktopRouter } from '~/router'
 import '~/styles/app.css'
@@ -31,6 +32,7 @@ createRoot(rootElement).render(
       <DirectionProvider direction="rtl">
         <TooltipProvider>
           <QueryClientProvider client={queryClient}>
+            <BackendLiveSync />
             <SyncActivityProvider>
               <RouterProvider router={router} />
             </SyncActivityProvider>

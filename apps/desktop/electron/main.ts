@@ -119,6 +119,7 @@ function getScheduler(): CompanionScheduler {
         const backend = getLocalBackend()
         await Promise.allSettled([
           backend.fxRates.syncBoiRates(),
+          backend.fxRates.syncSymbolPrices(),
           backend.ibkrFlex.syncIbkrConnection({ force: false }),
         ])
       },
@@ -372,10 +373,11 @@ app.whenReady().then(async () => {
   createTray()
   createMainWindow()
 
-  // Best-effort startup BOI FX rates refresh so ILS net worth is up to date.
-  void backend.fxRates.syncBoiRates().catch(() => {
-    // Offline startup is expected and safe.
-  })
+  // Best-effort startup BOI FX & stock quote refresh so ILS net worth & RSUs are up to date.
+  void Promise.allSettled([
+    backend.fxRates.syncBoiRates(),
+    backend.fxRates.syncSymbolPrices(),
+  ])
 
   app.on('activate', () => {
     showMainWindow()

@@ -1,5 +1,6 @@
 import { parseIbkrFlexXml } from '@famfin/shared'
 import { eq } from 'drizzle-orm'
+import { IBKR_FLEX_TOKEN_SECRET_KEY } from './investmentsService.ts'
 import { ibkrConnections } from './schema.ts'
 import type { BlobStore } from './blobStore.ts'
 import type { BackendDatabase } from './db.ts'
@@ -14,9 +15,9 @@ const IBKR_FLEX_GET_STATEMENT_URL =
 const IBKR_USER_AGENT = 'FamFin/1.0'
 
 function extractXmlTag(xml: string, tagName: string): string | undefined {
-  const match = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)</${tagName}>`).exec(
-    xml,
-  )
+  const match = new RegExp(
+    `<${tagName}\\b[^>]*>([\\s\\S]*?)</${tagName}>`,
+  ).exec(xml)
   return match ? match[1].trim() : undefined
 }
 
@@ -53,6 +54,92 @@ export function createIbkrFlexService(
     })
   }
 
+  async function requestReport(flexQueryId: string, flexToken: string) {
+    const signal = AbortSignal.timeout(30000)
+    let stage: 'request' | 'retry' | 'report' = 'request'
+    try {
+      const sendUrl = new URL(IBKR_FLEX_SEND_REQUEST_URL)
+      sendUrl.searchParams.set('t', flexToken)
+      sendUrl.searchParams.set('q', flexQueryId)
+      sendUrl.searchParams.set('v', '3')
+
+      const sendRes = await fetchFn(sendUrl.toString(), {
+        method: 'GET',
+        redirect: 'error',
+        signal,
+        headers: { 'User-Agent': IBKR_USER_AGENT },
+      })
+      if (!sendRes.ok) {
+        throw new Error(`IBKR SendRequest HTTP ${sendRes.status}`)
+      }
+      const sendXml = await sendRes.text()
+      const sendStatus = extractXmlTag(sendXml, 'Status')
+      if (sendStatus?.toLowerCase() !== 'success') {
+        throw new Error('IBKR rejected the Flex request')
+      }
+
+      const referenceCode = extractXmlTag(sendXml, 'ReferenceCode')
+      if (!referenceCode) {
+        throw new Error('IBKR SendRequest did not return ReferenceCode')
+      }
+
+      stage = 'retry'
+      const getUrl = new URL(IBKR_FLEX_GET_STATEMENT_URL)
+      getUrl.searchParams.set('t', flexToken)
+      getUrl.searchParams.set('q', referenceCode)
+      getUrl.searchParams.set('v', '3')
+
+      let statementXml = ''
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, attempt === 0 ? 1500 : 2500),
+        )
+        const statementRes = await fetchFn(getUrl.toString(), {
+          method: 'GET',
+          redirect: 'error',
+          signal,
+          headers: { 'User-Agent': IBKR_USER_AGENT },
+        })
+        if (!statementRes.ok) {
+          throw new Error(`IBKR GetStatement HTTP ${statementRes.status}`)
+        }
+        statementXml = await statementRes.text()
+        const stmtStatus = extractXmlTag(statementXml, 'Status')
+        const stmtCode = extractXmlTag(statementXml, 'ErrorCode')
+        if (
+          stmtStatus?.toLowerCase() === 'fail' &&
+          stmtCode === '1019' &&
+          attempt < 3
+        ) {
+          continue
+        }
+        break
+      }
+
+      if (extractXmlTag(statementXml, 'ErrorCode') === '1019') {
+        throw new Error('IBKR report is still being prepared')
+      }
+      stage = 'report'
+      const parsed = parseIbkrFlexXml(statementXml)
+      return { status: 'ok' as const, statementXml, parsed }
+    } catch {
+      // Provider messages and request URLs may contain the Flex token.
+      return { status: signal.aborted ? ('retry' as const) : stage }
+    }
+  }
+
+  async function testIbkrConnection(input: {
+    flexQueryId: string
+    flexToken: string
+  }) {
+    const token =
+      input.flexToken.trim() ||
+      (await secretStore.get(IBKR_FLEX_TOKEN_SECRET_KEY))
+    if (!token) return { status: 'missing' as const }
+    const { status } = await requestReport(input.flexQueryId, token)
+    return { status }
+  }
+
   async function syncIbkrConnection(
     options: { force?: boolean } = {},
   ): Promise<SyncIbkrResult> {
@@ -81,63 +168,17 @@ export function createIbkrFlexService(
     updateStatus(conn.id, 'running')
 
     try {
-      const sendUrl = new URL(IBKR_FLEX_SEND_REQUEST_URL)
-      sendUrl.searchParams.set('t', flexToken)
-      sendUrl.searchParams.set('q', conn.flexQueryId)
-      sendUrl.searchParams.set('v', '3')
-
-      const sendRes = await fetchFn(sendUrl.toString(), {
-        method: 'GET',
-        headers: { 'User-Agent': IBKR_USER_AGENT },
-      })
-      if (!sendRes.ok) {
-        throw new Error(`IBKR SendRequest HTTP ${sendRes.status}`)
-      }
-      const sendXml = await sendRes.text()
-      const sendStatus = extractXmlTag(sendXml, 'Status')
-      if (sendStatus?.toLowerCase() !== 'success') {
-        const code = extractXmlTag(sendXml, 'ErrorCode') ?? 'UNKNOWN'
-        const msg =
-          extractXmlTag(sendXml, 'ErrorMessage') ?? 'SendRequest failed'
-        throw new Error(`IBKR SendRequest failed (${code}): ${msg}`)
-      }
-
-      const referenceCode = extractXmlTag(sendXml, 'ReferenceCode')
-      if (!referenceCode) {
-        throw new Error('IBKR SendRequest did not return ReferenceCode')
-      }
-
-      const getUrl = new URL(IBKR_FLEX_GET_STATEMENT_URL)
-      getUrl.searchParams.set('t', flexToken)
-      getUrl.searchParams.set('q', referenceCode)
-      getUrl.searchParams.set('v', '3')
-
-      let statementXml = ''
-      for (let attempt = 0; attempt < 4; attempt++) {
-        await new Promise((resolve) =>
-          setTimeout(resolve, attempt === 0 ? 1500 : 2500),
+      const report = await requestReport(conn.flexQueryId, flexToken)
+      if (report.status !== 'ok') {
+        throw new Error(
+          {
+            request: 'IBKR Flex request failed. Check your token and query ID.',
+            retry: 'IBKR Flex report unavailable. Try again later.',
+            report: 'Unable to read IBKR Flex XML report.',
+          }[report.status],
         )
-        const statementRes = await fetchFn(getUrl.toString(), {
-          method: 'GET',
-          headers: { 'User-Agent': IBKR_USER_AGENT },
-        })
-        if (!statementRes.ok) {
-          throw new Error(`IBKR GetStatement HTTP ${statementRes.status}`)
-        }
-        statementXml = await statementRes.text()
-        const stmtStatus = extractXmlTag(statementXml, 'Status')
-        const stmtCode = extractXmlTag(statementXml, 'ErrorCode')
-        if (
-          stmtStatus?.toLowerCase() === 'fail' &&
-          stmtCode === '1019' &&
-          attempt < 3
-        ) {
-          continue
-        }
-        break
       }
-
-      const parsed = parseIbkrFlexXml(statementXml)
+      const { statementXml, parsed } = report
       const blob = blobStore.put(statementXml, 'xml')
 
       const result = investmentsService.persistBrokerageBatch({
@@ -171,6 +212,7 @@ export function createIbkrFlexService(
   }
 
   return {
+    testIbkrConnection,
     syncIbkrConnection,
   }
 }

@@ -233,14 +233,12 @@ export function createCompanionScheduler(
       const collector = options.getCollector()
       const configStatus = await collector.getConfigStatus()
 
-      if (
-        !configStatus.hasIngestToken ||
-        configStatus.configuredProviders.length === 0
-      ) {
+      const hasBankProviders =
+        configStatus.hasIngestToken && configStatus.configuredProviders.length > 0
+
+      if (!hasBankProviders && !options.onPostBankSync) {
         if (params.manualTrigger) {
-          throw new Error(
-            'אין ספקים מוגדרים לסנכרון או שהמחשב אינו מחובר ל־FamFin.',
-          )
+          throw new Error('אין ספקים מוגדרים לסנכרון.')
         }
         return getStatus()
       }
@@ -255,45 +253,47 @@ export function createCompanionScheduler(
       const errors: Array<ScheduleRunError> = []
 
       try {
-        for (const provider of configStatus.configuredProviders) {
-          try {
-            await collector.runSync({
-              provider,
-              mode: 'auto',
-              manualLogin: false,
-              onProgress: (event) => {
-                options.onSyncProgress(event)
-              },
-            })
-            succeeded += 1
-          } catch (err) {
-            failed += 1
-            errors.push({
-              provider,
-              message:
-                err instanceof Error ? err.message : 'אירעה שגיאה לא צפויה בסנכרון.',
-            })
+        if (hasBankProviders) {
+          for (const provider of configStatus.configuredProviders) {
+            try {
+              await collector.runSync({
+                provider,
+                mode: 'auto',
+                manualLogin: false,
+                onProgress: (event) => {
+                  options.onSyncProgress(event)
+                },
+              })
+              succeeded += 1
+            } catch (err) {
+              failed += 1
+              errors.push({
+                provider,
+                message:
+                  err instanceof Error ? err.message : 'אירעה שגיאה לא צפויה בסנכרון.',
+              })
+            }
           }
-        }
-
-        const ranAt = Date.now()
-        lastSummary = {
-          ranAt,
-          totalProviders: configStatus.configuredProviders.length,
-          succeeded,
-          failed,
-          missedCatchUp: params.missedCatchUp,
-          errors,
-        }
-
-        if (failed === 0 && succeeded > 0) {
-          lastSuccessAt = ranAt
         }
 
         if (options.onPostBankSync) {
           await options.onPostBankSync().catch(() => {
             // Post-sync FX / IBKR refreshes are best-effort.
           })
+        }
+
+        const ranAt = Date.now()
+        lastSummary = {
+          ranAt,
+          totalProviders: hasBankProviders ? configStatus.configuredProviders.length : 0,
+          succeeded,
+          failed,
+          missedCatchUp: params.missedCatchUp,
+          errors,
+        }
+
+        if (failed === 0 && (succeeded > 0 || Boolean(options.onPostBankSync))) {
+          lastSuccessAt = ranAt
         }
 
         showSummaryNotification(lastSummary)

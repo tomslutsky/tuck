@@ -33,8 +33,8 @@ import { sanitizeScraperResultToPayload } from './payload.ts'
 import {
   assertValidProvider,
   ensureProviderProfileDir,
-  getBrowserSessionStatus as getSessionStatus,
   getDefaultProfileBaseDir,
+  getBrowserSessionStatus as getSessionStatus,
   resetBrowserSession as resetSession,
 } from './session.ts'
 import type {
@@ -50,35 +50,34 @@ import type {
 import type { PersistentHapoalimOptions } from './hapoalim.ts'
 import type {
   CollectorApi,
+  ExchangeLinkCodeOptions,
   KeychainConfigStatus,
   ProviderDescriptor,
   RawIngestionProvider,
   RunSyncOptions,
   RunSyncResult,
   SignInAndProvisionOptions,
-  SignInAndProvisionResult,
-  SyncProgressEvent,
+  SignInAndProvisionResult, SyncProgressEvent
 } from './index.ts'
-import type { ExchangeLinkCodeOptions } from './index.ts'
 import type { SecretStore } from './keychain.ts'
 import type { BrowserSessionStatus } from './session.ts'
 
 export interface ScraperLike {
+  // eslint-disable-next-line @typescript-eslint/method-signature-style
   scrape(credentials: ScraperCredentials): Promise<ScraperScrapingResult>
-  onProgress(
+  onProgress: (
     callback: (
       companyId: CompanyTypes,
       event: { type: ScraperProgressTypes },
     ) => void,
-  ): void
+  ) => void
 }
 
 export interface LocalSyncTarget {
-  computeSyncPlan(
+  computeSyncPlan: (
     provider?: RawIngestionProvider,
-  ): Promise<SyncPlanResponse> | SyncPlanResponse
-  ingestBankBatch(payload: RawIngestionPayload):
-    | Promise<{
+  ) => Promise<SyncPlanResponse> | SyncPlanResponse
+  ingestBankBatch: (payload: RawIngestionPayload) => | Promise<{
         status: 'ingested' | 'duplicate' | 'conflict'
         batchId: string
         receivedAt: number
@@ -141,7 +140,7 @@ export function createCollector(
   const nowFn = options.now ?? (() => new Date())
   const localSyncTarget = options.localSyncTarget
 
-  function listProviders(): ProviderDescriptor[] {
+  function listProviders(): Array<ProviderDescriptor> {
     return RAW_INGESTION_PROVIDERS.map((id) => {
       const info = SCRAPERS[id as CompanyTypes]
       return {

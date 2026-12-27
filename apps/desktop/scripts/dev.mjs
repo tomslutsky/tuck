@@ -137,6 +137,7 @@ function scheduleElectronRestart(label) {
     restartTimer = null
     if (shuttingDown) return
     console.log(`[electron] Rebuilt ${label}; restarting Electron...`)
+    copyMigrations(companionDir)
     restartingElectron = true
     try {
       await stopChild(electronProc)

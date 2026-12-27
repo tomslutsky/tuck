@@ -51,10 +51,10 @@ export function ProviderPage({ providerId }: ProviderPageProps) {
               variant="outline"
               size="sm"
               nativeButton={false}
-              render={<Link to="/" />}
+              render={<Link to="/sources" />}
             >
               <ArrowRight data-icon="inline-start" />
-              חזרה לרשימת החשבונות
+              חזרה למקורות וסנכרון
             </Button>
           </EmptyContent>
         </Empty>
@@ -84,10 +84,10 @@ export function ProviderPage({ providerId }: ProviderPageProps) {
           size="sm"
           className="self-start"
           nativeButton={false}
-          render={<Link to="/" />}
+          render={<Link to="/sources" />}
         >
           <ArrowRight data-icon="inline-start" />
-          חזרה לחשבונות
+          חזרה למקורות וסנכרון
         </Button>
 
         <div className="flex flex-wrap items-center justify-between gap-4">

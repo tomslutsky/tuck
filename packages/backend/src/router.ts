@@ -4,34 +4,25 @@ import {
   RAW_INGESTION_PROVIDERS,
   rawIngestionPayloadSchema,
 } from '@famfin/shared'
-import { initTRPC } from '@trpc/server'
 import { z } from 'zod'
-import type { BackendDatabase } from './db.ts'
-import type { FxRatesService } from './fxRatesService.ts'
-import type { HouseholdService } from './householdService.ts'
-import type { IbkrFlexService } from './ibkrFlexService.ts'
-import type { InvestmentsService } from './investmentsService.ts'
-import type { LedgerService } from './ledgerService.ts'
-import type { LiveQueryRegistry } from './liveQuery.ts'
-import type { ReconciliationService } from './reconciliationService.ts'
-import type { SyncPlanService } from './syncPlanService.ts'
+import {
+  action,
+  mutation,
+  query,
+  revisionSubscription,
+  router,
+} from './server.ts'
+import type { BackendContext } from './server.ts'
 
-export interface BackendContext {
-  backendDb: BackendDatabase
-  liveQueries: LiveQueryRegistry
-  household: HouseholdService
-  ledger: LedgerService
-  reconciliation: ReconciliationService
-  syncPlan: SyncPlanService
-  investments: InvestmentsService
-  fxRates: FxRatesService
-  ibkrFlex: IbkrFlexService
-}
-
-const t = initTRPC.context<BackendContext>().create()
+export type { BackendContext }
 
 const providerSchema = z.enum(RAW_INGESTION_PROVIDERS)
 const statusSchema = z.enum(['completed', 'pending'])
+const MAX_UPLOAD_PAYLOAD_BYTES = 16 * 1024 * 1024
+
+const monthlySpendingSummaryInput = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+})
 
 const listTransactionsInput = z.object({
   provider: providerSchema.optional(),
@@ -77,59 +68,37 @@ const equityTrancheInput = z.object({
   section102ReleaseDate: z.string().optional(),
 })
 
-export const appRouter = t.router({
-  household: t.router({
-    current: t.procedure.query(({ ctx }) =>
-      ctx.household.ensureLocalHousehold(),
-    ),
+export const appRouter = router({
+  household: router({
+    current: query.handler(({ ctx }) => ctx.household.ensureLocalHousehold()),
   }),
 
-  ledger: t.router({
-    listAccounts: t.procedure.query(({ ctx }) => ctx.ledger.listAccounts()),
-    liveAccounts: t.procedure.subscription(async function* ({ ctx, signal }) {
-      yield* ctx.liveQueries.observe(
-        'ledger.listAccounts',
-        null,
-        () => ctx.ledger.listAccounts(),
-        signal,
-      )
-    }),
+  ledger: router({
+    listAccounts: query.handler(({ ctx }) => ctx.ledger.listAccounts()),
 
-    listTransactions: t.procedure
+    listTransactions: query
       .input(listTransactionsInput.optional())
-      .query(({ ctx, input }) => ctx.ledger.listTransactions(input ?? {})),
-    liveTransactions: t.procedure
-      .input(listTransactionsInput.optional())
-      .subscription(async function* ({ ctx, input, signal }) {
-        const normalized = input ?? {}
-        yield* ctx.liveQueries.observe(
-          'ledger.listTransactions',
-          normalized,
-          () => ctx.ledger.listTransactions(normalized),
-          signal,
-        )
-      }),
+      .handler(({ ctx, input }) => ctx.ledger.listTransactions(input ?? {})),
 
-    listTransactionsPage: t.procedure
+    listTransactionsPage: query
       .input(listTransactionsPageInput.optional())
-      .query(({ ctx, input }) => ctx.ledger.listTransactionsPage(input ?? {})),
+      .handler(({ ctx, input }) =>
+        ctx.ledger.listTransactionsPage(input ?? {}),
+      ),
 
-    getTransactionStats: t.procedure
+    getTransactionStats: query
       .input(transactionStatsInput.optional())
-      .query(({ ctx, input }) => ctx.ledger.getTransactionStats(input ?? {})),
-    liveTransactionStats: t.procedure
-      .input(transactionStatsInput.optional())
-      .subscription(async function* ({ ctx, input, signal }) {
-        const normalized = input ?? {}
-        yield* ctx.liveQueries.observe(
-          'ledger.getTransactionStats',
-          normalized,
-          () => ctx.ledger.getTransactionStats(normalized),
-          signal,
-        )
-      }),
+      .handler(({ ctx, input }) =>
+        ctx.ledger.getTransactionStats(input ?? {}),
+      ),
 
-    updateTransactionHousehold: t.procedure
+    getMonthlySpendingSummary: query
+      .input(monthlySpendingSummaryInput.optional())
+      .handler(({ ctx, input }) =>
+        ctx.ledger.getMonthlySpendingSummary(input ?? {}),
+      ),
+
+    updateTransactionHousehold: mutation
       .input(
         z.object({
           transactionId: z.string().min(1),
@@ -139,81 +108,42 @@ export const appRouter = t.router({
           applyToSimilar: z.boolean().optional(),
         }),
       )
-      .mutation(({ ctx, input }) =>
+      .handler(({ ctx, input }) =>
         ctx.ledger.updateTransactionHousehold(input),
       ),
 
-    reclassifyHouseholdTransactions: t.procedure.mutation(({ ctx }) =>
+    reclassifyHouseholdTransactions: mutation.handler(({ ctx }) =>
       ctx.ledger.reclassifyHouseholdTransactions(),
     ),
 
-    listCategoryRules: t.procedure.query(({ ctx }) =>
+    listCategoryRules: query.handler(({ ctx }) =>
       ctx.ledger.listCategoryRules(),
     ),
-    liveCategoryRules: t.procedure.subscription(async function* ({
-      ctx,
-      signal,
-    }) {
-      yield* ctx.liveQueries.observe(
-        'ledger.listCategoryRules',
-        null,
-        () => ctx.ledger.listCategoryRules(),
-        signal,
-      )
-    }),
 
-    deleteCategoryRule: t.procedure
+    deleteCategoryRule: mutation
       .input(z.object({ ruleId: z.string().min(1) }))
-      .mutation(({ ctx, input }) =>
-        ctx.ledger.deleteCategoryRule(input.ruleId),
-      ),
-
-    /**
-     * Global database revision stream — allows paginated/infinite queries
-     * (like LedgerView) to refetch automatically whenever any write commits.
-     */
-    onRevision: t.procedure.subscription(async function* ({ ctx, signal }) {
-      yield* ctx.liveQueries.observe(
-        'db.revision',
-        null,
-        () => ({ revision: ctx.backendDb.getRevision() }),
-        signal,
-      )
-    }),
+      .handler(({ ctx, input }) => ctx.ledger.deleteCategoryRule(input.ruleId)),
   }),
 
-  investments: t.router({
-    getPortfolioOverview: t.procedure.query(({ ctx }) =>
+  investments: router({
+    getPortfolioOverview: query.handler(({ ctx }) =>
       ctx.investments.getPortfolioOverview(),
     ),
-    livePortfolioOverview: t.procedure.subscription(async function* ({
-      ctx,
-      signal,
-    }) {
-      yield* ctx.liveQueries.observe(
-        'investments.getPortfolioOverview',
-        null,
-        () => ctx.investments.getPortfolioOverview(),
-        signal,
-      )
-    }),
 
-    getIbkrConnection: t.procedure.query(({ ctx }) =>
+    getIbkrConnection: query.handler(({ ctx }) =>
       ctx.investments.getIbkrConnection(),
     ),
-    liveIbkrConnection: t.procedure.subscription(async function* ({
-      ctx,
-      signal,
-    }) {
-      yield* ctx.liveQueries.observe(
-        'investments.getIbkrConnection',
-        null,
-        () => ctx.investments.getIbkrConnection(),
-        signal,
-      )
-    }),
 
-    saveIbkrConnection: t.procedure
+    testIbkrConnection: action
+      .input(
+        z.object({
+          flexQueryId: z.string().trim().min(1).max(64),
+          flexToken: z.string().trim().max(256),
+        }),
+      )
+      .handler(({ ctx, input }) => ctx.ibkrFlex.testIbkrConnection(input)),
+
+    saveIbkrConnection: action
       .input(
         z.object({
           label: z.string().min(1),
@@ -222,27 +152,27 @@ export const appRouter = t.router({
           enabled: z.boolean().optional(),
         }),
       )
-      .mutation(({ ctx, input }) => ctx.investments.saveIbkrConnection(input)),
+      .handler(({ ctx, input }) => ctx.investments.saveIbkrConnection(input)),
 
-    triggerIbkrSync: t.procedure.mutation(({ ctx }) =>
+    triggerIbkrSync: action.handler(({ ctx }) =>
       ctx.ibkrFlex.syncIbkrConnection({ force: true }),
     ),
 
-    uploadInvestmentExport: t.procedure
+    uploadInvestmentExport: mutation
       .input(
         z.object({
           provider: z.enum(['ibkr', 'schwab']),
-          format: z.enum(['xml', 'json', 'csv']).optional(),
-          content: z.string().min(1),
+          format: z.enum(['xml', 'json', 'csv', 'xlsx']).optional(),
+          content: z.string().min(1).max(MAX_UPLOAD_PAYLOAD_BYTES),
           batchId: z.string().optional(),
           mode: z.enum(['live', 'fixture']).optional(),
         }),
       )
-      .mutation(({ ctx, input }) =>
+      .handler(({ ctx, input }) =>
         ctx.investments.uploadInvestmentExport(input),
       ),
 
-    upsertEquityGrant: t.procedure
+    upsertEquityGrant: mutation
       .input(
         z.object({
           provider: z.enum(['schwab', 'trustee']).optional(),
@@ -260,29 +190,61 @@ export const appRouter = t.router({
           tranches: z.array(equityTrancheInput).optional(),
         }),
       )
-      .mutation(({ ctx, input }) => ctx.investments.upsertEquityGrant(input)),
+      .handler(({ ctx, input }) => ctx.investments.upsertEquityGrant(input)),
   }),
 
-  fx: t.router({
-    syncBoiRates: t.procedure.mutation(({ ctx }) => ctx.fxRates.syncBoiRates()),
+  fx: router({
+    syncBoiRates: action.handler(({ ctx }) => ctx.fxRates.syncBoiRates()),
+    syncSymbolPrices: action
+      .input(z.object({ symbols: z.array(z.string()).optional() }).optional())
+      .handler(({ ctx, input }) =>
+        ctx.fxRates.syncSymbolPrices(input?.symbols),
+      ),
   }),
 
-  sync: t.router({
-    computePlan: t.procedure
+  pension: router({
+    getOverview: query.handler(({ ctx }) => ctx.pension.getOverview()),
+
+    uploadMasleka: mutation
+      .input(
+        z.object({
+          files: z
+            .array(
+              z.object({
+                name: z.string().max(256).optional(),
+                content: z.string().min(1).max(MAX_UPLOAD_PAYLOAD_BYTES),
+              }),
+            )
+            .min(1)
+            .max(50),
+        }),
+      )
+      .handler(({ ctx, input }) => ctx.pension.uploadMaslekaXmls(input)),
+  }),
+
+  sync: router({
+    computePlan: query
       .input(z.object({ provider: providerSchema.optional() }).optional())
-      .query(({ ctx, input }) =>
+      .handler(({ ctx, input }) =>
         ctx.syncPlan.computeSyncPlan(
           input?.provider ? [input.provider] : RAW_INGESTION_PROVIDERS,
         ),
       ),
 
-    ingestBankBatch: t.procedure
+    ingestBankBatch: mutation
       .input(rawIngestionPayloadSchema)
-      .mutation(({ ctx, input }) =>
+      .handler(({ ctx, input }) =>
         ctx.reconciliation.ingestRawBankPayload(input, {
           transport: 'local-collector',
         }),
       ),
+
+    /**
+     * Single lightweight database revision stream powered directly by
+     * `backendDb.onCommit(...)`. Pushes the integer revision number whenever
+     * a write transaction commits.
+     */
+    onRevision: revisionSubscription,
   }),
 })
 

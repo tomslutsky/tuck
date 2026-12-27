@@ -17,15 +17,15 @@ export interface IngestConfig {
 }
 
 export interface SecretStore {
-  get(account: string): Promise<string | null>
-  set(account: string, value: string): Promise<void>
-  delete(account: string): Promise<void>
-  listAccounts(): Promise<string[]>
+  get: (account: string) => Promise<string | null>
+  set: (account: string, value: string) => Promise<void>
+  delete: (account: string) => Promise<void>
+  listAccounts: () => Promise<Array<string>>
 }
 
 export type ExecFileFn = (
   file: string,
-  args: readonly string[],
+  args: ReadonlyArray<string>,
 ) => Promise<{ stdout: string; stderr: string }>
 
 export type SpawnFn = typeof spawn
@@ -45,7 +45,7 @@ function assertSafeIdentifier(value: string, label: string): void {
 
 function defaultExecFile(
   file: string,
-  args: readonly string[],
+  args: ReadonlyArray<string>,
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     execFile(
@@ -204,7 +204,7 @@ export class MacOsKeychainStore implements SecretStore {
     }
   }
 
-  async listAccounts(): Promise<string[]> {
+  async listAccounts(): Promise<Array<string>> {
     const raw = await this.readRaw(MANIFEST_ACCOUNT)
     if (!raw) return []
     try {
@@ -235,7 +235,7 @@ export class InMemorySecretStore implements SecretStore {
     return Promise.resolve()
   }
 
-  listAccounts(): Promise<string[]> {
+  listAccounts(): Promise<Array<string>> {
     return Promise.resolve([...this.items.keys()].sort())
   }
 }
@@ -316,9 +316,9 @@ export async function deleteProviderCredentialsFromStore(
 
 export async function listConfiguredProviders(
   store: SecretStore,
-): Promise<RawIngestionProvider[]> {
+): Promise<Array<RawIngestionProvider>> {
   const accounts = await store.listAccounts()
-  const providers: RawIngestionProvider[] = []
+  const providers: Array<RawIngestionProvider> = []
   for (const account of accounts) {
     if (!account.startsWith('provider:')) continue
     const candidate = account.slice('provider:'.length)

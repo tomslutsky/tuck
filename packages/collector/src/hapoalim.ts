@@ -48,9 +48,9 @@ export type PersistentHapoalimOptions = ScraperOptions & {
 }
 
 function withUserDataDirArgs(
-  existingArgs: string[] | undefined,
+  existingArgs: Array<string> | undefined,
   userDataDir: string | undefined,
-): string[] | undefined {
+): Array<string> | undefined {
   if (!userDataDir) return existingArgs
   const resolved = path.resolve(userDataDir)
   const filtered = (existingArgs ?? []).filter(
@@ -59,7 +59,7 @@ function withUserDataDirArgs(
   return [...filtered, `--user-data-dir=${resolved}`]
 }
 
-function matchesHomepage(allowed: string[]): boolean {
+function matchesHomepage(allowed: Array<string>): boolean {
   const { origin, pathname } = location
   return allowed.includes(origin + pathname.replace(/\/$/, ''))
 }
@@ -98,7 +98,7 @@ export class PersistentHapoalim extends Hapoalim {
       verbose: false,
       includeRawTransaction: false,
       storeFailureScreenShotPath: undefined,
-    } as ScraperOptions
+    }
 
     super(mergedOptions)
     this.manualLogin = manualLogin
@@ -107,7 +107,7 @@ export class PersistentHapoalim extends Hapoalim {
     this.onWaitingForSms = onWaitingForSms
   }
 
-  private async isCurrentlyOnHomepage(homepages: string[]): Promise<boolean> {
+  private async isCurrentlyOnHomepage(homepages: Array<string>): Promise<boolean> {
     if (typeof this.page?.evaluate !== 'function') {
       return false
     }
@@ -119,7 +119,7 @@ export class PersistentHapoalim extends Hapoalim {
   }
 
   private async waitForHomepage(
-    homepages: string[],
+    homepages: Array<string>,
     timeoutMs: number,
   ): Promise<boolean> {
     try {

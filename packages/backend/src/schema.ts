@@ -447,3 +447,45 @@ export const ibkrConnections = sqliteTable(
     index('idx_ibkr_enabled').on(table.enabled),
   ],
 )
+
+export const pensionAccounts = sqliteTable(
+  'pension_accounts',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    accountKey: text('account_key').notNull(),
+    providerCode: text('provider_code').notNull(),
+    providerName: text('provider_name').notNull(),
+    productType: text('product_type').notNull(), // 'pension' | 'hishtalmut' | 'gemel_lehashkaa' | 'provident' | 'managers_insurance' | 'other'
+    wealthBucket: text('wealth_bucket').notNull(), // 'accessible' | 'locked_medium_term' | 'retirement'
+    policyNumber: text('policy_number').notNull(),
+    planName: text('plan_name').notNull(),
+    status: text('status').notNull(), // 'active' | 'inactive'
+    asOfDate: text('as_of_date').notNull(),
+    joinDate: text('join_date'),
+    liquidityDate: text('liquidity_date'),
+    balanceMinor: integer('balance_minor').notNull(),
+    currency: text('currency').notNull().default('ILS'),
+    feeDepositPct: real('fee_deposit_pct'),
+    feeAccumulationPct: real('fee_accumulation_pct'),
+    ytdReturnPct: real('ytd_return_pct'),
+    expectedMonthlyPensionMinor: integer('expected_monthly_pension_minor'),
+    expectedRetirementBalanceMinor: integer('expected_retirement_balance_minor'),
+    tracksJson: text('tracks_json').notNull().default('[]'),
+    lastBatchId: text('last_batch_id'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_pension_household_key').on(
+      table.householdId,
+      table.accountKey,
+    ),
+    index('idx_pension_household_bucket').on(
+      table.householdId,
+      table.wealthBucket,
+    ),
+  ],
+)

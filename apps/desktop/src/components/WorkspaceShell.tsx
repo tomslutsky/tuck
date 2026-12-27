@@ -11,6 +11,7 @@ import {
   Moon,
   RefreshCw,
   Settings,
+  Shield,
   Sun,
   Tags,
   TrendingUp,
@@ -48,7 +49,6 @@ import {
 import {
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from '~/components/ui/tooltip'
 import { useTheme } from '~/lib/theme'
@@ -60,6 +60,7 @@ function getPageLabel(pathname: string): string {
   if (pathname.startsWith('/accounts')) return 'חשבונות וכרטיסים'
   if (pathname.startsWith('/investments')) return 'תיק השקעות'
   if (pathname.startsWith('/equity')) return 'מניות עובדים'
+  if (pathname.startsWith('/pension')) return 'פנסיה וגמל'
   if (pathname.startsWith('/sources') || pathname.startsWith('/providers')) {
     return 'מקורות וסנכרון'
   }
@@ -74,7 +75,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { data: rules } = useCategoryRules()
 
   return (
-    <TooltipProvider>
       <SidebarProvider>
         <Sidebar side="right" variant="inset" collapsible="icon">
           <SidebarHeader>
@@ -179,6 +179,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                     >
                       <Award />
                       <span>מניות עובדים</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      isActive={pathname.startsWith('/pension')}
+                      render={<Link to="/pension" />}
+                      tooltip={{ children: 'פנסיה וגמל', side: 'left' }}
+                    >
+                      <Shield />
+                      <span>פנסיה וגמל</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
 
@@ -347,6 +358,5 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </div>
         </SidebarInset>
       </SidebarProvider>
-    </TooltipProvider>
   )
 }

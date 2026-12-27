@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import {
+  CANONICAL_CATEGORIES,
   classifyTransactionHeuristic,
   normalizeMerchantKey,
 } from '@famfin/shared'
-import { and, desc, eq, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, lt, or, sql } from 'drizzle-orm'
 import { fromMinorUnits, fromOptionalMinorUnits } from './money.ts'
 import {
   categoryRules,
@@ -82,6 +83,26 @@ export interface TransactionPageResult {
   isDone: boolean
   nextCursor: TransactionPageCursor | null
 }
+
+export interface MonthlySpendingCategoryDto {
+  category: string
+  amount: number
+  count: number
+}
+
+export interface MonthlySpendingSummaryDto {
+  monthLabel: string
+  monthKey: string
+  totalSpent: number
+  uncategorizedSpent: number
+  topCategories: Array<MonthlySpendingCategoryDto>
+}
+
+const NON_SPENDING_CATEGORIES = new Set<string>(
+  CANONICAL_CATEGORIES.filter((c) => c.isTransfer || c.id === 'income').map(
+    (c) => c.label,
+  ),
+)
 
 function mapTransactionRow(
   row: typeof normalizedTransactions.$inferSelect,
@@ -400,6 +421,95 @@ export function createLedgerService(
     return { totalCount: row?.totalCount ?? 0 }
   }
 
+  function getMonthlySpendingSummary(input?: {
+    month?: string
+  }): MonthlySpendingSummaryDto {
+    const householdId = householdService.getHouseholdId()
+    const now = new Date()
+    const monthKey =
+      input?.month ??
+      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+    const [yearStr, monthStr] = monthKey.split('-')
+    const year = Number(yearStr)
+    const monthNum = Number(monthStr)
+    const nextYear = monthNum === 12 ? year + 1 : year
+    const nextMonth = monthNum === 12 ? 1 : monthNum + 1
+    const monthStart = `${monthKey}-01`
+    const nextMonthStart = `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}-01`
+
+    const labelDate = new Date(Date.UTC(year, monthNum - 1, 1))
+    const monthLabel = new Intl.DateTimeFormat('he-IL', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(labelDate)
+
+    const resolvedCategoryExpr = sql<string | null>`COALESCE(${normalizedTransactions.householdCategory}, ${normalizedTransactions.autoCategory}, ${normalizedTransactions.providerCategory})`
+    const rows = backendDb.db
+      .select({
+        resolvedCategory: resolvedCategoryExpr,
+        netMinor: sql<number>`COALESCE(SUM(${normalizedTransactions.chargedAmountMinor}), 0)`,
+        debitMinor: sql<number>`COALESCE(SUM(CASE WHEN ${normalizedTransactions.chargedAmountMinor} < 0 THEN -${normalizedTransactions.chargedAmountMinor} ELSE 0 END), 0)`,
+        totalCount: sql<number>`COUNT(*)`,
+        debitCount: sql<number>`COALESCE(SUM(CASE WHEN ${normalizedTransactions.chargedAmountMinor} < 0 THEN 1 ELSE 0 END), 0)`,
+      })
+      .from(normalizedTransactions)
+      .where(
+        and(
+          eq(normalizedTransactions.householdId, householdId),
+          gte(normalizedTransactions.date, monthStart),
+          lt(normalizedTransactions.date, nextMonthStart),
+          sql`COALESCE(${normalizedTransactions.householdExcluded}, ${normalizedTransactions.autoExcluded}, 0) = 0`,
+        ),
+      )
+      .groupBy(resolvedCategoryExpr)
+      .all()
+
+    let totalSpentMinor = 0
+    let uncategorizedSpentMinor = 0
+    const categories: Array<MonthlySpendingCategoryDto> = []
+
+    for (const row of rows) {
+      if (!row.resolvedCategory) {
+        const spendMinor = Math.max(0, Number(row.debitMinor))
+        if (spendMinor > 0) {
+          uncategorizedSpentMinor += spendMinor
+          totalSpentMinor += spendMinor
+          categories.push({
+            category: 'ללא קטגוריה',
+            amount: fromMinorUnits(spendMinor),
+            count: Number(row.debitCount),
+          })
+        }
+        continue
+      }
+
+      if (NON_SPENDING_CATEGORIES.has(row.resolvedCategory)) {
+        continue
+      }
+
+      const netSpendMinor = Math.max(0, -Number(row.netMinor))
+      if (netSpendMinor > 0) {
+        totalSpentMinor += netSpendMinor
+        categories.push({
+          category: row.resolvedCategory,
+          amount: fromMinorUnits(netSpendMinor),
+          count: Number(row.totalCount),
+        })
+      }
+    }
+
+    categories.sort((a, b) => b.amount - a.amount)
+
+    return {
+      monthLabel,
+      monthKey,
+      totalSpent: fromMinorUnits(totalSpentMinor),
+      uncategorizedSpent: fromMinorUnits(uncategorizedSpentMinor),
+      topCategories: categories,
+    }
+  }
+
   function updateTransactionHousehold(input: {
     transactionId: string
     category?: string
@@ -645,6 +755,59 @@ export function createLedgerService(
         throw new Error('Category rule not found')
       }
       db.delete(categoryRules).where(eq(categoryRules.id, ruleId)).run()
+
+      const matchingRows = db
+        .select()
+        .from(normalizedTransactions)
+        .where(
+          and(
+            eq(normalizedTransactions.householdId, householdId),
+            eq(normalizedTransactions.merchantKey, existing.matchKey),
+          ),
+        )
+        .all()
+
+      const now = Date.now()
+      for (const row of matchingRows) {
+        if (row.householdCategory !== null || row.householdExcluded !== null) {
+          if (row.autoCategorySource === 'rule') {
+            const autoClass = classifyTransactionHeuristic({
+              provider: row.provider,
+              description: row.description,
+              memo: row.memo ?? undefined,
+              providerCategory: row.providerCategory ?? undefined,
+              chargedAmount: fromMinorUnits(row.chargedAmountMinor),
+            })
+            db.update(normalizedTransactions)
+              .set({
+                autoCategory: autoClass?.category ?? null,
+                autoCategorySource: autoClass?.source ?? null,
+                autoExcluded: autoClass?.excluded ?? null,
+                updatedAt: now,
+              })
+              .where(eq(normalizedTransactions.id, row.id))
+              .run()
+          }
+          continue
+        }
+
+        const autoClass = classifyTransactionHeuristic({
+          provider: row.provider,
+          description: row.description,
+          memo: row.memo ?? undefined,
+          providerCategory: row.providerCategory ?? undefined,
+          chargedAmount: fromMinorUnits(row.chargedAmountMinor),
+        })
+        db.update(normalizedTransactions)
+          .set({
+            autoCategory: autoClass?.category ?? null,
+            autoCategorySource: autoClass?.source ?? null,
+            autoExcluded: autoClass?.excluded ?? null,
+            updatedAt: now,
+          })
+          .where(eq(normalizedTransactions.id, row.id))
+          .run()
+      }
     })
     return null
   }
@@ -654,6 +817,7 @@ export function createLedgerService(
     listTransactions,
     listTransactionsPage,
     getTransactionStats,
+    getMonthlySpendingSummary,
     updateTransactionHousehold,
     reclassifyHouseholdTransactions,
     listCategoryRules,

@@ -10,7 +10,7 @@ export type RawIngestionProvider = RawIngestionPayload['source']['provider']
 export interface ProviderDescriptor {
   id: RawIngestionProvider
   name: string
-  loginFields: readonly string[]
+  loginFields: ReadonlyArray<string>
   supportsPersistentSession: boolean
   supportsManualLogin: boolean
 }
@@ -18,7 +18,7 @@ export interface ProviderDescriptor {
 export interface KeychainConfigStatus {
   hasIngestToken: boolean
   ingestUrl: string | null
-  configuredProviders: RawIngestionProvider[]
+  configuredProviders: Array<RawIngestionProvider>
 }
 
 export interface SyncProgressEvent {
@@ -89,31 +89,31 @@ export interface TestCredentialsResult {
 }
 
 export interface CollectorApi {
-  listProviders(): ProviderDescriptor[]
-  getConfigStatus(): Promise<KeychainConfigStatus>
-  saveIngestConfig(config: { token: string; url: string }): Promise<void>
-  signInAndProvisionKey(
+  listProviders: () => Array<ProviderDescriptor>
+  getConfigStatus: () => Promise<KeychainConfigStatus>
+  saveIngestConfig: (config: { token: string; url: string }) => Promise<void>
+  signInAndProvisionKey: (
     options: SignInAndProvisionOptions,
-  ): Promise<SignInAndProvisionResult>
-  exchangeLinkCodeAndSave(
+  ) => Promise<SignInAndProvisionResult>
+  exchangeLinkCodeAndSave: (
     options: ExchangeLinkCodeOptions,
-  ): Promise<SignInAndProvisionResult>
-  deleteIngestConfig(): Promise<void>
-  saveProviderCredentials(
+  ) => Promise<SignInAndProvisionResult>
+  deleteIngestConfig: () => Promise<void>
+  saveProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
-  ): Promise<void>
-  testProviderCredentials(
+  ) => Promise<void>
+  testProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
-  ): Promise<TestCredentialsResult>
-  deleteProviderCredentials(provider: RawIngestionProvider): Promise<void>
-  getBrowserSessionStatus(
+  ) => Promise<TestCredentialsResult>
+  deleteProviderCredentials: (provider: RawIngestionProvider) => Promise<void>
+  getBrowserSessionStatus: (
     provider: RawIngestionProvider,
-  ): Promise<BrowserSessionStatus>
-  resetBrowserSession(provider: RawIngestionProvider): Promise<void>
-  fetchSyncPlan(provider?: RawIngestionProvider): Promise<SyncPlanResponse>
-  runSync(options: RunSyncOptions): Promise<RunSyncResult>
+  ) => Promise<BrowserSessionStatus>
+  resetBrowserSession: (provider: RawIngestionProvider) => Promise<void>
+  fetchSyncPlan: (provider?: RawIngestionProvider) => Promise<SyncPlanResponse>
+  runSync: (options: RunSyncOptions) => Promise<RunSyncResult>
 }
 
 export type { SyncPlanProviderStatus, SyncPlanResponse, SyncKind }

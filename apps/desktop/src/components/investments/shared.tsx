@@ -4,8 +4,8 @@ import { AlertCircle, CheckCircle2, X } from 'lucide-react'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { formatRelativeTime } from '~/lib/format'
-import {  useTriggerIbkrSync } from '~/lib/trpc'
-import type {PortfolioOverviewData} from '~/lib/trpc';
+import { useTriggerIbkrSync } from '~/lib/trpc'
+import type { PortfolioOverviewData } from '~/lib/trpc'
 import type { IbkrConnectionDto } from '@famfin/backend'
 import type { ReactNode } from 'react'
 

@@ -1,19 +1,22 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { callTRPCProcedure } from '@trpc/server'
 import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import {
   DEFAULT_MIGRATIONS_FOLDER,
   IBKR_FLEX_TOKEN_SECRET_KEY,
   InMemoryBackendSecretStore,
+  action,
   createLocalBackend,
+  mutation,
+  query,
+  router,
 } from './index.ts'
+import { categoryRules } from './schema.ts'
 import type { RawIngestionPayload } from '@famfin/shared'
 import type { LocalBackend } from './index.ts'
-
-function flushMicrotasks(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 15))
-}
 
 function makeBankPayload(
   overrides: Partial<RawIngestionPayload> = {},
@@ -279,6 +282,44 @@ describe('Local-first FamFin Backend', () => {
     expect(afterPlan.providers[0].recommendedSync.kind).toBe('incremental')
   })
 
+  it('tests a draft Flex report in memory without saving credentials or importing it', async () => {
+    const calls: Array<string> = []
+    const {backend, caller, secretStore, dbPath} = setup({
+      fetchFn: (url) => {
+        const params = new URL(String(url)).searchParams
+        calls.push(params.get('q')!)
+        return Promise.resolve(new Response(calls.length === 1
+          ? '<Status>Success</Status><ReferenceCode>123</ReferenceCode>'
+          : SAMPLE_IBKR_XML))
+      },
+    })
+    const before = backend.backendDb.getRevision()
+    expect(await caller.investments.testIbkrConnection({flexQueryId:'456',flexToken:'draft'})).toEqual({status:'ok'})
+    expect(calls).toEqual(['456','123'])
+    expect(backend.backendDb.getRevision()).toBe(before)
+    expect(await caller.investments.getIbkrConnection()).toBeNull()
+    expect(await secretStore.get(IBKR_FLEX_TOKEN_SECRET_KEY)).toBeNull()
+    expect(fs.readdirSync(path.join(path.dirname(dbPath),'blobs'))).toEqual([])
+  })
+
+  it('keeps saved IBKR settings intact on rejection and hides provider errors', async () => {
+    const tokens: Array<string | null> = []
+    const {caller,secretStore} = setup({fetchFn: url => {
+      tokens.push(new URL(String(url)).searchParams.get('t'))
+      return Promise.resolve(new Response('<Status>Fail</Status><ErrorMessage>private</ErrorMessage>'))
+    }})
+    const test = caller.investments.testIbkrConnection
+    expect(await test({flexQueryId:'1',flexToken:''})).toEqual({status:'missing'})
+    await caller.investments.saveIbkrConnection({label:'Demo',flexQueryId:'1',flexToken:'original',enabled:false})
+    const before = await caller.investments.getIbkrConnection()
+    for(const flexToken of ['', 'replacement']) {
+      expect(await test({flexQueryId:'2',flexToken})).toEqual({status:'request'})
+    }
+    expect(tokens).toEqual(['original','replacement'])
+    expect(await caller.investments.getIbkrConnection()).toEqual(before)
+    expect(await secretStore.get(IBKR_FLEX_TOKEN_SECRET_KEY)).toBe('original')
+  })
+
   it('ingests IBKR XML, stores IBKR Flex token in SecretStore (never SQLite), and syncs BOI FX rates', async () => {
     const mockFetch: typeof fetch = async () =>
       new Response(
@@ -342,27 +383,176 @@ describe('Local-first FamFin Backend', () => {
     expect(portfolio.fxRates.some((r) => r.provider === 'boi')).toBe(true)
   })
 
-  it('pushes reactive live-query updates on commits, batches bulk ingestion into 1 cycle, and suppresses unchanged results', async () => {
-    const { backend, caller } = setup()
-    const snapshots: Array<number> = []
+  it('enforces query/mutation/action constraints, atomic rollback, and onRevision commit notifications', async () => {
+    const { backend, caller, secretStore } = setup({
+      fetchFn: async () =>
+        new Response(JSON.stringify({ category: 'מתנות' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    })
 
-    const unsub = backend.liveQueries.subscribe(
-      'ledger.getTransactionStats',
-      {},
-      () => backend.ledger.getTransactionStats({}),
-      {
-        onData: (s) => snapshots.push(s.data.totalCount),
-        onError: (err) => {
-          throw err
-        },
-      },
+    // Build a small test router using the server.ts query/mutation/action primitives
+    const testRouter = router({
+      readInspect: query.handler(({ ctx }) => {
+        const raw = ctx as unknown as Record<string, unknown>
+        const rows = ctx.db.select().from(categoryRules).all()
+        let writeBlocked = false
+        try {
+          ;(ctx.db as unknown as { insert: (t: unknown) => unknown }).insert(
+            categoryRules,
+          )
+        } catch {
+          writeBlocked = true
+        }
+        return {
+          householdId: ctx.householdId,
+          ruleCount: rows.length,
+          hasFetch: 'fetch' in raw,
+          hasSecrets: 'secrets' in raw,
+          writeBlocked,
+        }
+      }),
+
+      writeThenFail: mutation
+        .input(z.object({ id: z.string() }))
+        .handler(({ ctx, input }) => {
+          const raw = ctx as unknown as Record<string, unknown>
+          expect('fetch' in raw).toBe(false)
+          expect('secrets' in raw).toBe(false)
+          const now = Date.now()
+          ctx.db
+            .insert(categoryRules)
+            .values({
+              id: input.id,
+              householdId: ctx.householdId,
+              matchKey: 'rollback-test',
+              sampleDescription: 'rollback-test',
+              category: 'בדיקה',
+              createdAt: now,
+              updatedAt: now,
+            })
+            .run()
+          throw new Error('forced rollback')
+        }),
+
+      writeAsyncRejected: mutation.handler(({ ctx }) => {
+        const now = Date.now()
+        ctx.db
+          .insert(categoryRules)
+          .values({
+            id: 'async-rule',
+            householdId: ctx.householdId,
+            matchKey: 'async-test',
+            sampleDescription: 'async-test',
+            category: 'בדיקה',
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run()
+        return Promise.resolve('nope') as unknown as string
+      }),
+
+      composeAction: action.handler(async ({ ctx }) => {
+        const raw = ctx as unknown as Record<string, unknown>
+        expect('db' in raw).toBe(false)
+        expect('backendDb' in raw).toBe(false)
+
+        await ctx.secrets.set('test:key', 'secret-val')
+        const res = await ctx.fetch('https://example.test/category')
+        const body = (await res.json()) as { category: string }
+
+        const beforeCount = ctx.runQuery(
+          (q) => q.db.select().from(categoryRules).all().length,
+        )
+
+        ctx.runMutation((m) => {
+          const now = Date.now()
+          m.db
+            .insert(categoryRules)
+            .values({
+              id: 'action-rule-1',
+              householdId: m.householdId,
+              matchKey: 'action-merchant',
+              sampleDescription: 'action-merchant',
+              category: body.category,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .run()
+        })
+
+        const afterCount = ctx.runQuery(
+          (q) => q.db.select().from(categoryRules).all().length,
+        )
+        return {
+          beforeCount,
+          afterCount,
+          secret: await ctx.secrets.get('test:key'),
+        }
+      }),
+    })
+
+    const testCaller = testRouter.createCaller(backend.createContext())
+
+    // Subscribe to sync.onRevision via callTRPCProcedure (same path as Electron IPC)
+    const abortController = new AbortController()
+    const stream = (await callTRPCProcedure({
+      router: backend.router,
+      path: 'sync.onRevision',
+      getRawInput: async () => undefined,
+      ctx: backend.createContext(),
+      type: 'subscription',
+      signal: abortController.signal,
+      batchIndex: 0,
+    })) as AsyncIterable<number>
+    const iter = stream[Symbol.asyncIterator]()
+    const receivedRevisions: Array<number> = []
+    const readerDone = (async () => {
+      while (true) {
+        const next = await iter.next()
+        if (next.done) break
+        receivedRevisions.push(next.value)
+      }
+    })()
+
+    // 1. query: read-only, no fetch/secrets, blocks writes, does not advance revision
+    const revStart = backend.backendDb.getRevision()
+    const inspect = await testCaller.readInspect()
+    expect(inspect.householdId).toBeTruthy()
+    expect(inspect.ruleCount).toBe(0)
+    expect(inspect.hasFetch).toBe(false)
+    expect(inspect.hasSecrets).toBe(false)
+    expect(inspect.writeBlocked).toBe(true)
+    expect(backend.backendDb.getRevision()).toBe(revStart)
+
+    // 2. mutation rollback: throws -> SQLite rolls back and revision does NOT advance
+    await expect(
+      testCaller.writeThenFail({ id: 'should-rollback' }),
+    ).rejects.toThrow('forced rollback')
+    expect(backend.backendDb.getRevision()).toBe(revStart)
+    expect((await testCaller.readInspect()).ruleCount).toBe(0)
+
+    // 3. mutation async guard: Promise return is rejected and rolled back
+    await expect(testCaller.writeAsyncRejected()).rejects.toThrow(
+      'Mutation handlers must be synchronous',
     )
+    expect(backend.backendDb.getRevision()).toBe(revStart)
+    expect((await testCaller.readInspect()).ruleCount).toBe(0)
 
-    expect(snapshots).toEqual([0])
-    const cyclesBefore = backend.liveQueries.getMetrics().invalidationCycles
+    // 4. action: composes secrets + fetch + runQuery + runMutation -> commits 1 revision
+    const actionRes = await testCaller.composeAction()
+    expect(actionRes).toEqual({
+      beforeCount: 0,
+      afterCount: 1,
+      secret: 'secret-val',
+    })
+    expect(await secretStore.get('test:key')).toBe('secret-val')
+    const revAfterAction = backend.backendDb.getRevision()
+    expect(revAfterAction).toBe(revStart + 1)
 
-    // Ingest 500 transactions in one atomic batch
-    const txns = Array.from({ length: 500 }, (_, i) => ({
+    // 5. Bulk ingestion in a single atomic mutation emits exactly 1 more revision
+    const txns = Array.from({ length: 100 }, (_, i) => ({
       type: 'normal' as const,
       identifier: `bulk-${i}`,
       date: `2026-12-${String((i % 28) + 1).padStart(2, '0')}`,
@@ -377,29 +567,427 @@ describe('Local-first FamFin Backend', () => {
 
     await caller.sync.ingestBankBatch(
       makeBankPayload({
-        batchId: 'bulk-500',
+        batchId: 'bulk-100',
         accounts: [{ accountNumber: '12-345-67890', balance: 5000, txns }],
       }),
     )
-    await flushMicrotasks()
+    const revAfterBulk = backend.backendDb.getRevision()
+    expect(revAfterBulk).toBe(revAfterAction + 1)
 
-    expect(snapshots).toEqual([0, 500])
-    expect(backend.liveQueries.getMetrics().invalidationCycles).toBe(
-      cyclesBefore + 1,
-    )
+    // Allow microtasks to flush to the async iterator, then abort cleanly
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    abortController.abort()
+    await readerDone
 
-    // Re-updating household category doesn't change totalCount -> suppressed
-    const firstTxn = (await caller.ledger.listTransactions({ limit: 1 }))[0]
-    await caller.ledger.updateTransactionHousehold({
-      transactionId: firstTxn.id,
-      category: 'מזון וסופר',
+    expect(receivedRevisions).toEqual([revAfterAction, revAfterBulk])
+  })
+
+  it('reconciles IBKR closed positions and removed cash balances on newer snapshots without letting older snapshots delete newer state', async () => {
+    const { caller } = setup()
+
+    const snapshotV1 = `
+<FlexQueryResponse queryName="Test" type="AF">
+  <FlexStatements count="1">
+    <FlexStatement accountId="U1234567" fromDate="2026-12-01" toDate="2026-12-20" period="Last30CalendarDays" whenGenerated="2026-12-20;100000">
+      <AccountInformation accountId="U1234567" currency="USD" />
+      <CashReport>
+        <CashReportCurrency accountId="U1234567" currency="USD" endingCash="2500.00" reportDate="2026-12-20" />
+        <CashReportCurrency accountId="U1234567" currency="EUR" endingCash="500.00" reportDate="2026-12-20" />
+      </CashReport>
+      <OpenPositions>
+        <OpenPosition accountId="U1234567" symbol="VWRA" assetCategory="STK" currency="USD" position="100" markPrice="120" positionValue="12000.00" reportDate="2026-12-20" />
+        <OpenPosition accountId="U1234567" symbol="AAPL" assetCategory="STK" currency="USD" position="10" markPrice="200" positionValue="2000.00" reportDate="2026-12-20" />
+      </OpenPositions>
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>`
+
+    await caller.investments.uploadInvestmentExport({
+      provider: 'ibkr',
+      format: 'xml',
+      content: snapshotV1,
     })
-    await flushMicrotasks()
 
-    expect(snapshots).toEqual([0, 500])
-    expect(backend.liveQueries.getMetrics().notificationsSkippedUnchanged).toBe(
-      1,
+    let overview = await caller.investments.getPortfolioOverview()
+    expect(overview.positions.map((p) => p.symbol).sort()).toEqual(['AAPL', 'VWRA'])
+    expect(overview.cashBalances.map((c) => c.currency).sort()).toEqual(['EUR', 'USD'])
+
+    // Older snapshot missing AAPL and EUR must NOT delete newer positions/cash
+    const olderSnapshot = `
+<FlexQueryResponse queryName="Test" type="AF">
+  <FlexStatements count="1">
+    <FlexStatement accountId="U1234567" fromDate="2026-11-01" toDate="2026-12-10" period="Last30CalendarDays" whenGenerated="2026-12-10;100000">
+      <AccountInformation accountId="U1234567" currency="USD" />
+      <CashReport>
+        <CashReportCurrency accountId="U1234567" currency="USD" endingCash="1000.00" reportDate="2026-12-10" />
+      </CashReport>
+      <OpenPositions>
+        <OpenPosition accountId="U1234567" symbol="VWRA" assetCategory="STK" currency="USD" position="90" markPrice="115" positionValue="10350.00" reportDate="2026-12-10" />
+      </OpenPositions>
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>`
+
+    await caller.investments.uploadInvestmentExport({
+      provider: 'ibkr',
+      format: 'xml',
+      content: olderSnapshot,
+    })
+
+    overview = await caller.investments.getPortfolioOverview()
+    expect(overview.positions.map((p) => p.symbol).sort()).toEqual(['AAPL', 'VWRA'])
+    expect(overview.cashBalances.map((c) => c.currency).sort()).toEqual(['EUR', 'USD'])
+
+    // Newer snapshot closes AAPL and removes EUR cash
+    const newerSnapshot = `
+<FlexQueryResponse queryName="Test" type="AF">
+  <FlexStatements count="1">
+    <FlexStatement accountId="U1234567" fromDate="2026-12-01" toDate="2026-12-25" period="Last30CalendarDays" whenGenerated="2026-12-25;100000">
+      <AccountInformation accountId="U1234567" currency="USD" />
+      <CashReport>
+        <CashReportCurrency accountId="U1234567" currency="USD" endingCash="4800.00" reportDate="2026-12-25" />
+      </CashReport>
+      <OpenPositions>
+        <OpenPosition accountId="U1234567" symbol="VWRA" assetCategory="STK" currency="USD" position="100" markPrice="125" positionValue="12500.00" reportDate="2026-12-25" />
+      </OpenPositions>
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>`
+
+    await caller.investments.uploadInvestmentExport({
+      provider: 'ibkr',
+      format: 'xml',
+      content: newerSnapshot,
+    })
+
+    overview = await caller.investments.getPortfolioOverview()
+    expect(overview.positions.map((p) => p.symbol)).toEqual(['VWRA'])
+    expect(overview.cashBalances.map((c) => c.currency)).toEqual(['USD'])
+    expect(overview.cashBalances[0].endingCash).toBe(4800)
+
+    // Snapshot with zero open positions and zero cash clears both tables for that account
+    const emptySnapshot = `
+<FlexQueryResponse queryName="Test" type="AF">
+  <FlexStatements count="1">
+    <FlexStatement accountId="U1234567" fromDate="2026-12-01" toDate="2026-12-27" period="Last30CalendarDays" whenGenerated="2026-12-27;100000">
+      <AccountInformation accountId="U1234567" currency="USD" />
+      <CashReport />
+      <OpenPositions />
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>`
+
+    await caller.investments.uploadInvestmentExport({
+      provider: 'ibkr',
+      format: 'xml',
+      content: emptySnapshot,
+    })
+
+    overview = await caller.investments.getPortfolioOverview()
+    expect(overview.positions).toEqual([])
+    expect(overview.cashBalances).toEqual([])
+  })
+
+  it('deletes removed tranches in upsertEquityGrant including when tranches is empty', async () => {
+    const { caller } = setup()
+
+    await caller.investments.upsertEquityGrant({
+      grantId: 'GRANT-1',
+      employerSymbol: 'ACME',
+      grantType: 'rsu',
+      totalShares: 300,
+      vestedShares: 100,
+      unvestedShares: 200,
+      soldShares: 0,
+      tranches: [
+        { grantId: 'GRANT-1', vestDate: '2026-01-01', shares: 100, status: 'vested' },
+        { grantId: 'GRANT-1', vestDate: '2027-01-01', shares: 100, status: 'unvested' },
+        { grantId: 'GRANT-1', vestDate: '2028-01-01', shares: 100, status: 'unvested' },
+      ],
+    })
+
+    let grant = (await caller.investments.getPortfolioOverview()).equityGrants[0]
+    expect(grant.tranches).toHaveLength(3)
+
+    // Omitting tranches preserves existing rows
+    await caller.investments.upsertEquityGrant({
+      grantId: 'GRANT-1',
+      employerSymbol: 'ACME',
+      grantType: 'rsu',
+      totalShares: 300,
+      vestedShares: 100,
+      unvestedShares: 200,
+      soldShares: 0,
+    })
+    grant = (await caller.investments.getPortfolioOverview()).equityGrants[0]
+    expect(grant.tranches).toHaveLength(3)
+
+    // Submitting a subset removes omitted vest dates and updates kept ones
+    await caller.investments.upsertEquityGrant({
+      grantId: 'GRANT-1',
+      employerSymbol: 'ACME',
+      grantType: 'rsu',
+      totalShares: 200,
+      vestedShares: 100,
+      unvestedShares: 100,
+      soldShares: 0,
+      tranches: [
+        { grantId: 'GRANT-1', vestDate: '2026-01-01', shares: 100, status: 'vested' },
+        { grantId: 'GRANT-1', vestDate: '2027-01-01', shares: 100, status: 'vested' },
+      ],
+    })
+    grant = (await caller.investments.getPortfolioOverview()).equityGrants[0]
+    expect(grant.tranches.map((t) => t.vestDate).sort()).toEqual([
+      '2026-01-01',
+      '2027-01-01',
+    ])
+    expect(
+      grant.tranches.find((t) => t.vestDate === '2027-01-01')?.status,
+    ).toBe('vested')
+
+    // Submitting an empty array deletes all tranches for the grant
+    await caller.investments.upsertEquityGrant({
+      grantId: 'GRANT-1',
+      employerSymbol: 'ACME',
+      grantType: 'rsu',
+      totalShares: 200,
+      vestedShares: 200,
+      unvestedShares: 0,
+      soldShares: 0,
+      tranches: [],
+    })
+    grant = (await caller.investments.getPortfolioOverview()).equityGrants[0]
+    expect(grant.tranches).toEqual([])
+  })
+
+  it('immediately reclassifies non-override transactions when a category rule is deleted', async () => {
+    const { caller } = setup()
+
+    await caller.sync.ingestBankBatch(
+      makeBankPayload({
+        batchId: 'batch-rule-del',
+        accounts: [
+          {
+            accountNumber: '12-345-67890',
+            currency: 'ILS',
+            balance: 10000,
+            txns: [
+              {
+                type: 'normal',
+                identifier: 'shuf-1',
+                date: '2026-12-01',
+                processedDate: '2026-12-01',
+                originalAmount: -100,
+                originalCurrency: 'ILS',
+                chargedAmount: -100,
+                chargedCurrency: 'ILS',
+                description: 'שופרסל דיל רעננה',
+                status: 'completed',
+              },
+              {
+                type: 'normal',
+                identifier: 'shuf-2',
+                date: '2026-12-02',
+                processedDate: '2026-12-02',
+                originalAmount: -80,
+                originalCurrency: 'ILS',
+                chargedAmount: -80,
+                chargedCurrency: 'ILS',
+                description: 'שופרסל דיל רעננה',
+                status: 'completed',
+              },
+              {
+                type: 'normal',
+                identifier: 'unk-1',
+                date: '2026-12-03',
+                processedDate: '2026-12-03',
+                originalAmount: -50,
+                originalCurrency: 'ILS',
+                chargedAmount: -50,
+                chargedCurrency: 'ILS',
+                description: 'חנות אנונימית בעמ',
+                status: 'completed',
+              },
+              {
+                type: 'normal',
+                identifier: 'unk-2',
+                date: '2026-12-04',
+                processedDate: '2026-12-04',
+                originalAmount: -60,
+                originalCurrency: 'ILS',
+                chargedAmount: -60,
+                chargedCurrency: 'ILS',
+                description: 'חנות אנונימית בעמ',
+                status: 'completed',
+              },
+            ],
+          },
+        ],
+      }),
     )
-    unsub()
+
+    const initialTxns = await caller.ledger.listTransactions({})
+    const shuf1 = initialTxns.find((t) => t.chargedAmount === -100)!
+    const unk1 = initialTxns.find((t) => t.chargedAmount === -50)!
+
+    await caller.ledger.updateTransactionHousehold({
+      transactionId: shuf1.id,
+      category: 'קניות ובית',
+      applyToSimilar: true,
+    })
+    await caller.ledger.updateTransactionHousehold({
+      transactionId: unk1.id,
+      category: 'פנאי וחופשות',
+      applyToSimilar: true,
+    })
+
+    const rules = await caller.ledger.listCategoryRules()
+    expect(rules).toHaveLength(2)
+
+    for (const rule of rules) {
+      await caller.ledger.deleteCategoryRule({ ruleId: rule.id })
+    }
+
+    const afterTxns = await caller.ledger.listTransactions({})
+    const shuf1After = afterTxns.find((t) => t.id === shuf1.id)!
+    const shuf2After = afterTxns.find((t) => t.chargedAmount === -80)!
+    const unk2After = afterTxns.find((t) => t.chargedAmount === -60)!
+
+    // Manual override on shuf1 is preserved, while stale rule source is cleared
+    expect(shuf1After.household?.category).toBe('קניות ובית')
+    expect(shuf1After.autoCategorySource).toBe('heuristic')
+
+    // Non-override shuf2 immediately reverts to heuristic ('מזון וסופר')
+    expect(shuf2After.household).toBeUndefined()
+    expect(shuf2After.autoCategory).toBe('מזון וסופר')
+    expect(shuf2After.autoCategorySource).toBe('heuristic')
+
+    // Non-override unknown merchant reverts to uncategorized
+    expect(unk2After.household).toBeUndefined()
+    expect(unk2After.autoCategory).toBeUndefined()
+    expect(unk2After.autoCategorySource).toBeUndefined()
+  })
+
+  it('computes SQL-backed monthly spending summary across >150 rows with refund netting and income/transfer exclusion', async () => {
+    const { caller } = setup()
+
+    // Create 160 grocery transactions of -10 ILS each (= 1600 ILS) in 2026-12
+    const bulkGroceries = Array.from({ length: 160 }, (_, idx) => ({
+      type: 'normal' as const,
+      identifier: `groc-${idx}`,
+      date: `2026-12-${String((idx % 28) + 1).padStart(2, '0')}`,
+      processedDate: `2026-12-${String((idx % 28) + 1).padStart(2, '0')}`,
+      originalAmount: -10,
+      originalCurrency: 'ILS',
+      chargedAmount: -10,
+      chargedCurrency: 'ILS',
+      description: `שופרסל סניף ${idx}`,
+      status: 'completed' as const,
+    }))
+
+    await caller.sync.ingestBankBatch(
+      makeBankPayload({
+        batchId: 'batch-monthly-summary',
+        accounts: [
+          {
+            accountNumber: '12-345-67890',
+            currency: 'ILS',
+            balance: 20000,
+            txns: [
+              ...bulkGroceries,
+              // Refund of +100 ILS in groceries -> net groceries = 1500 ILS
+              {
+                type: 'normal',
+                identifier: 'groc-refund',
+                date: '2026-12-15',
+                processedDate: '2026-12-15',
+                originalAmount: 100,
+                originalCurrency: 'ILS',
+                chargedAmount: 100,
+                chargedCurrency: 'ILS',
+                description: 'שופרסל זיכוי',
+                status: 'completed',
+              },
+              // Income (should be excluded from spending)
+              {
+                type: 'normal',
+                identifier: 'salary-dec',
+                date: '2026-12-01',
+                processedDate: '2026-12-01',
+                originalAmount: 15000,
+                originalCurrency: 'ILS',
+                chargedAmount: 15000,
+                chargedCurrency: 'ILS',
+                description: 'משכורת חודשית',
+                status: 'completed',
+              },
+              // Transfer / credit-card settlement (excluded from spending)
+              {
+                type: 'normal',
+                identifier: 'cc-settle',
+                date: '2026-12-10',
+                processedDate: '2026-12-10',
+                originalAmount: -4500,
+                originalCurrency: 'ILS',
+                chargedAmount: -4500,
+                chargedCurrency: 'ILS',
+                description: 'חיוב כרטיס אשראי ישראכרט',
+                status: 'completed',
+              },
+              // Uncategorized expense (-75.5) and uncategorized deposit (+500)
+              {
+                type: 'normal',
+                identifier: 'uncat-exp',
+                date: '2026-12-12',
+                processedDate: '2026-12-12',
+                originalAmount: -75.5,
+                originalCurrency: 'ILS',
+                chargedAmount: -75.5,
+                chargedCurrency: 'ILS',
+                description: 'עסק מקומי קטן',
+                status: 'completed',
+              },
+              {
+                type: 'normal',
+                identifier: 'uncat-inc',
+                date: '2026-12-12',
+                processedDate: '2026-12-12',
+                originalAmount: 500,
+                originalCurrency: 'ILS',
+                chargedAmount: 500,
+                chargedCurrency: 'ILS',
+                description: 'הפקדה כללית',
+                status: 'completed',
+              },
+              // Previous month transaction (must not be counted in 2026-12)
+              {
+                type: 'normal',
+                identifier: 'nov-exp',
+                date: '2026-11-28',
+                processedDate: '2026-11-28',
+                originalAmount: -999,
+                originalCurrency: 'ILS',
+                chargedAmount: -999,
+                chargedCurrency: 'ILS',
+                description: 'שופרסל נובמבר',
+                status: 'completed',
+              },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const summary = await caller.ledger.getMonthlySpendingSummary({
+      month: '2026-12',
+    })
+    expect(summary.monthKey).toBe('2026-12')
+    expect(summary.monthLabel).toContain('2026')
+    expect(summary.totalSpent).toBe(1575.5)
+    expect(summary.uncategorizedSpent).toBe(75.5)
+    expect(summary.topCategories).toEqual([
+      { category: 'מזון וסופר', amount: 1500, count: 161 },
+      { category: 'ללא קטגוריה', amount: 75.5, count: 1 },
+    ])
   })
 })

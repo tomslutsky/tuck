@@ -18,10 +18,10 @@ interface MockKeychainHarness {
   store: MacOsKeychainStore
   spawnCalls: Array<{
     binary: string
-    args: readonly string[]
+    args: ReadonlyArray<string>
     stdinText: string
   }>
-  execCalls: Array<{ binary: string; args: readonly string[] }>
+  execCalls: Array<{ binary: string; args: ReadonlyArray<string> }>
   backingMap: Map<string, string>
 }
 
@@ -30,12 +30,12 @@ function createMockKeychainHarness(service = DEFAULT_KEYCHAIN_SERVICE): MockKeyc
   const spawnCalls: MockKeychainHarness['spawnCalls'] = []
   const execCalls: MockKeychainHarness['execCalls'] = []
 
-  const spawnFn = ((binary: string, args: readonly string[]) => {
+  const spawnFn = ((binary: string, args: ReadonlyArray<string>) => {
     const child = new EventEmitter() as ChildProcess
     const stdin = new PassThrough()
     const stdout = new PassThrough()
     const stderr = new PassThrough()
-    const chunks: Buffer[] = []
+    const chunks: Array<Buffer> = []
 
     stdin.on('data', (chunk: Buffer | string) => {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))

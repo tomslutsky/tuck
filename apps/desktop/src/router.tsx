@@ -11,6 +11,7 @@ import { CategoryRulesView } from '~/components/CategoryRulesView'
 import { EquityView } from '~/components/EquityView'
 import { LedgerView } from '~/components/LedgerView'
 import { OverviewView } from '~/components/OverviewView'
+import { PensionView } from '~/components/PensionView'
 import { PortfolioView } from '~/components/PortfolioView'
 import { SourcesView } from '~/components/SourcesView'
 import { WorkspaceShell } from '~/components/WorkspaceShell'
@@ -101,6 +102,12 @@ const equityRoute = createRoute({
   component: EquityView,
 })
 
+const pensionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pension',
+  component: PensionView,
+})
+
 const sourcesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sources',
@@ -129,6 +136,7 @@ const routeTree = rootRoute.addChildren([
   rulesRoute,
   investmentsRoute,
   equityRoute,
+  pensionRoute,
   sourcesRoute,
   providerRoute,
   settingsRoute,

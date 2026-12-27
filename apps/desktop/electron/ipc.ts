@@ -5,8 +5,6 @@ import type {
   RawIngestionProvider,
   RunSyncOptions,
   RunSyncResult,
-  SignInAndProvisionOptions,
-  SignInAndProvisionResult,
   SyncPlanResponse,
   SyncProgressEvent,
   TestCredentialsResult,
@@ -30,10 +28,6 @@ export type {
 export const IPC_CHANNELS = {
   listProviders: 'collector:listProviders',
   getConfigStatus: 'collector:getConfigStatus',
-  saveIngestConfig: 'collector:saveIngestConfig',
-  signInAndProvisionKey: 'collector:signInAndProvisionKey',
-  connectViaBrowser: 'collector:connectViaBrowser',
-  deleteIngestConfig: 'collector:deleteIngestConfig',
   saveProviderCredentials: 'collector:saveProviderCredentials',
   testProviderCredentials: 'collector:testProviderCredentials',
   deleteProviderCredentials: 'collector:deleteProviderCredentials',
@@ -50,22 +44,9 @@ export const IPC_CHANNELS = {
 
 export type RendererRunSyncOptions = Omit<RunSyncOptions, 'onProgress'>
 
-export interface ConnectViaBrowserOptions {
-  appUrl?: string
-  deviceLabel?: string
-}
-
 export interface FamFinBridge {
   listProviders: () => Promise<Array<ProviderDescriptor>>
   getConfigStatus: () => Promise<KeychainConfigStatus>
-  saveIngestConfig: (config: { token: string; url: string }) => Promise<void>
-  signInAndProvisionKey: (
-    options: SignInAndProvisionOptions,
-  ) => Promise<SignInAndProvisionResult>
-  connectViaBrowser: (
-    options?: ConnectViaBrowserOptions,
-  ) => Promise<SignInAndProvisionResult>
-  deleteIngestConfig: () => Promise<void>
   saveProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,

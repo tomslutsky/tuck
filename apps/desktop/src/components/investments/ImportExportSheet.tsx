@@ -1,19 +1,23 @@
 import { useRef, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
-import { AlertCircle, CheckCircle2, FileUp } from 'lucide-react'
+import { cn } from 'cn'
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileSpreadsheet,
+  FileText,
+  FileUp,
+  X,
+} from 'lucide-react'
 import { z } from 'zod'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
 } from '~/components/ui/field'
-import { Input } from '~/components/ui/input'
 import {
   Sheet,
   SheetClose,
@@ -25,16 +29,15 @@ import {
 } from '~/components/ui/sheet'
 import { Spinner } from '~/components/ui/spinner'
 import { Textarea } from '~/components/ui/textarea'
-import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
 import { useUploadInvestmentExport } from '~/lib/trpc'
 import { Num } from './shared'
 
 export type ImportProvider = 'ibkr' | 'schwab'
-type ImportFormat = 'auto' | 'xml' | 'json' | 'csv'
+type ImportFormat = 'auto' | 'xml' | 'json' | 'csv' | 'xlsx'
 
 const importSchema = z.object({
   provider: z.enum(['ibkr', 'schwab']),
-  format: z.enum(['auto', 'xml', 'json', 'csv']),
+  format: z.enum(['auto', 'xml', 'json', 'csv', 'xlsx']),
   content: z.string().trim().min(1, 'בחרו קובץ או הדביקו את תוכנו'),
 })
 
@@ -47,10 +50,66 @@ type Receipt = {
   provider: ImportProvider
 }
 
+type SelectedFileMeta = {
+  name: string
+  sizeLabel: string
+}
+
 interface ImportExportSheetProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   defaultProvider?: ImportProvider
+}
+
+const PROVIDER_COPY: Record<
+  ImportProvider,
+  {
+    title: string
+    description: string
+    accept: string
+    extensions: ReadonlyArray<string>
+    dropTitle: string
+    dropHint: string
+    fileLabel: string
+    invalidExtensionError: string
+    submitError: string
+  }
+> = {
+  schwab: {
+    title: 'ייבוא מ־Schwab',
+    description:
+      'ייצאו את קובץ ה־Excel (.xlsx) מ־Schwab Equity Award Center (Equity Details) וגררו אותו לכאן — כולל מענקים ולוחות הבשלה עתידיים.',
+    accept: '.xlsx,.json,.csv',
+    extensions: ['.xlsx', '.json', '.csv'],
+    dropTitle: 'גררו קובץ לכאן או לחצו לבחירה',
+    dropHint: 'קובץ .xlsx מ־Schwab EAC (נתמכים גם .json ו־.csv)',
+    fileLabel: 'קובץ יצוא מ־Schwab',
+    invalidExtensionError:
+      'סוג קובץ לא נתמך. בחרו קובץ .xlsx, .json או .csv מ־Schwab.',
+    submitError:
+      'לא הצלחנו לקרוא את הקובץ. ודאו שזה קובץ יצוא תקין מ־Schwab (.xlsx, .json או .csv).',
+  },
+  ibkr: {
+    title: 'ייבוא מ־IBKR',
+    description:
+      'העלו דוח Flex בפורמט XML מ־Interactive Brokers. קובץ שכבר נקלט מזוהה ולא נספר פעמיים.',
+    accept: '.xml',
+    extensions: ['.xml'],
+    dropTitle: 'גררו קובץ XML לכאן או לחצו לבחירה',
+    dropHint: 'דוח Flex בפורמט .xml מ־Interactive Brokers',
+    fileLabel: 'קובץ Flex XML',
+    invalidExtensionError: 'סוג קובץ לא נתמך. בחרו קובץ .xml מ־IBKR.',
+    submitError:
+      'לא הצלחנו לקרוא את הקובץ. ודאו שזה דוח Flex תקין בפורמט XML.',
+  },
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+  const kb = Math.max(1, Math.round(bytes / 1024))
+  return `${kb.toLocaleString('he-IL')} KB`
 }
 
 export function ImportExportSheet({
@@ -58,15 +117,14 @@ export function ImportExportSheet({
   onOpenChange,
   defaultProvider = 'ibkr',
 }: ImportExportSheetProps) {
+  const copy = PROVIDER_COPY[defaultProvider]
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="flex flex-col gap-0 sm:max-w-md">
         <SheetHeader className="border-b pe-12">
-          <SheetTitle>ייבוא קובץ השקעות</SheetTitle>
-          <SheetDescription>
-            דוח Flex מ־IBKR או יצוא מ־Schwab Equity Award Center. קובץ שכבר
-            נקלט מזוהה ולא נספר פעמיים.
-          </SheetDescription>
+          <SheetTitle>{copy.title}</SheetTitle>
+          <SheetDescription>{copy.description}</SheetDescription>
         </SheetHeader>
         {open && (
           <ImportForm
@@ -87,10 +145,14 @@ function ImportForm({
   defaultProvider: ImportProvider
   onDone: () => void
 }) {
+  const copy = PROVIDER_COPY[defaultProvider]
   const uploadInvestmentExport = useUploadInvestmentExport()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [inputMode, setInputMode] = useState<'file' | 'paste'>('file')
-  const [fileLabel, setFileLabel] = useState<string | null>(null)
+  const [selectedFile, setSelectedFile] = useState<SelectedFileMeta | null>(
+    null,
+  )
+  const [isDragging, setIsDragging] = useState(false)
   const [receipt, setReceipt] = useState<Receipt | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
@@ -106,13 +168,13 @@ function ImportForm({
       setReceipt(null)
       try {
         const format =
-          value.provider === 'ibkr'
+          defaultProvider === 'ibkr'
             ? 'xml'
             : value.format === 'auto'
               ? undefined
               : value.format
         const result = await uploadInvestmentExport.mutateAsync({
-          provider: value.provider,
+          provider: defaultProvider,
           format,
           content: value.content,
         })
@@ -122,45 +184,71 @@ function ImportForm({
           updated: result.updated,
           unchanged: result.unchanged,
           accountsUpdated: result.accountsUpdated,
-          provider: value.provider,
+          provider: defaultProvider,
         })
-        form.setFieldValue('content', '')
-        setFileLabel(null)
-        if (fileInputRef.current) fileInputRef.current.value = ''
+        clearFileSelection()
       } catch {
-        setSubmitError(
-          value.provider === 'ibkr'
-            ? 'לא הצלחנו לקרוא את הקובץ. ודאו שזה דוח Flex בפורמט XML.'
-            : 'לא הצלחנו לקרוא את הקובץ. ודאו שזה יצוא JSON או CSV מ־Schwab.',
-        )
+        setSubmitError(copy.submitError)
       }
     },
   })
+
+  function clearFileSelection() {
+    form.setFieldValue('content', '')
+    form.setFieldValue('format', defaultProvider === 'ibkr' ? 'xml' : 'auto')
+    setSelectedFile(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
 
   async function handleFile(file: File | undefined) {
     if (!file) return
     setSubmitError(null)
     setReceipt(null)
+
+    const lower = file.name.toLowerCase()
+    const isAllowed = copy.extensions.some((ext) => lower.endsWith(ext))
+    if (!isAllowed) {
+      clearFileSelection()
+      setSubmitError(copy.invalidExtensionError)
+      return
+    }
+
     try {
+      setSelectedFile({
+        name: file.name,
+        sizeLabel: formatFileSize(file.size),
+      })
+
+      if (defaultProvider === 'schwab' && lower.endsWith('.xlsx')) {
+        const buffer = await file.arrayBuffer()
+        const bytes = new Uint8Array(buffer)
+        let binary = ''
+        for (let i = 0; i < bytes.length; i++) {
+          binary += String.fromCharCode(bytes[i])
+        }
+        form.setFieldValue('format', 'xlsx')
+        form.setFieldValue('content', btoa(binary))
+        return
+      }
+
       const text = await file.text()
       form.setFieldValue('content', text)
-      const kb = Math.max(1, Math.round(file.size / 1024))
-      setFileLabel(`${file.name} · ${kb.toLocaleString('he-IL')} KB`)
-      const lower = file.name.toLowerCase()
-      if (lower.endsWith('.xml')) {
-        form.setFieldValue('provider', 'ibkr')
+      if (defaultProvider === 'ibkr') {
         form.setFieldValue('format', 'xml')
       } else if (lower.endsWith('.json')) {
-        form.setFieldValue('provider', 'schwab')
         form.setFieldValue('format', 'json')
       } else if (lower.endsWith('.csv')) {
-        form.setFieldValue('provider', 'schwab')
         form.setFieldValue('format', 'csv')
+      } else {
+        form.setFieldValue('format', 'auto')
       }
     } catch {
-      setSubmitError('הדפדפן לא הצליח לקרוא את הקובץ.')
+      clearFileSelection()
+      setSubmitError('לא הצלחנו לקרוא את הקובץ. נסו לבחור אותו שוב.')
     }
   }
+
+  const FileIcon = defaultProvider === 'schwab' ? FileSpreadsheet : FileText
 
   return (
     <>
@@ -178,7 +266,7 @@ function ImportForm({
             <CheckCircle2 />
             <AlertTitle>
               {receipt.status === 'ingested'
-                ? 'הקובץ נקלט'
+                ? 'הקובץ נקלט בהצלחה'
                 : receipt.status === 'duplicate'
                   ? 'הקובץ הזה כבר נקלט בעבר'
                   : 'קובץ אחר כבר נקלט עם אותו מזהה'}
@@ -188,10 +276,9 @@ function ImportForm({
                 <span>
                   {receipt.provider === 'ibkr' ? 'חשבונות' : 'מענקים'}:{' '}
                   <Num>{receipt.accountsUpdated.toLocaleString('he-IL')}</Num> ·
-                  רשומות חדשות:{' '}
-                  <Num>{receipt.inserted.toLocaleString('he-IL')}</Num> ·
-                  עודכנו: <Num>{receipt.updated.toLocaleString('he-IL')}</Num>{' '}
-                  · ללא שינוי:{' '}
+                  חדשים: <Num>{receipt.inserted.toLocaleString('he-IL')}</Num> ·
+                  עודכנו: <Num>{receipt.updated.toLocaleString('he-IL')}</Num> ·
+                  ללא שינוי:{' '}
                   <Num>{receipt.unchanged.toLocaleString('he-IL')}</Num>
                 </span>
               ) : (
@@ -210,96 +297,118 @@ function ImportForm({
         >
           <FieldGroup>
             <form.Field
-              name="provider"
-              children={(field) => (
-                <FieldSet>
-                  <FieldLegend variant="label">מקור הקובץ</FieldLegend>
-                  <ToggleGroup
-                    variant="outline"
-                    className="w-full"
-                    value={[field.state.value]}
-                    onValueChange={(vals) => {
-                      const next = vals[0]
-                      if (next === 'ibkr' || next === 'schwab') {
-                        field.handleChange(next)
-                        form.setFieldValue(
-                          'format',
-                          next === 'ibkr' ? 'xml' : 'auto',
-                        )
-                      }
-                    }}
-                  >
-                    <ToggleGroupItem value="ibkr" className="flex-1">
-                      IBKR · Flex XML
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="schwab" className="flex-1">
-                      Schwab · JSON / CSV
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                </FieldSet>
-              )}
-            />
-
-            <form.Subscribe
-              selector={(state) => state.values.provider}
-              children={(provider) =>
-                provider === 'schwab' ? (
-                  <form.Field
-                    name="format"
-                    children={(field) => (
-                      <FieldSet>
-                        <FieldLegend variant="label">פורמט</FieldLegend>
-                        <ToggleGroup
-                          variant="outline"
-                          size="sm"
-                          value={[field.state.value]}
-                          onValueChange={(vals) => {
-                            const next = vals[0]
-                            if (
-                              next === 'auto' ||
-                              next === 'json' ||
-                              next === 'csv'
-                            ) {
-                              field.handleChange(next)
-                            }
-                          }}
-                        >
-                          <ToggleGroupItem value="auto">זיהוי אוטומטי</ToggleGroupItem>
-                          <ToggleGroupItem value="json">JSON</ToggleGroupItem>
-                          <ToggleGroupItem value="csv">CSV</ToggleGroupItem>
-                        </ToggleGroup>
-                      </FieldSet>
-                    )}
-                  />
-                ) : null
-              }
-            />
-
-            <form.Field
               name="content"
               children={(field) => {
                 const isInvalid =
                   field.state.meta.isTouched && !field.state.meta.isValid
                 return inputMode === 'file' ? (
                   <Field data-invalid={isInvalid || undefined}>
-                    <FieldLabel htmlFor="investment-import-file">קובץ</FieldLabel>
-                    <Input
+                    <FieldLabel htmlFor="investment-import-file">
+                      {copy.fileLabel}
+                    </FieldLabel>
+
+                    <input
                       ref={fileInputRef}
                       id="investment-import-file"
                       type="file"
-                      accept=".xml,.json,.csv"
+                      accept={copy.accept}
+                      className="sr-only"
                       aria-invalid={isInvalid || undefined}
                       onChange={(e) => void handleFile(e.target.files?.[0])}
                     />
-                    <FieldDescription>
-                      {fileLabel ? (
-                        <span dir="ltr" className="inline-block">
-                          {fileLabel}
-                        </span>
-                      ) : (
-                        'הקובץ נקרא בדפדפן, נשמר כמקור ומעובד בשרת.'
+
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-label={copy.dropTitle}
+                      onClick={() => fileInputRef.current?.click()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          fileInputRef.current?.click()
+                        }
+                      }}
+                      onDragEnter={(e) => {
+                        e.preventDefault()
+                        setIsDragging(true)
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault()
+                        if (!isDragging) setIsDragging(true)
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault()
+                        if (
+                          !e.currentTarget.contains(e.relatedTarget as Node)
+                        ) {
+                          setIsDragging(false)
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        setIsDragging(false)
+                        void handleFile(e.dataTransfer.files?.[0])
+                      }}
+                      className={cn(
+                        'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        isDragging
+                          ? 'border-primary bg-primary/5'
+                          : selectedFile
+                            ? 'border-border bg-muted/40 hover:bg-muted/60'
+                            : 'border-border/80 bg-muted/20 hover:border-muted-foreground/50 hover:bg-muted/40',
+                        isInvalid && 'border-destructive',
                       )}
-                    </FieldDescription>
+                    >
+                      {selectedFile ? (
+                        <>
+                          <div className="flex size-10 items-center justify-center rounded-lg bg-background shadow-xs ring-1 ring-border">
+                            <FileIcon className="size-5 text-foreground" />
+                          </div>
+                          <div className="flex max-w-full flex-col items-center gap-0.5">
+                            <span
+                              dir="ltr"
+                              className="max-w-full truncate text-sm font-medium text-foreground"
+                            >
+                              {selectedFile.name}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="text-xs text-muted-foreground tabular-nums"
+                            >
+                              {selectedFile.sizeLabel}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            className="mt-1"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              clearFileSelection()
+                            }}
+                          >
+                            <X data-icon="inline-start" />
+                            החלפת קובץ
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex size-10 items-center justify-center rounded-lg bg-background shadow-xs ring-1 ring-border">
+                            <FileUp className="size-5 text-muted-foreground" />
+                          </div>
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-sm font-medium text-foreground">
+                              {copy.dropTitle}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {copy.dropHint}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
                     {isInvalid && <FieldError errors={field.state.meta.errors} />}
                   </Field>
                 ) : (
@@ -328,13 +437,12 @@ function ImportForm({
               className="self-start px-0"
               onClick={() => {
                 setInputMode((m) => (m === 'file' ? 'paste' : 'file'))
-                setFileLabel(null)
-                form.setFieldValue('content', '')
+                clearFileSelection()
               }}
             >
               {inputMode === 'file'
                 ? 'אין קובץ? הדביקו את התוכן ידנית'
-                : 'חזרה לבחירת קובץ'}
+                : 'חזרה להעלאת קובץ'}
             </Button>
           </FieldGroup>
         </form>

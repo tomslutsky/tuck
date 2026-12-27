@@ -7,6 +7,7 @@ import {
   PlugZap,
   RefreshCw,
   Settings2,
+  Shield,
   TrendingUp,
 } from 'lucide-react'
 import { IbkrConnectionSheet } from '~/components/investments/IbkrConnectionSheet'
@@ -14,6 +15,7 @@ import {
   ImportExportSheet
 
 } from '~/components/investments/ImportExportSheet'
+import { MaslekaImportSheet } from '~/components/investments/MaslekaImportSheet'
 import {
   PageHeader,
   StatusDot,
@@ -64,11 +66,15 @@ import {
   formatRelativeTime,
   formatTimestamp,
 } from '~/lib/format'
-import { useIbkrConnection, usePortfolioOverview } from '~/lib/trpc'
+import {
+  useIbkrConnection,
+  usePensionOverview,
+  usePortfolioOverview,
+} from '~/lib/trpc'
 import { DashboardPage as LocalBankSyncSection } from '~/routes/DashboardPage'
 import type {ImportProvider} from '~/components/investments/ImportExportSheet';
 
-type KindFilter = 'all' | 'bank' | 'brokerage' | 'equity'
+type KindFilter = 'all' | 'bank' | 'brokerage' | 'equity' | 'pension'
 
 const TABLE_EDGE_PADDING =
   '[&_td:first-child]:ps-4 [&_td:last-child]:pe-4 [&_th:first-child]:ps-4 [&_th:last-child]:pe-4'
@@ -77,6 +83,7 @@ const PAYLOAD_KIND_LABELS: Record<string, string> = {
   bank: 'בנקים וכרטיסים',
   brokerage: 'ברוקראז׳',
   equity: 'מניות עובדים',
+  pension: 'פנסיה וגמל',
 }
 
 const TRANSPORT_LABELS: Record<string, string> = {
@@ -99,16 +106,23 @@ const RECONCILIATION_META: Record<
 export function SourcesView() {
   const { data: overview } = usePortfolioOverview()
   const { data: connection } = useIbkrConnection()
+  const { data: pension } = usePensionOverview()
   const ibkr = useIbkrSync()
 
   const [connectionOpen, setConnectionOpen] = useState(false)
   const [importProvider, setImportProvider] = useState<ImportProvider>('ibkr')
   const [importOpen, setImportOpen] = useState(false)
+  const [maslekaOpen, setMaslekaOpen] = useState(false)
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
 
   const isConnected = Boolean(connection?.hasToken)
   const isBusy = ibkr.isSyncing || connection?.lastSyncStatus === 'running'
   const ibkrStatus = describeIbkrStatus(connection, ibkr.isSyncing)
+
+  const lastSchwabBatch = useMemo(
+    () => overview?.recentBatches.find((b) => b.provider === 'schwab'),
+    [overview],
+  )
 
   const filteredBatches = useMemo(() => {
     if (!overview) return []
@@ -241,20 +255,24 @@ export function SourcesView() {
                       מענקים
                     </Badge>
                   )}
+                  {lastSchwabBatch && (
+                    <Badge variant="outline">
+                      <StatusDot tone="ok" />
+                      <span title={formatTimestamp(lastSchwabBatch.receivedAt)}>
+                        יובא {formatRelativeTime(lastSchwabBatch.receivedAt)}
+                      </span>
+                    </Badge>
+                  )}
                 </ItemTitle>
                 <ItemDescription>
-                  ייבוא קובץ JSON או CSV מ־Schwab, או ניהול ידני של מענקים
-                  ותאריכי שחרור סעיף 102.
+                  ייצאו את קובץ ה־Excel (.xlsx) מ־Schwab EAC (Equity Details)
+                  וגררו אותו לכאן — כולל את כל המענקים ולוחות ההבשלה העתידיים.
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openImport('schwab')}
-                >
+                <Button size="sm" onClick={() => openImport('schwab')}>
                   <FileUp data-icon="inline-start" />
-                  ייבוא JSON / CSV
+                  ייבוא מ־Schwab
                 </Button>
                 <Button
                   variant="ghost"
@@ -263,6 +281,50 @@ export function SourcesView() {
                   render={<Link to="/equity" />}
                 >
                   למענקים
+                </Button>
+              </ItemActions>
+            </Item>
+
+            <ItemSeparator />
+
+            <Item variant="muted">
+              <ItemMedia variant="icon">
+                <Shield className="text-muted-foreground" />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>
+                  <span>המסלקה הפנסיונית · SwiftNess</span>
+                  {pension && pension.accounts.length > 0 && (
+                    <Badge variant="secondary" className="tabular-nums">
+                      {pension.accounts.length.toLocaleString('he-IL')} תוכניות
+                    </Badge>
+                  )}
+                  {pension?.lastImportedAt && (
+                    <Badge variant="outline">
+                      <StatusDot tone="ok" />
+                      <span title={formatTimestamp(pension.lastImportedAt)}>
+                        יובא {formatRelativeTime(pension.lastImportedAt)}
+                      </span>
+                    </Badge>
+                  )}
+                </ItemTitle>
+                <ItemDescription>
+                  גררו את קובצי ה־XML מהתיקייה שחולצה מ־SwiftNess — פנסיה,
+                  קרנות השתלמות, גמל להשקעה, דמי ניהול ותאריכי נזילות.
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button size="sm" onClick={() => setMaslekaOpen(true)}>
+                  <FileUp data-icon="inline-start" />
+                  ייבוא מהמסלקה
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  nativeButton={false}
+                  render={<Link to="/pension" />}
+                >
+                  לפנסיה וגמל
                 </Button>
               </ItemActions>
             </Item>
@@ -290,7 +352,8 @@ export function SourcesView() {
                   next === 'all' ||
                   next === 'bank' ||
                   next === 'brokerage' ||
-                  next === 'equity'
+                  next === 'equity' ||
+                  next === 'pension'
                 ) {
                   setKindFilter(next)
                 }
@@ -300,6 +363,7 @@ export function SourcesView() {
               <ToggleGroupItem value="bank">בנקים</ToggleGroupItem>
               <ToggleGroupItem value="brokerage">ברוקראז׳</ToggleGroupItem>
               <ToggleGroupItem value="equity">מניות עובדים</ToggleGroupItem>
+              <ToggleGroupItem value="pension">פנסיה וגמל</ToggleGroupItem>
             </ToggleGroup>
           </CardAction>
         </CardHeader>
@@ -391,6 +455,8 @@ export function SourcesView() {
         onOpenChange={setImportOpen}
         defaultProvider={importProvider}
       />
+
+      <MaslekaImportSheet open={maslekaOpen} onOpenChange={setMaslekaOpen} />
     </div>
   )
 }
