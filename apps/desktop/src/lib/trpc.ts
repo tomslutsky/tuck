@@ -14,6 +14,7 @@ import type {
   AppRouter,
   CategoryRuleDto,
   IbkrConnectionDto,
+  MonthlyCashFlowDto,
   MonthlySpendingSummaryDto,
   PensionOverviewDto,
   TransactionItemDto,
@@ -161,6 +162,9 @@ export const backendKeys = {
   pension: ['backend', 'pension'] as const,
   monthlySpending: (month?: string) =>
     ['backend', 'monthlySpending', month ?? 'current'] as const,
+  monthlyCashFlow: (month?: string) =>
+    ['backend', 'monthlyCashFlow', month ?? 'current'] as const,
+  cashflowEarmarks: ['backend', 'cashflowEarmarks'] as const,
 }
 
 /**
@@ -315,6 +319,61 @@ export function useMonthlySpendingSummary(month?: string) {
   })
 }
 
+export function useMonthlyCashFlow(month?: string) {
+  return useQuery<MonthlyCashFlowDto>({
+    queryKey: backendKeys.monthlyCashFlow(month),
+    queryFn: () => trpc.cashflow.getMonthlyCashFlow.query({ month }),
+    staleTime: Infinity,
+  })
+}
+
+export function useCashflowEarmarks() {
+  return useQuery({
+    queryKey: backendKeys.cashflowEarmarks,
+    queryFn: () => trpc.cashflow.listEarmarks.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useUpdateCashflowSettings() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.cashflow.updateSettings.mutate>[0],
+    ) => trpc.cashflow.updateSettings.mutate(input),
+  })
+}
+
+export function useSetCategoryTarget() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.cashflow.setCategoryTarget.mutate>[0],
+    ) => trpc.cashflow.setCategoryTarget.mutate(input),
+  })
+}
+
+export function useUpsertCashflowEarmark() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.cashflow.upsertEarmark.mutate>[0],
+    ) => trpc.cashflow.upsertEarmark.mutate(input),
+  })
+}
+
+export function useSetEarmarkMonthOverride() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.cashflow.setEarmarkMonthOverride.mutate>[0],
+    ) => trpc.cashflow.setEarmarkMonthOverride.mutate(input),
+  })
+}
+
+export function useDeleteCashflowEarmark() {
+  return useMutation({
+    mutationFn: (earmarkId: string) =>
+      trpc.cashflow.deleteEarmark.mutate({ earmarkId }),
+  })
+}
+
 export function useUpdateTransactionHousehold() {
   return useMutation({
     mutationFn: (input: {
@@ -322,6 +381,8 @@ export function useUpdateTransactionHousehold() {
       category?: string
       notes?: string
       excluded?: boolean
+      oneOff?: boolean
+      earmarkId?: string | null
       applyToSimilar?: boolean
     }) => trpc.ledger.updateTransactionHousehold.mutate(input),
   })

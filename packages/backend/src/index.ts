@@ -1,6 +1,15 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createFileBlobStore, createInMemoryBlobStore } from './blobStore.ts'
+import {
+  deleteCashflowEarmark,
+  getMonthlyCashFlow,
+  listCashflowEarmarks,
+  setCategoryTarget,
+  setEarmarkMonthOverride,
+  updateCashflowSettings,
+  upsertCashflowEarmark,
+} from './cashflow.ts'
 import { createBackendDb } from './db.ts'
 import {
   fetchBoiRates,
@@ -70,6 +79,17 @@ import {
 } from './server.ts'
 import { computeSyncPlan } from './syncPlan.ts'
 import type { BlobStore } from './blobStore.ts'
+import type {
+  CashflowCategoryBreakdownDto,
+  CashflowEarmarkDto,
+  CashflowSettingsDto,
+  ExcludedItemSummaryDto,
+  MonthlyCashFlowDto,
+  OpenInstallmentDto,
+  UpcomingDebitDto,
+  UpdateCashflowSettingsInput,
+  UpsertCashflowEarmarkInput,
+} from './cashflow.ts'
 import type {
   BackendDatabase,
   BackendDrizzleDb,
@@ -151,6 +171,7 @@ export {
   defineMutation,
   defineQuery,
   deleteCategoryRule,
+  deleteCashflowEarmark,
   endpoint,
   ensureLocalHousehold,
   fetchBoiRates,
@@ -162,6 +183,7 @@ export {
   getIbkrConnection,
   getIbkrConnectionRecord,
   getLocalHousehold,
+  getMonthlyCashFlow,
   getMonthlySpendingSummary,
   getPensionOverview,
   getPortfolioOverview,
@@ -171,6 +193,7 @@ export {
   ingestSchwabCollection,
   InMemoryBackendSecretStore,
   listAccounts,
+  listCashflowEarmarks,
   listCategoryRules,
   listTrackedSymbols,
   listTransactions,
@@ -186,14 +209,18 @@ export {
   router,
   saveIbkrConnectionRow,
   saveSecret,
+  setCategoryTarget,
+  setEarmarkMonthOverride,
   storeGlobalBoiRates,
   storeSymbolPrices,
   toMinorUnits,
   toOptionalMinorUnits,
+  updateCashflowSettings,
   updateIbkrSyncState,
   updateTransactionHousehold,
   uploadInvestmentExport,
   uploadMaslekaXmls,
+  upsertCashflowEarmark,
   upsertEquityGrant,
 }
 
@@ -210,11 +237,15 @@ export type {
   BackendSecretStore,
   BlobStore,
   BoiRateQuote,
+  CashflowCategoryBreakdownDto,
+  CashflowEarmarkDto,
+  CashflowSettingsDto,
   CategoryRuleDto,
   ComputeSyncPlanInput,
   CreateBackendDbOptions,
   DedupKeyInput,
   EndpointContext,
+  ExcludedItemSummaryDto,
   FetchIbkrFlexXmlResult,
   HouseholdAnnotationDto,
   IbkrConnectionDto,
@@ -225,10 +256,12 @@ export type {
   ListTransactionsInput,
   ListTransactionsPageInput,
   LocalHousehold,
+  MonthlyCashFlowDto,
   MonthlySpendingCategoryDto,
   MonthlySpendingSummaryDto,
   MutationCtx,
   MutationDef,
+  OpenInstallmentDto,
   PensionAccountDto,
   PensionOverviewDto,
   PersistBrokerageBatchInput,
@@ -252,8 +285,11 @@ export type {
   TransactionPageCursor,
   TransactionPageResult,
   TransactionStatsInput,
+  UpcomingDebitDto,
+  UpdateCashflowSettingsInput,
   UpdateTransactionHouseholdInput,
   UploadMaslekaResult,
+  UpsertCashflowEarmarkInput,
 }
 
 export type AppRouterCaller = ReturnType<AppRouter['createCaller']>

@@ -33,6 +33,7 @@ import {
 } from '~/lib/format'
 import {
   useAccounts,
+  useMonthlyCashFlow,
   useMonthlySpendingSummary,
   usePensionOverview,
   usePortfolioOverview,
@@ -45,6 +46,7 @@ export function OverviewView() {
   const { data: stats } = useTransactionStats()
   const { data: recentTransactions } = useTransactions({ limit: 12 })
   const { data: monthBreakdown } = useMonthlySpendingSummary()
+  const { data: cashflow } = useMonthlyCashFlow()
   const { data: portfolio } = usePortfolioOverview()
   const { data: pension } = usePensionOverview()
 
@@ -488,8 +490,107 @@ export function OverviewView() {
 
       {/* Main 2-column Overview Grid */}
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Primary Column: This Month Spending + Recent Transactions */}
+        {/* Primary Column: Cash Flow Snapshot + This Month Spending + Recent Transactions */}
         <div className="flex flex-col gap-6 lg:col-span-7">
+          {cashflow && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+                <div className="flex flex-col gap-0.5">
+                  <CardTitle className="text-base">
+                    תזרים החודש · {cashflow.monthLabel}
+                  </CardTitle>
+                  <CardDescription>
+                    יום {cashflow.dayOfMonth} מתוך {cashflow.daysInMonth} (
+                    {cashflow.monthProgressPct}%) · לפי תאריך עסקה
+                  </CardDescription>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  render={<Link to="/cashflow" />}
+                >
+                  לתזרים המלא
+                  <ArrowLeft data-icon="inline-end" />
+                </Button>
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-3">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-xs text-muted-foreground">
+                    נשאר להוציא החודש
+                  </span>
+                  <span
+                    dir="ltr"
+                    className={
+                      cashflow.spending.remainingToSpend >= 0
+                        ? 'text-start text-lg font-semibold text-chart-4 tabular-nums'
+                        : 'text-start text-lg font-semibold text-destructive tabular-nums'
+                    }
+                  >
+                    {formatSignedCurrency(
+                      cashflow.spending.remainingToSpend,
+                      'ILS',
+                    )}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    ≈{' '}
+                    <span dir="ltr" className="tabular-nums">
+                      {formatCurrency(
+                        Math.max(0, cashflow.spending.remainingPerWeek),
+                        'ILS',
+                      )}
+                    </span>{' '}
+                    לשבוע
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-0.5 sm:border-s sm:ps-4">
+                  <span className="text-xs text-muted-foreground">
+                    הוצאות שוטפות מול הכנסות
+                  </span>
+                  <span
+                    dir="ltr"
+                    className="text-start text-lg font-semibold tabular-nums"
+                  >
+                    {formatCurrency(cashflow.spending.operating, 'ILS')}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    מתוך{' '}
+                    <span dir="ltr" className="tabular-nums">
+                      {formatCurrency(cashflow.income.expected, 'ILS')}
+                    </span>{' '}
+                    צפי הכנסות
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-0.5 sm:border-s sm:ps-4">
+                  <span className="text-xs text-muted-foreground">
+                    פנוי בעו״ש מעל הרצפה
+                  </span>
+                  <span
+                    dir="ltr"
+                    className={
+                      cashflow.forwardCash.freeAboveFloor >= 0
+                        ? 'text-start text-lg font-semibold text-foreground tabular-nums'
+                        : 'text-start text-lg font-semibold text-destructive tabular-nums'
+                    }
+                  >
+                    {formatSignedCurrency(
+                      cashflow.forwardCash.freeAboveFloor,
+                      'ILS',
+                    )}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    לאחר אשראי וייעודים (
+                    <span dir="ltr" className="tabular-nums">
+                      {formatCurrency(cashflow.forwardCash.lockedEarmarks, 'ILS')}
+                    </span>
+                    )
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div className="flex flex-col gap-0.5">

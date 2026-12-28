@@ -132,6 +132,8 @@ export const normalizedTransactions = sqliteTable(
     householdCategory: text('household_category'),
     householdNotes: text('household_notes'),
     householdExcluded: integer('household_excluded', { mode: 'boolean' }),
+    householdOneOff: integer('household_one_off', { mode: 'boolean' }),
+    householdEarmarkId: text('household_earmark_id'),
   },
   (table) => [
     uniqueIndex('uidx_txns_household_provider_acct_dedup').on(
@@ -486,6 +488,65 @@ export const pensionAccounts = sqliteTable(
     index('idx_pension_household_bucket').on(
       table.householdId,
       table.wealthBucket,
+    ),
+  ],
+)
+
+// ---------------------------------------------------------------------------
+// Monthly Cash Flow: Settings (with optional category targets) & Checking Earmarks
+// ---------------------------------------------------------------------------
+
+export const cashflowSettings = sqliteTable('cashflow_settings', {
+  householdId: text('household_id')
+    .primaryKey()
+    .references(() => households.id, { onDelete: 'cascade' }),
+  /** Minimum cash reserve to protect in checking (integer minor units). */
+  emergencyFloorMinor: integer('emergency_floor_minor').notNull().default(0),
+  /** Expected primary salary day of month (1..31). */
+  expectedSalaryDay: integer('expected_salary_day').notNull().default(10),
+  /** Optional explicit expected monthly income (minor units); null = 3m average. */
+  expectedMonthlyIncomeMinor: integer('expected_monthly_income_minor'),
+  /** Optional monthly target for total variable spending (minor units); null = 3m average. */
+  variableBudgetMinor: integer('variable_budget_minor'),
+  /** Optional monthly planned savings/investments transfer (minor units); null = 3m average. */
+  plannedSavingsMinor: integer('planned_savings_minor'),
+  /** Optional per-category monthly targets JSON map: Record<categoryLabel, targetMinor>. */
+  categoryTargetsJson: text('category_targets_json').notNull().default('{}'),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+export const cashflowEarmarks = sqliteTable(
+  'cashflow_earmarks',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Optional goal target in minor units (e.g. 30,000 ILS for a vacation). */
+    targetAmountMinor: integer('target_amount_minor'),
+    /** Optional target date ('YYYY-MM' or 'YYYY-MM-DD'). */
+    targetDate: text('target_date'),
+    /** Auto-accrued monthly contribution at the start of each month (minor units). */
+    monthlyContributionMinor: integer('monthly_contribution_minor')
+      .notNull()
+      .default(0),
+    /** Starting balance already set aside in checking prior to startMonth (minor units). */
+    initialBalanceMinor: integer('initial_balance_minor').notNull().default(0),
+    /** First month ('YYYY-MM') when monthlyContributionMinor starts accruing. */
+    startMonth: text('start_month').notNull(),
+    /** 'active' | 'paused' | 'completed' */
+    status: text('status').notNull().default('active'),
+    /** Optional per-month contribution overrides JSON map: Record<'YYYY-MM', amountMinor>. */
+    monthOverridesJson: text('month_overrides_json').notNull().default('{}'),
+    notes: text('notes'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_cf_earmarks_household_status').on(
+      table.householdId,
+      table.status,
     ),
   ],
 )

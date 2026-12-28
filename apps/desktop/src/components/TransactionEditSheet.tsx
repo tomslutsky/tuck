@@ -37,7 +37,10 @@ import {
   formatShortDate,
   formatSignedCurrency,
 } from '~/lib/format'
-import { useUpdateTransactionHousehold } from '~/lib/trpc'
+import {
+  useCashflowEarmarks,
+  useUpdateTransactionHousehold,
+} from '~/lib/trpc'
 import type { AutoCategorySource } from '@famfin/shared'
 
 export interface LedgerTransaction {
@@ -64,10 +67,13 @@ export interface LedgerTransaction {
     category?: string
     notes?: string
     excluded?: boolean
+    oneOff?: boolean
+    earmarkId?: string
   }
 }
 
 const NONE_CATEGORY = '__none__'
+const NONE_EARMARK = '__none__'
 
 const AUTO_CATEGORY_SOURCE_LABELS: Record<AutoCategorySource, string> = {
   rule: 'סיווג אוטומטי לפי כלל משק בית',
@@ -79,6 +85,8 @@ const householdOverlaySchema = z.object({
   category: z.string().max(80, 'עד 80 תווים'),
   notes: z.string().max(500, 'עד 500 תווים'),
   excluded: z.boolean(),
+  oneOff: z.boolean(),
+  earmarkId: z.string(),
   applyToSimilar: z.boolean(),
 })
 
@@ -92,6 +100,18 @@ export function TransactionEditSheet({
   onOpenChange,
 }: TransactionEditSheetProps) {
   const updateHousehold = useUpdateTransactionHousehold()
+  const { data: earmarks } = useCashflowEarmarks()
+
+  const earmarkItems = useMemo(
+    () => [
+      { value: NONE_EARMARK, label: 'ללא שיוך לייעוד (תזרים שוטף)' },
+      ...(earmarks ?? []).map((e) => ({
+        value: e.id,
+        label: e.name,
+      })),
+    ],
+    [earmarks],
+  )
 
   const initialCategory =
     transaction?.household?.category ??
@@ -124,6 +144,8 @@ export function TransactionEditSheet({
       notes: transaction?.household?.notes ?? '',
       excluded:
         transaction?.household?.excluded ?? transaction?.autoExcluded ?? false,
+      oneOff: transaction?.household?.oneOff ?? false,
+      earmarkId: transaction?.household?.earmarkId ?? NONE_EARMARK,
       applyToSimilar: false,
     },
     validators: {
@@ -140,6 +162,8 @@ export function TransactionEditSheet({
         category: normalizedCategory,
         notes: value.notes.trim() || undefined,
         excluded: value.excluded,
+        oneOff: value.oneOff,
+        earmarkId: value.earmarkId === NONE_EARMARK ? null : value.earmarkId,
         applyToSimilar: value.applyToSimilar,
       })
       onOpenChange(false)
@@ -353,6 +377,68 @@ export function TransactionEditSheet({
                             field.handleChange(Boolean(checked))
                           }
                         />
+                      </Field>
+                    )}
+                  />
+
+                  <Separator />
+
+                  <form.Field
+                    name="oneOff"
+                    children={(field) => (
+                      <Field orientation="horizontal">
+                        <div className="flex flex-1 flex-col gap-0.5">
+                          <FieldLabel htmlFor={field.name}>
+                            הוצאה חד־פעמית / לא תזרימית
+                          </FieldLabel>
+                          <FieldDescription>
+                            מוציאה מהתזרים החודשי השוטף ומממוצע 3 החודשים (למשל
+                            חופשה או רכישה גדולה מחסכונות), ונשארת מוצגת בנפרד.
+                          </FieldDescription>
+                        </div>
+                        <Switch
+                          id={field.name}
+                          checked={field.state.value}
+                          onCheckedChange={(checked) =>
+                            field.handleChange(Boolean(checked))
+                          }
+                        />
+                      </Field>
+                    )}
+                  />
+
+                  <Separator />
+
+                  <form.Field
+                    name="earmarkId"
+                    children={(field) => (
+                      <Field>
+                        <FieldLabel htmlFor={field.name}>
+                          ממומן מתוך ייעוד בעו״ש (מעטפה)
+                        </FieldLabel>
+                        <Select
+                          items={earmarkItems}
+                          value={field.state.value}
+                          onValueChange={(val) =>
+                            field.handleChange(val ?? NONE_EARMARK)
+                          }
+                        >
+                          <SelectTrigger id={field.name} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {earmarkItems.map((item) => (
+                                <SelectItem key={item.value} value={item.value}>
+                                  {item.label}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FieldDescription>
+                          משחרר כסף מהמעטפה שנצברה בלי לפוצץ את התזרים החודשי.
+                        </FieldDescription>
                       </Field>
                     )}
                   />

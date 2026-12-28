@@ -7,6 +7,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import { AccountsView } from '~/components/AccountsView'
+import { CashFlowView } from '~/components/CashFlowView'
 import { CategoryRulesView } from '~/components/CategoryRulesView'
 import { EquityView } from '~/components/EquityView'
 import { LedgerView } from '~/components/LedgerView'
@@ -42,17 +43,61 @@ const indexRoute = createRoute({
   component: OverviewView,
 })
 
+const cashflowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cashflow',
+  validateSearch: (search: Record<string, unknown>) =>
+    typeof search.month === 'string' && /^\d{4}-\d{2}$/.test(search.month)
+      ? { month: search.month }
+      : {},
+  component: function CashflowRouteComponent() {
+    const { month } = cashflowRoute.useSearch()
+    const navigate = useNavigate()
+    return (
+      <CashFlowView
+        month={month}
+        onMonthChange={(nextMonth) =>
+          void navigate({
+            to: '/cashflow',
+            search: { month: nextMonth },
+            replace: true,
+          })
+        }
+      />
+    )
+  },
+})
+
 const transactionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/transactions',
-  validateSearch: (search: Record<string, unknown>) =>
-    typeof search.account === 'string' ? { account: search.account } : {},
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...(typeof search.account === 'string' ? { account: search.account } : {}),
+    ...(typeof search.category === 'string'
+      ? { category: search.category }
+      : {}),
+    ...(typeof search.fromCashflow === 'string' &&
+    /^\d{4}-\d{2}$/.test(search.fromCashflow)
+      ? { fromCashflow: search.fromCashflow }
+      : {}),
+  }),
   component: function TransactionsRouteComponent() {
-    const { account } = transactionsRoute.useSearch()
+    const { account, category, fromCashflow } = transactionsRoute.useSearch()
     const navigate = useNavigate()
     return (
       <LedgerView
         initialAccountKey={account}
+        initialCategory={category}
+        fromCashflowMonth={fromCashflow}
+        onBackToCashflow={
+          fromCashflow
+            ? () =>
+                void navigate({
+                  to: '/cashflow',
+                  search: { month: fromCashflow },
+                })
+            : undefined
+        }
         onOpenAccounts={() => void navigate({ to: '/accounts' })}
       />
     )
@@ -131,6 +176,7 @@ const settingsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  cashflowRoute,
   transactionsRoute,
   accountsRoute,
   rulesRoute,

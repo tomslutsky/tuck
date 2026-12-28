@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
   ArrowLeftRight,
@@ -53,9 +54,45 @@ import {
 } from '~/components/ui/tooltip'
 import { useTheme } from '~/lib/theme'
 import { useCategoryRules } from '~/lib/trpc'
+import { cn } from '~/lib/utils'
 import type { ReactNode } from 'react'
 
+function useMacTrafficLightsInset() {
+  const [state, setState] = useState(() => ({
+    isMac:
+      typeof navigator !== 'undefined' &&
+      /mac/i.test(navigator.userAgent),
+    isFullScreen: false,
+  }))
+
+  useEffect(() => {
+    const bridge = window.famfin
+    if (!bridge) return
+    let active = true
+
+    void bridge.getWindowChromeState().then((chrome) => {
+      if (!active) return
+      setState({
+        isMac: chrome.platform === 'darwin',
+        isFullScreen: chrome.isFullScreen,
+      })
+    })
+
+    const unsubscribe = bridge.onFullScreenChanged((isFullScreen) => {
+      setState((prev) => ({ ...prev, isFullScreen }))
+    })
+
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [])
+
+  return state.isMac && !state.isFullScreen
+}
+
 function getPageLabel(pathname: string) {
+  if (pathname.startsWith('/cashflow')) return 'תזרים חודשי'
   if (pathname.startsWith('/transactions')) return 'תנועות'
   if (pathname.startsWith('/accounts')) return 'חשבונות וכרטיסים'
   if (pathname.startsWith('/investments')) return 'תיק השקעות'
@@ -73,31 +110,34 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { theme, setTheme } = useTheme()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const { data: rules } = useCategoryRules()
+  const reserveTrafficLights = useMacTrafficLightsInset()
 
   return (
-      <SidebarProvider>
-        <Sidebar side="right" variant="inset" collapsible="icon">
-          <SidebarHeader>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  size="lg"
-                  render={<Link to="/" />}
-                  tooltip={{ children: 'FamFin — ניהול משק בית', side: 'left' }}
-                >
-                  <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                    <WalletCards className="size-4" />
-                  </div>
-                  <div className="grid flex-1 text-start text-sm leading-tight">
-                    <span className="truncate font-semibold">FamFin</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      ניהול משק בית מקומי
-                    </span>
-                  </div>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarHeader>
+    <SidebarProvider>
+      <Sidebar
+        side="right"
+        variant="sidebar"
+        collapsible="icon"
+        className="border-s-0! border-l border-sidebar-border"
+      >
+        <SidebarHeader className="app-drag flex h-[52px] shrink-0 flex-row items-center justify-between gap-2 px-3 py-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+          <Link
+            to="/"
+            className="app-no-drag flex min-w-0 items-center gap-2 rounded-md py-1 text-sidebar-foreground transition-opacity hover:opacity-85 group-data-[collapsible=icon]:hidden"
+          >
+            <div className="flex aspect-square size-6 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <WalletCards className="size-3.5" />
+            </div>
+            <span className="truncate text-sm font-semibold tracking-tight">
+              FamFin
+            </span>
+          </Link>
+
+          <SidebarTrigger
+            aria-label="הצג או הסתר תפריט צד"
+            className="app-no-drag shrink-0 text-muted-foreground hover:text-foreground"
+          />
+        </SidebarHeader>
 
           <SidebarContent>
             <SidebarGroup>
@@ -112,6 +152,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                     >
                       <LayoutDashboard />
                       <span>סקירה כללית</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      isActive={pathname.startsWith('/cashflow')}
+                      render={<Link to="/cashflow" />}
+                      tooltip={{ children: 'תזרים חודשי', side: 'left' }}
+                    >
+                      <CalendarClock />
+                      <span>תזרים חודשי</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
 
@@ -229,25 +280,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                     <SidebarMenuButton
                       disabled
                       tooltip={{
-                        children: 'תזרים החודש — בקרוב',
-                        side: 'left',
-                      }}
-                    >
-                      <CalendarClock />
-                      <span>תזרים החודש</span>
-                      <Badge
-                        variant="secondary"
-                        className="ms-auto group-data-[collapsible=icon]:hidden"
-                      >
-                        בקרוב
-                      </Badge>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      disabled
-                      tooltip={{
                         children: 'השוואות והחלטות — בקרוב',
                         side: 'left',
                       }}
@@ -296,12 +328,20 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         </Sidebar>
 
         <SidebarInset>
-          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background/85 px-4 backdrop-blur-md md:rounded-t-xl">
-            <div className="flex items-center gap-2">
-              <SidebarTrigger aria-label="הצג או הסתר תפריט צד" />
-              <Separator orientation="vertical" className="h-4" />
+          <header
+            className={cn(
+              'app-drag sticky top-0 z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 bg-background/95 pr-4 backdrop-blur-md transition-[padding] duration-150 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border/60',
+              reserveTrafficLights ? 'pl-[88px]' : 'pl-4',
+            )}
+          >
+            <div className="app-no-drag flex items-center gap-2">
+              <SidebarTrigger
+                aria-label="הצג או הסתר תפריט צד"
+                className="md:hidden"
+              />
+              <Separator orientation="vertical" className="h-4 md:hidden" />
               <Breadcrumb>
-                <BreadcrumbList>
+                <BreadcrumbList className="text-[13px]">
                   <BreadcrumbItem className="hidden sm:inline-flex">
                     <BreadcrumbLink render={<Link to="/" />}>
                       FamFin
@@ -309,47 +349,52 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   </BreadcrumbItem>
                   <BreadcrumbSeparator className="hidden sm:inline-flex" />
                   <BreadcrumbItem>
-                    <BreadcrumbPage>{getPageLabel(pathname)}</BreadcrumbPage>
+                    <BreadcrumbPage className="font-medium">
+                      {getPageLabel(pathname)}
+                    </BreadcrumbPage>
                   </BreadcrumbItem>
                 </BreadcrumbList>
               </Breadcrumb>
             </div>
 
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="החלפת ערכת נושא"
-                    onClick={() =>
-                      setTheme(
-                        theme === 'system'
-                          ? 'light'
-                          : theme === 'light'
-                            ? 'dark'
-                            : 'system',
-                      )
-                    }
-                  />
-                }
-              >
-                {theme === 'dark' ? (
-                  <Moon />
-                ) : theme === 'light' ? (
-                  <Sun />
-                ) : (
-                  <Monitor />
-                )}
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {theme === 'dark'
-                  ? 'מצב כהה'
-                  : theme === 'light'
-                    ? 'מצב בהיר'
-                    : 'לפי המערכת'}
-              </TooltipContent>
-            </Tooltip>
+            <div className="app-no-drag flex items-center gap-1">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="החלפת ערכת נושא"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() =>
+                        setTheme(
+                          theme === 'system'
+                            ? 'light'
+                            : theme === 'light'
+                              ? 'dark'
+                              : 'system',
+                        )
+                      }
+                    />
+                  }
+                >
+                  {theme === 'dark' ? (
+                    <Moon />
+                  ) : theme === 'light' ? (
+                    <Sun />
+                  ) : (
+                    <Monitor />
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {theme === 'dark'
+                    ? 'מצב כהה'
+                    : theme === 'light'
+                      ? 'מצב בהיר'
+                      : 'לפי המערכת'}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </header>
 
           <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
@@ -357,6 +402,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             {children}
           </div>
         </SidebarInset>
-      </SidebarProvider>
+    </SidebarProvider>
   )
 }

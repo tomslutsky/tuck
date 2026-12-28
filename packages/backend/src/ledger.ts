@@ -37,6 +37,8 @@ export interface HouseholdAnnotationDto {
   category?: string
   notes?: string
   excluded?: boolean
+  oneOff?: boolean
+  earmarkId?: string
 }
 
 export interface TransactionItemDto {
@@ -127,6 +129,8 @@ export interface UpdateTransactionHouseholdInput {
   category?: string
   notes?: string
   excluded?: boolean
+  oneOff?: boolean
+  earmarkId?: string | null
   applyToSimilar?: boolean
 }
 
@@ -142,7 +146,9 @@ function mapTransactionRow(
   const hasHousehold =
     row.householdCategory !== null ||
     row.householdNotes !== null ||
-    row.householdExcluded !== null
+    row.householdExcluded !== null ||
+    row.householdOneOff !== null ||
+    row.householdEarmarkId !== null
 
   return {
     id: row.id,
@@ -179,6 +185,12 @@ function mapTransactionRow(
             : {}),
           ...(row.householdExcluded !== null
             ? { excluded: row.householdExcluded }
+            : {}),
+          ...(row.householdOneOff !== null
+            ? { oneOff: row.householdOneOff }
+            : {}),
+          ...(row.householdEarmarkId !== null
+            ? { earmarkId: row.householdEarmarkId }
             : {}),
         }
       : undefined,
@@ -563,6 +575,16 @@ export const updateTransactionHousehold = defineMutation(
     const trimmedCategory = input.category?.trim() || null
     const trimmedNotes = input.notes?.trim() || null
     const nextExcluded = input.excluded !== undefined ? input.excluded : null
+    const nextOneOff =
+      input.oneOff !== undefined
+        ? input.oneOff
+          ? true
+          : null
+        : existing.householdOneOff
+    const nextEarmarkId =
+      input.earmarkId !== undefined
+        ? input.earmarkId?.trim() || null
+        : existing.householdEarmarkId
 
     ctx.db
       .update(normalizedTransactions)
@@ -570,16 +592,24 @@ export const updateTransactionHousehold = defineMutation(
         householdCategory: trimmedCategory,
         householdNotes: trimmedNotes,
         householdExcluded: nextExcluded,
+        householdOneOff: nextOneOff,
+        householdEarmarkId: nextEarmarkId,
         updatedAt: now,
       })
       .where(eq(normalizedTransactions.id, existing.id))
       .run()
 
     if (input.applyToSimilar && trimmedCategory) {
-      const matchKey =
-        existing.merchantKey ?? normalizeMerchantKey(existing.description)
+      const matchKey = normalizeMerchantKey(
+        existing.description,
+        existing.memo,
+      )
 
       if (matchKey) {
+        const sampleLabel =
+          existing.memo && matchKey.includes(' | ')
+            ? `${existing.description} (${matchKey.split(' | ')[1]})`
+            : existing.description
         const existingRule = ctx.db
           .select()
           .from(categoryRules)
@@ -597,7 +627,7 @@ export const updateTransactionHousehold = defineMutation(
             .set({
               category: trimmedCategory,
               excluded: input.excluded ?? null,
-              sampleDescription: existing.description,
+              sampleDescription: sampleLabel,
               updatedAt: now,
             })
             .where(eq(categoryRules.id, existingRule.id))
@@ -609,7 +639,7 @@ export const updateTransactionHousehold = defineMutation(
               id: randomUUID(),
               householdId: ctx.householdId,
               matchKey,
-              sampleDescription: existing.description,
+              sampleDescription: sampleLabel,
               category: trimmedCategory,
               excluded: input.excluded ?? null,
               createdAt: now,
@@ -620,38 +650,16 @@ export const updateTransactionHousehold = defineMutation(
 
         const autoExcluded = Boolean(input.excluded)
 
-        // Update indexed matches by merchantKey
-        ctx.db
-          .update(normalizedTransactions)
-          .set({
-            merchantKey: matchKey,
-            autoCategory: trimmedCategory,
-            autoCategorySource: 'rule',
-            autoExcluded,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(normalizedTransactions.householdId, ctx.householdId),
-              eq(normalizedTransactions.merchantKey, matchKey),
-            ),
-          )
-          .run()
-
-        // Also backfill any rows that had null merchantKey
-        const unkeyedRows = ctx.db
+        // Update matching rows (recomputing key with memo so generic bank
+        // transfers only match the same counterparty)
+        const allHouseholdRows = ctx.db
           .select()
           .from(normalizedTransactions)
-          .where(
-            and(
-              eq(normalizedTransactions.householdId, ctx.householdId),
-              sql`${normalizedTransactions.merchantKey} IS NULL`,
-            ),
-          )
+          .where(eq(normalizedTransactions.householdId, ctx.householdId))
           .all()
 
-        for (const row of unkeyedRows) {
-          if (normalizeMerchantKey(row.description) === matchKey) {
+        for (const row of allHouseholdRows) {
+          if (normalizeMerchantKey(row.description, row.memo) === matchKey) {
             ctx.db
               .update(normalizedTransactions)
               .set({
@@ -691,7 +699,7 @@ export const reclassifyHouseholdTransactions = defineMutation(
     let updated = 0
 
     for (const row of rows) {
-      const normalizedKey = normalizeMerchantKey(row.description)
+      const normalizedKey = normalizeMerchantKey(row.description, row.memo)
       const merchantKey = normalizedKey || null
 
       let autoClass: AutoClassificationResult | null = null

@@ -340,7 +340,10 @@ export const ingestRawBankPayload = defineMutation(
         occurrences.set(key, occurrence + 1)
         const dedupKey = occurrence ? `${key}:${occurrence}` : key
         const externalId = normalizeIdentifier(rawTxn.identifier) ?? null
-        const normalizedKey = normalizeMerchantKey(rawTxn.description)
+        const normalizedKey = normalizeMerchantKey(
+          rawTxn.description,
+          rawTxn.memo,
+        )
         const merchantKey = normalizedKey || null
 
         let autoClass: AutoClassificationResult | null = null

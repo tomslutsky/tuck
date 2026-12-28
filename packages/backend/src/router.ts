@@ -10,6 +10,15 @@ import {
 import { z } from 'zod'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import {
+  deleteCashflowEarmark,
+  getMonthlyCashFlow,
+  listCashflowEarmarks,
+  setCategoryTarget,
+  setEarmarkMonthOverride,
+  updateCashflowSettings,
+  upsertCashflowEarmark,
+} from './cashflow.ts'
+import {
   fetchBoiRates,
   fetchYahooSymbolPrices,
   listTrackedSymbols,
@@ -153,6 +162,8 @@ export const appRouter = router({
           category: z.string().optional(),
           notes: z.string().optional(),
           excluded: z.boolean().optional(),
+          oneOff: z.boolean().optional(),
+          earmarkId: z.string().nullable().optional(),
           applyToSimilar: z.boolean().optional(),
         }),
       )
@@ -171,6 +182,83 @@ export const appRouter = router({
     deleteCategoryRule: endpoint
       .input(z.object({ ruleId: z.string().min(1) }))
       .mutation(({ ctx, input }) => ctx.runMutation(deleteCategoryRule, input)),
+  }),
+
+  cashflow: router({
+    getMonthlyCashFlow: endpoint
+      .input(
+        z
+          .object({
+            month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) =>
+        ctx.runQuery(getMonthlyCashFlow, input ?? {}),
+      ),
+
+    listEarmarks: endpoint.query(({ ctx }) =>
+      ctx.runQuery(listCashflowEarmarks),
+    ),
+
+    updateSettings: endpoint
+      .input(
+        z.object({
+          emergencyFloor: z.number().min(0).optional(),
+          expectedSalaryDay: z.number().int().min(1).max(31).optional(),
+          expectedMonthlyIncome: z.number().min(0).nullable().optional(),
+          variableBudget: z.number().min(0).nullable().optional(),
+          plannedSavings: z.number().min(0).nullable().optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(updateCashflowSettings, input),
+      ),
+
+    setCategoryTarget: endpoint
+      .input(
+        z.object({
+          category: z.string().min(1).max(80),
+          targetAmount: z.number().min(0).nullable(),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(setCategoryTarget, input)),
+
+    upsertEarmark: endpoint
+      .input(
+        z.object({
+          id: z.string().min(1).optional(),
+          name: z.string().trim().min(1).max(80),
+          targetAmount: z.number().min(0).nullable().optional(),
+          targetDate: z.string().max(32).nullable().optional(),
+          monthlyContribution: z.number().min(0),
+          initialBalance: z.number().min(0).optional(),
+          startMonth: z.string().regex(/^\d{4}-\d{2}$/),
+          status: z.enum(['active', 'paused', 'completed']).optional(),
+          notes: z.string().max(500).nullable().optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(upsertCashflowEarmark, input),
+      ),
+
+    setEarmarkMonthOverride: endpoint
+      .input(
+        z.object({
+          earmarkId: z.string().min(1),
+          monthKey: z.string().regex(/^\d{4}-\d{2}$/),
+          amount: z.number().min(0).nullable(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(setEarmarkMonthOverride, input),
+      ),
+
+    deleteEarmark: endpoint
+      .input(z.object({ earmarkId: z.string().min(1) }))
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(deleteCashflowEarmark, input),
+      ),
   }),
 
   investments: router({

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CANONICAL_CATEGORIES } from '@famfin/shared'
 import { cn } from 'cn'
-import { CreditCard, Landmark, Search } from 'lucide-react'
+import { ArrowRight, CreditCard, Landmark, Search } from 'lucide-react'
 import {
 
   TransactionEditSheet
@@ -51,11 +51,17 @@ const CATEGORY_FILTER_ITEMS: Array<{ value: string; label: string }> = [
 
 interface LedgerViewProps {
   initialAccountKey?: string
+  initialCategory?: string
+  fromCashflowMonth?: string
+  onBackToCashflow?: () => void
   onOpenAccounts?: () => void
 }
 
 export function LedgerView({
   initialAccountKey,
+  initialCategory,
+  fromCashflowMonth,
+  onBackToCashflow,
   onOpenAccounts,
 }: LedgerViewProps) {
   const { data: accounts } = useAccounts()
@@ -63,7 +69,9 @@ export function LedgerView({
   const [selectedAccountKey, setSelectedAccountKey] = useState<string>(
     initialAccountKey ?? 'all',
   )
-  const [categoryFilter, setCategoryFilter] = useState<string>('all')
+  const [categoryFilter, setCategoryFilter] = useState<string>(
+    initialCategory ?? 'all',
+  )
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'completed' | 'pending'
   >('all')
@@ -75,6 +83,25 @@ export function LedgerView({
       setSelectedAccountKey(initialAccountKey)
     }
   }, [initialAccountKey])
+
+  useEffect(() => {
+    if (initialCategory) {
+      setCategoryFilter(initialCategory)
+    }
+  }, [initialCategory])
+
+  const categoryFilterItems = useMemo(() => {
+    if (
+      categoryFilter === 'all' ||
+      CATEGORY_FILTER_ITEMS.some((item) => item.value === categoryFilter)
+    ) {
+      return CATEGORY_FILTER_ITEMS
+    }
+    return [
+      ...CATEGORY_FILTER_ITEMS,
+      { value: categoryFilter, label: categoryFilter },
+    ]
+  }, [categoryFilter])
 
   const selectedAccount = useMemo(() => {
     if (selectedAccountKey === 'all' || !accounts) return undefined
@@ -179,7 +206,7 @@ export function LedgerView({
       </div>
 
       <Select
-        items={CATEGORY_FILTER_ITEMS}
+        items={categoryFilterItems}
         value={categoryFilter}
         onValueChange={(val) => setCategoryFilter(val ?? 'all')}
       >
@@ -188,7 +215,7 @@ export function LedgerView({
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
-            {CATEGORY_FILTER_ITEMS.map((item) => (
+            {categoryFilterItems.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
               </SelectItem>
@@ -215,8 +242,41 @@ export function LedgerView({
     </div>
   )
 
+  const cashflowMonthLabel = useMemo(() => {
+    if (!fromCashflowMonth) return null
+    const [y, m] = fromCashflowMonth.split('-').map(Number)
+    if (!y || !m) return fromCashflowMonth
+    return new Intl.DateTimeFormat('he-IL', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(y, m - 1, 1)))
+  }, [fromCashflowMonth])
+
   return (
     <div className="flex flex-col gap-4">
+      {onBackToCashflow && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/40 px-4 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <Button variant="outline" size="sm" onClick={onBackToCashflow}>
+              <ArrowRight data-icon="inline-start" />
+              חזרה לתזרים
+              {cashflowMonthLabel ? ` (${cashflowMonthLabel})` : ''}
+            </Button>
+            {categoryFilter !== 'all' && (
+              <Badge variant="secondary">
+                {categoryFilter === '__uncategorized__'
+                  ? 'ללא קטגוריה'
+                  : categoryFilter}
+              </Badge>
+            )}
+          </div>
+          <span className="text-xs text-muted-foreground">
+            ערכו סיווגים כאן וחזרו ישר לאותו חודש בתזרים
+          </span>
+        </div>
+      )}
+
       {/* Compact financial summary strip — keeps transactions above the fold */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card px-5 py-3.5">
         {summary === null ? (

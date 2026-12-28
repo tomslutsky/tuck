@@ -15,6 +15,27 @@
       "when": 1798400049097,
       "tag": "0001_watery_saracen",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798447347345,
+      "tag": "0002_natural_guardsmen",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798449709893,
+      "tag": "0003_daffy_bulldozer",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798451036649,
+      "tag": "0004_easy_thunderbolt_ross",
+      "breakpoints": true
     }
   ]
 }
