@@ -21,6 +21,28 @@ describe('codex app-server notification mapping', () => {
 
     expect(
       mapAppServerNotification(
+        'item/started',
+        {
+          threadId: 't1',
+          turnId: 'u1',
+          item: {
+            id: 'r1',
+            type: 'reasoning',
+            summary: [],
+          },
+        },
+        'run-1',
+      ),
+    ).toEqual({
+      type: 'reasoning',
+      runId: 'run-1',
+      itemId: 'r1',
+      text: '',
+      done: false,
+    })
+
+    expect(
+      mapAppServerNotification(
         'item/reasoning/summaryTextDelta',
         { threadId: 't1', turnId: 'u1', itemId: 'r1', delta: 'בודק תזרים…' },
         'run-1',

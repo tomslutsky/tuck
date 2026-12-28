@@ -2,11 +2,9 @@ import { useSidebar } from '~/components/ui/sidebar'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
-  Brain,
   Check,
   ChevronDown,
   Copy,
-  Database,
   History,
   LogIn,
   RefreshCw,
@@ -18,9 +16,13 @@ import {
 } from 'lucide-react'
 import { AssistantComposer } from '~/components/AssistantComposer'
 import { AssistantMarkdown } from '~/components/AssistantMarkdown'
+import {
+  LiveThinkingRow,
+  WorkLogGroup,
+  type ActivityPart,
+} from '~/components/AssistantWorkLog'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
-import { Bubble, BubbleContent } from '~/components/ui/bubble'
 import { Button } from '~/components/ui/button'
 import {
   Card,
@@ -29,7 +31,6 @@ import {
   CardHeader,
   CardTitle,
 } from '~/components/ui/card'
-import { CodeBlock, CodeBlockContent } from '~/components/ui/code-block'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,7 +46,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '~/components/ui/empty'
-import { Message, MessageContent, MessageFooter } from '~/components/ui/message'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -60,16 +60,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '~/components/ui/tooltip'
-import {
-  Trace,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceDescription,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-} from '~/components/ui/trace'
 import {
   getActiveProviderModels,
   loadAssistantPreferences,
@@ -96,10 +86,6 @@ import type {
   AssistantViewContext,
 } from '../../electron/ipc.ts'
 
-type ActivityPart = Extract<
-  AssistantTurnPartDto,
-  { kind: 'tool' | 'reasoning' }
->
 type MessagePart = Extract<AssistantTurnPartDto, { kind: 'message' }>
 
 interface ChatTurn {
@@ -108,6 +94,7 @@ interface ChatTurn {
   text: string
   parts: Array<AssistantTurnPartDto>
   createdAt: number
+  startedAt?: number
   durationMs?: number
   status: 'streaming' | 'done' | 'error' | 'aborted'
   error?: string
@@ -117,6 +104,7 @@ interface LiveOverlay {
   threadId: string
   messageId: string
   parts: Array<AssistantTurnPartDto>
+  startedAt: number
   status: 'streaming' | 'done' | 'error' | 'aborted'
   error?: string
   durationMs?: number
@@ -129,6 +117,10 @@ const MAX_PANEL_WIDTH = 720
 
 const TOOL_LABELS: Record<string, string> = {
   get_household_overview: 'סקירת שווי נקי ויתרות',
+  get_net_wealth: 'הון נקי אחרי מס ונזילות',
+  compare_scenarios: 'השוואת תרחישים ותחזית',
+  upsert_scenario: 'שמירת תרחיש ניסיון',
+  delete_scenario: 'מחיקת תרחיש ניסיון',
   get_monthly_cashflow: 'תזרים חודשי',
   list_accounts: 'חשבונות וכרטיסים',
   list_earmarks: 'מעטפות בעו״ש',
@@ -172,6 +164,11 @@ function getStarterPrompts(pathname: string) {
       return ['מה יבשיל בקרוב?', 'אילו מניות עדיין חסומות?']
     case '/pension':
       return ['אילו קרנות נזילות?', 'כמה אנחנו משלמים בדמי ניהול?']
+    case '/scenarios':
+      return [
+        'תשווה דירה ב־8,500 ₪ עם מעבר בחודש הבא מול להישאר',
+        'מה קורה אם הדולר יורד ב־10%?',
+      ]
     default:
       return ['כמה נשאר להוציא החודש?', 'מתי עודכן כל מקור?']
   }
@@ -191,121 +188,37 @@ function extractFinalText(parts: Array<AssistantTurnPartDto>, fallback = '') {
   return fallback
 }
 
-function ToolTraceRow({
-  tool,
-}: {
-  tool: Extract<ActivityPart, { kind: 'tool' }>
-}) {
-  const label = TOOL_LABELS[tool.toolName] ?? tool.toolName
-  const lineStatus =
-    tool.status === 'running'
-      ? 'running'
-      : tool.status === 'error'
-        ? 'error'
-        : undefined
-  const statusText =
-    tool.status === 'running'
-      ? 'שולף…'
-      : tool.status === 'error'
-        ? 'שגיאה'
-        : undefined
+type RenderSegment =
+  | { type: 'activity'; key: string; items: Array<ActivityPart> }
+  | { type: 'message'; key: string; part: MessagePart }
 
-  const line = (
-    <TraceLine status={lineStatus}>
-      <TraceIcon>
-        <Database />
-      </TraceIcon>
-      <TraceTitle>{label}</TraceTitle>
-      {statusText && <TraceDescription>{statusText}</TraceDescription>}
-    </TraceLine>
-  )
+function groupTurnParts(
+  parts: Array<AssistantTurnPartDto>,
+): Array<RenderSegment> {
+  const segments: Array<RenderSegment> = []
+  let currentActivity: Array<ActivityPart> = []
 
-  const detail = tool.error ?? tool.outputSummary ?? tool.argsSummary
-  if (!detail || tool.status === 'running') {
-    return line
+  const flushActivity = () => {
+    if (currentActivity.length > 0) {
+      segments.push({
+        type: 'activity',
+        key: `act-${currentActivity[0].itemId}`,
+        items: currentActivity,
+      })
+      currentActivity = []
+    }
   }
 
-  return (
-    <TraceCollapsible>
-      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent>
-        <CodeBlock
-          size="sm"
-          variant={tool.status === 'error' ? 'destructive' : undefined}
-        >
-          <CodeBlockContent wrap className="max-h-56" dir="ltr">
-            {detail}
-          </CodeBlockContent>
-        </CodeBlock>
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
-  )
-}
-
-function ActivityRun({
-  activities,
-  isStreaming,
-}: {
-  activities: Array<ActivityPart>
-  isStreaming: boolean
-}) {
-  const tools = activities.filter((part) => part.kind === 'tool')
-  const activeTool = tools.find((tool) => tool.status === 'running')
-  const hasError = tools.some((tool) => tool.status === 'error')
-  const activeLabel = activeTool && TOOL_LABELS[activeTool.toolName]
-  const label = isStreaming
-    ? (activeLabel ?? 'מנתח…')
-    : hasError
-      ? 'חלק מהבדיקות נכשלו'
-      : 'פרטי הבדיקה'
-
-  const innerTrace = (
-    <Trace>
-      {activities.map((act) =>
-        act.kind === 'reasoning' ? (
-          <TraceCollapsible key={act.itemId}>
-            <TraceCollapsibleTrigger>
-              <TraceLine status={!act.done ? 'running' : undefined}>
-                <TraceIcon>
-                  <Brain />
-                </TraceIcon>
-                <TraceTitle>{!act.done ? 'חושב…' : 'חשיבה'}</TraceTitle>
-              </TraceLine>
-            </TraceCollapsibleTrigger>
-            <TraceCollapsibleContent className="whitespace-pre-wrap text-xs">
-              {act.text}
-            </TraceCollapsibleContent>
-          </TraceCollapsible>
-        ) : (
-          <ToolTraceRow key={act.itemId} tool={act} />
-        ),
-      )}
-    </Trace>
-  )
-
-  return (
-    <Trace>
-      <TraceCollapsible>
-        <TraceCollapsibleTrigger>
-          <TraceLine
-            status={isStreaming ? 'running' : hasError ? 'error' : undefined}
-          >
-            <TraceIcon>
-              {isStreaming ? (
-                <Spinner />
-              ) : hasError ? (
-                <AlertCircle />
-              ) : (
-                <Database />
-              )}
-            </TraceIcon>
-            <TraceTitle>{label}</TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent>{innerTrace}</TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
-  )
+  for (const part of parts) {
+    if (part.kind === 'message') {
+      flushActivity()
+      segments.push({ type: 'message', key: part.itemId, part })
+    } else {
+      currentActivity.push(part)
+    }
+  }
+  flushActivity()
+  return segments
 }
 
 function SetupProviderRow({
@@ -523,77 +436,86 @@ function CopyAnswerButton({ text }: { text: string }) {
 const ChatTurnRow = memo(function ChatTurnRow({ turn }: { turn: ChatTurn }) {
   if (turn.role === 'user') {
     return (
-      <Message align="end">
-        <MessageContent>
-          <Bubble variant="default" align="end">
-            <BubbleContent className="whitespace-pre-wrap leading-relaxed">
-              {turn.text}
-            </BubbleContent>
-          </Bubble>
-        </MessageContent>
-      </Message>
+      <div className="group/user flex w-full min-w-0 flex-col items-end gap-1">
+        <div className="max-w-[85%] min-w-0 rounded-2xl bg-muted/85 px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap wrap-break-word text-foreground">
+          {turn.text}
+        </div>
+        <div className="flex items-center px-1 opacity-0 transition-opacity group-hover/user:opacity-100 focus-within:opacity-100">
+          <CopyAnswerButton text={turn.text} />
+        </div>
+      </div>
     )
   }
 
-  const activities = turn.parts.filter((part) => part.kind !== 'message')
-  const messages = turn.parts.filter((part) => part.kind === 'message')
+  const segments = groupTurnParts(turn.parts)
   const isStreaming = turn.status === 'streaming'
+  const lastSegment = segments[segments.length - 1]
+  const hasRunningActivity = turn.parts.some(
+    (p) =>
+      (p.kind === 'tool' && p.status === 'running') ||
+      (p.kind === 'reasoning' && !p.done),
+  )
   const copyText = extractFinalText(turn.parts, turn.text)
 
   return (
-    <Message align="start">
-      <MessageContent className="gap-3">
-        {activities.length > 0 ? (
-          <ActivityRun activities={activities} isStreaming={isStreaming} />
-        ) : isStreaming && !messages.length ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner />
-            <span className="shimmer">מנתח…</span>
-          </div>
-        ) : null}
-        {messages.length > 0 ? (
-          messages.map((part) =>
-            part.text ? (
-              <div
-                key={part.itemId}
-                className={cn(
-                  'w-full min-w-0',
-                  part.phase === 'commentary' &&
-                    'text-[13px] text-muted-foreground',
-                )}
-              >
-                <AssistantMarkdown content={part.text} />
-              </div>
-            ) : null,
-          )
-        ) : turn.text ? (
-          <div className="w-full min-w-0">
-            <AssistantMarkdown content={turn.text} />
-          </div>
-        ) : null}
+    <div className="group/assistant flex w-full min-w-0 flex-col gap-2 px-0.5">
+      {segments.length > 0 ? (
+        segments.map((seg, idx) =>
+          seg.type === 'activity' ? (
+            <WorkLogGroup
+              key={seg.key}
+              activities={seg.items}
+              isLive={isStreaming && idx === segments.length - 1}
+              startedAt={turn.startedAt}
+              toolLabels={TOOL_LABELS}
+            />
+          ) : seg.part.text ? (
+            <div key={seg.key} className="w-full min-w-0 py-0.5">
+              <AssistantMarkdown
+                content={seg.part.text}
+                className={
+                  seg.part.phase === 'commentary'
+                    ? 'text-[13px] text-muted-foreground'
+                    : undefined
+                }
+              />
+            </div>
+          ) : null,
+        )
+      ) : turn.text ? (
+        <div className="w-full min-w-0 py-0.5">
+          <AssistantMarkdown content={turn.text} />
+        </div>
+      ) : null}
 
-        {turn.status === 'done' && copyText && (
-          <MessageFooter className="gap-2 px-0 pt-0.5 opacity-80 transition-opacity hover:opacity-100">
-            <CopyAnswerButton text={copyText} />
-            {formatDuration(turn.durationMs) && (
-              <span>{formatDuration(turn.durationMs)}</span>
-            )}
-          </MessageFooter>
-        )}
+      {isStreaming && !hasRunningActivity && lastSegment?.type !== 'activity' && (
+        <LiveThinkingRow
+          label={turn.parts.length === 0 ? 'חושב…' : 'ממשיך לנתח…'}
+          startedAt={turn.startedAt}
+        />
+      )}
 
-        {turn.status === 'aborted' && (
-          <MessageFooter className="px-0">התגובה הופסקה.</MessageFooter>
-        )}
+      {turn.status === 'done' && copyText && (
+        <div className="flex items-center gap-1.5 pt-0.5 text-xs text-muted-foreground opacity-70 transition-opacity group-hover/assistant:opacity-100">
+          <CopyAnswerButton text={copyText} />
+          {formatDuration(turn.durationMs) && (
+            <span className="tabular-nums">{formatDuration(turn.durationMs)}</span>
+          )}
+        </div>
+      )}
 
-        {turn.status === 'error' && turn.error && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>שגיאה בהפעלת העוזר</AlertTitle>
-            <AlertDescription>{turn.error}</AlertDescription>
-          </Alert>
-        )}
-      </MessageContent>
-    </Message>
+      {turn.status === 'aborted' && (
+        <div className="text-xs text-muted-foreground">התגובה הופסקה.</div>
+      )}
+
+      {turn.status === 'error' && turn.error && (
+        <Alert variant="destructive">
+          <AlertCircle />
+          <AlertTitle>שגיאה בהפעלת העוזר</AlertTitle>
+          <AlertDescription>{turn.error}</AlertDescription>
+        </Alert>
+      )}
+    </div>
   )
 })
 
@@ -666,7 +588,13 @@ function applyEventToParts(
         ? (next[idx] as Extract<ActivityPart, { kind: 'reasoning' }>).text
         : ''
     const text = event.text || existingText
-    if (!text) return null
+    if (!text && event.done) {
+      if (idx >= 0) {
+        next.splice(idx, 1)
+        return next
+      }
+      return null
+    }
     const part: Extract<ActivityPart, { kind: 'reasoning' }> = {
       kind: 'reasoning',
       itemId: event.itemId,
@@ -770,6 +698,7 @@ export function AssistantPanel({
           ...m,
           status: liveOverlay.status,
           parts: liveOverlay.parts,
+          startedAt: liveOverlay.startedAt,
           error: liveOverlay.error,
           durationMs: liveOverlay.durationMs,
         }
@@ -957,10 +886,17 @@ export function AssistantPanel({
       const sessionId = opts?.providerSessionId ?? current.providerSessionId
       activeRunRef.current = null
 
+      const rafId = pendingFlushRafRef.current
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId)
+        pendingFlushRafRef.current = null
+      }
+
       setLiveOverlay({
         threadId: current.threadId,
         messageId: current.runId,
         parts: finalParts,
+        startedAt: current.startedAt,
         status: finalStatus,
         error: opts?.error,
         durationMs,
@@ -986,6 +922,7 @@ export function AssistantPanel({
     [finalizeMessageMutation],
   )
 
+  const pendingFlushRafRef = useRef<number | null>(null)
   const handleAssistantEventRef = useRef<(event: AssistantStreamEvent) => void>(
     () => {},
   )
@@ -1017,10 +954,38 @@ export function AssistantPanel({
     const updated = applyEventToParts(current.parts, event)
     if (!updated) return
     current.parts = updated
+
+    // Batch high-frequency delta events to at most one React commit per animation frame
+    if (
+      event.type === 'message_delta' ||
+      event.type === 'reasoning_delta'
+    ) {
+      if (pendingFlushRafRef.current === null) {
+        pendingFlushRafRef.current = requestAnimationFrame(() => {
+          pendingFlushRafRef.current = null
+          const active = activeRunRef.current
+          if (!active) return
+          setLiveOverlay({
+            threadId: active.threadId,
+            messageId: active.runId,
+            parts: active.parts,
+            startedAt: active.startedAt,
+            status: 'streaming',
+          })
+        })
+      }
+      return
+    }
+
+    if (pendingFlushRafRef.current !== null) {
+      cancelAnimationFrame(pendingFlushRafRef.current)
+      pendingFlushRafRef.current = null
+    }
     setLiveOverlay({
       threadId: current.threadId,
       messageId: current.runId,
       parts: updated,
+      startedAt: current.startedAt,
       status: 'streaming',
     })
   }
@@ -1028,9 +993,16 @@ export function AssistantPanel({
   useEffect(() => {
     const bridge = window.famfin
     if (!bridge) return
-    return bridge.onAssistantEvent((event) => {
+    const unsub = bridge.onAssistantEvent((event) => {
       handleAssistantEventRef.current(event)
     })
+    return () => {
+      unsub()
+      if (pendingFlushRafRef.current !== null) {
+        cancelAnimationFrame(pendingFlushRafRef.current)
+        pendingFlushRafRef.current = null
+      }
+    }
   }, [])
 
   function startResize(e: React.MouseEvent) {
@@ -1106,6 +1078,7 @@ export function AssistantPanel({
       threadId,
       messageId: runId,
       parts: [],
+      startedAt: now,
       status: 'streaming',
     })
 
@@ -1146,6 +1119,16 @@ export function AssistantPanel({
       .find((m) => m.role === 'user')
     return lastUser?.text ?? null
   }, [])
+
+  const [copiedThreadId, setCopiedThreadId] = useState(false)
+
+  function handleCopyThreadId() {
+    if (!activeThread) return
+    void navigator.clipboard.writeText(activeThread.id).then(() => {
+      setCopiedThreadId(true)
+      window.setTimeout(() => setCopiedThreadId(false), 1500)
+    })
+  }
 
   function handleNewThread() {
     if (activeRunRef.current && window.famfin) {
@@ -1230,12 +1213,21 @@ export function AssistantPanel({
                   variant="ghost"
                   size="sm"
                   className="min-w-0 max-w-[220px] gap-1.5 px-2 font-medium"
+                  onClick={(event) => {
+                    if (event.altKey && activeThread) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      handleCopyThreadId()
+                    }
+                  }}
                 />
               }
             >
               <Sparkles data-icon="inline-start" className="text-primary" />
               <span className="truncate">
-                {activeThread?.title ?? 'שיחה חדשה'}
+                {copiedThreadId
+                  ? 'הועתק מזהה שיחה'
+                  : (activeThread?.title ?? 'שיחה חדשה')}
               </span>
               <ChevronDown
                 data-icon="inline-end"

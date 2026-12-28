@@ -7,10 +7,22 @@ import {
   CodeBlockCopyButton,
 } from '~/components/ui/code-block'
 import { Separator } from '~/components/ui/separator'
+import { cn } from '~/lib/utils'
 
-export function AssistantMarkdown({ content }: { content: string }) {
+export function AssistantMarkdown({
+  content,
+  className,
+}: {
+  content: string
+  className?: string
+}) {
   return (
-    <div className="flex min-w-0 flex-col gap-2.5 text-sm leading-relaxed text-foreground">
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-2.5 text-sm leading-relaxed text-foreground',
+        className,
+      )}
+    >
       <Markdown
         remarkPlugins={[remarkGfm]}
         components={{
