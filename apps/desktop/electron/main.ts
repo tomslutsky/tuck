@@ -24,6 +24,7 @@ import {
 import { createClaudeCliDriver, findClaudeBinary } from './claudeDriver.ts'
 import { createCodexCliDriver, findCodexBinary } from './codexDriver.ts'
 import { IPC_CHANNELS } from './ipc.ts'
+import { resolveUnpackedElectronAsset } from './packagedPaths.ts'
 import { createCompanionScheduler } from './scheduler.ts'
 import { registerTrpcIpcHandler } from './trpcIpc.ts'
 import type { LocalAgentDriver } from './agentTypes.ts'
@@ -219,7 +220,11 @@ function assertAuthorizedSender(event: IpcMainInvokeEvent) {
 
 function getAgentDriver(provider: AgentProvider): LocalAgentDriver {
   const dbPath = path.join(app.getPath('userData'), 'famfin.db')
-  const mcpEntrypoint = path.join(__dirname, 'famfin-mcp.mjs')
+  const mcpEntrypoint = resolveUnpackedElectronAsset(
+    __dirname,
+    'famfin-mcp.mjs',
+    app.isPackaged,
+  )
 
   if (provider === 'claude') {
     if (!claudeDriverInstance) {
@@ -359,7 +364,11 @@ function detectBrowserStatus(): BrowserStatus {
 function getLocalBackend() {
   if (!localBackendInstance) {
     const dbPath = path.join(app.getPath('userData'), 'famfin.db')
-    const migrationsFolder = path.join(__dirname, 'drizzle')
+    const migrationsFolder = resolveUnpackedElectronAsset(
+      __dirname,
+      'drizzle',
+      app.isPackaged,
+    )
     localBackendInstance = createLocalBackend({
       dbPath,
       migrationsFolder,

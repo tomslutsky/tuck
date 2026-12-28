@@ -1,0 +1,27 @@
+appId: com.famfin.desktop
+productName: FamFin
+directories:
+  output: release
+files:
+  - dist/electron/**
+  - dist/renderer/**
+  - package.json
+asar: true
+asarUnpack:
+  # Drizzle reads .sql migration files from the real filesystem.
+  - dist/electron/drizzle/**
+  # famfin-mcp.mjs is spawned by Codex/Claude with ELECTRON_RUN_AS_NODE=1
+  # (no Electron ASAR hook), so the entrypoint and its external runtime deps
+  # must live on disk under app.asar.unpacked.
+  - dist/electron/famfin-mcp.mjs
+  - dist/electron/famfin-mcp.mjs.map
+  - node_modules/better-sqlite3/**
+  - node_modules/zod/**
+npmRebuild: true
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+  category: public.app-category.finance
+  identity: null
