@@ -1,4 +1,9 @@
 import type {
+  AgentProvider,
+  AgentProviderPreference,
+  AgentProviderStatus,
+  AssistantStatus,
+  BrowserStatus,
   FamFinBridge,
   RendererRunSyncOptions,
   ScheduleConfig,
@@ -9,6 +14,11 @@ import type {
 } from '../../electron/ipc.ts'
 
 export type {
+  AgentProvider,
+  AgentProviderPreference,
+  AgentProviderStatus,
+  AssistantStatus,
+  BrowserStatus,
   FamFinBridge,
   RendererRunSyncOptions,
   ScheduleConfig,

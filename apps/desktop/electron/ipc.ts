@@ -10,12 +10,17 @@ import type {
   TestCredentialsResult,
 } from '@famfin/collector'
 import type {
+  AgentProvider,
+  AgentProviderPreference,
+  AgentProviderStatus,
   AssistantEffort,
   AssistantModelOption,
   AssistantSendInput,
   AssistantStatus,
+  AssistantStatusOptions,
   AssistantStreamEvent,
   AssistantViewContext,
+  BrowserStatus,
 } from './agentTypes.ts'
 import type {
   ScheduleConfig,
@@ -26,12 +31,17 @@ import type {
 } from './scheduleLogic.ts'
 
 export type {
+  AgentProvider,
+  AgentProviderPreference,
+  AgentProviderStatus,
   AssistantEffort,
   AssistantModelOption,
   AssistantSendInput,
   AssistantStatus,
+  AssistantStatusOptions,
   AssistantStreamEvent,
   AssistantViewContext,
+  BrowserStatus,
   ScheduleConfig,
   ScheduleRunError,
   ScheduleRunSummary,
@@ -47,6 +57,9 @@ export const IPC_CHANNELS = {
   deleteProviderCredentials: 'collector:deleteProviderCredentials',
   getBrowserSessionStatus: 'collector:getBrowserSessionStatus',
   resetBrowserSession: 'collector:resetBrowserSession',
+  getBrowserStatus: 'collector:getBrowserStatus',
+  pickBrowserExecutable: 'collector:pickBrowserExecutable',
+  resetBrowserExecutable: 'collector:resetBrowserExecutable',
   fetchSyncPlan: 'collector:fetchSyncPlan',
   runSync: 'collector:runSync',
   syncProgress: 'collector:syncProgress',
@@ -89,6 +102,9 @@ export interface FamFinBridge {
     provider: RawIngestionProvider,
   ) => Promise<BrowserSessionStatus>
   resetBrowserSession: (provider: RawIngestionProvider) => Promise<void>
+  getBrowserStatus: () => Promise<BrowserStatus>
+  pickBrowserExecutable: () => Promise<BrowserStatus>
+  resetBrowserExecutable: () => Promise<BrowserStatus>
   fetchSyncPlan: (provider?: RawIngestionProvider) => Promise<SyncPlanResponse>
   runSync: (options: RendererRunSyncOptions) => Promise<RunSyncResult>
   onSyncProgress: (cb: (event: SyncProgressEvent) => void) => () => void
@@ -101,7 +117,9 @@ export interface FamFinBridge {
   setNativeTheme: (theme: NativeThemeMode) => Promise<void>
   getWindowChromeState: () => Promise<WindowChromeState>
   onFullScreenChanged: (cb: (isFullScreen: boolean) => void) => () => void
-  assistantGetStatus: () => Promise<AssistantStatus>
+  assistantGetStatus: (
+    options?: AssistantStatusOptions,
+  ) => Promise<AssistantStatus>
   assistantSendMessage: (input: AssistantSendInput) => Promise<void>
   assistantAbort: (runId: string) => Promise<void>
   assistantDeleteSession: (sessionId: string) => Promise<void>

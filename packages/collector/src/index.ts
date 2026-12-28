@@ -118,6 +118,7 @@ export interface CollectorApi {
 
 export type { SyncPlanProviderStatus, SyncPlanResponse, SyncKind }
 
+export { resolveBrowserExecutablePath } from './browser.ts'
 export { createCollector } from './collector.ts'
 export type { CreateCollectorOptions, LocalSyncTarget, ScraperLike } from './collector.ts'
 

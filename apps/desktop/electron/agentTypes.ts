@@ -1,3 +1,7 @@
+export type AgentProvider = 'codex' | 'claude'
+
+export type AgentProviderPreference = 'auto' | AgentProvider
+
 export type AssistantEffort = 'low' | 'medium' | 'high'
 
 export interface AssistantModelOption {
@@ -14,10 +18,11 @@ export interface AssistantViewContext {
   activeMonth?: string
 }
 
-export interface AssistantStatus {
+export interface AgentProviderStatus {
+  provider: AgentProvider
   available: boolean
-  driver: 'codex'
-  transport: 'app-server'
+  authenticated: boolean
+  transport: 'app-server' | 'cli-stream'
   cliPath?: string
   cliVersion?: string
   accountSummary?: string
@@ -25,8 +30,33 @@ export interface AssistantStatus {
   error?: string
 }
 
+export interface AssistantStatus {
+  available: boolean
+  driver: AgentProvider
+  transport: 'app-server' | 'cli-stream'
+  cliPath?: string
+  cliVersion?: string
+  accountSummary?: string
+  models: Array<AssistantModelOption>
+  error?: string
+  recommendedProvider?: AgentProvider
+  providers: Record<AgentProvider, AgentProviderStatus>
+}
+
+export interface BrowserStatus {
+  found: boolean
+  name?: string
+  path?: string
+  isCustom?: boolean
+}
+
+export interface AssistantStatusOptions {
+  forceRefresh?: boolean
+}
+
 export interface AssistantSendInput {
   runId: string
+  provider?: AgentProvider
   sessionId?: string
   prompt: string
   viewContext?: AssistantViewContext
@@ -96,3 +126,14 @@ export type AssistantStreamEvent =
       type: 'turn_aborted'
       runId: string
     }
+
+export interface LocalAgentDriver {
+  checkStatus: (options?: AssistantStatusOptions) => Promise<AgentProviderStatus>
+  runTurn: (
+    input: AssistantSendInput,
+    emit: (event: AssistantStreamEvent) => void,
+  ) => Promise<void>
+  abort: (runId: string) => void
+  deleteSession: (sessionId: string) => Promise<void>
+  dispose: () => void
+}

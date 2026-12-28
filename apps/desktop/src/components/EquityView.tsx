@@ -17,6 +17,7 @@ import { Card, CardContent } from '~/components/ui/card'
 import {
   Empty,
   EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -150,15 +151,19 @@ export function EquityView() {
                   <Award />
                 </EmptyMedia>
                 <EmptyTitle>עוד אין מענקי מניות</EmptyTitle>
+                <EmptyDescription>
+                  ייבאו קובץ מענקים מ־Schwab או הזינו מענק ידנית כדי לעקוב אחרי
+                  הבשלות ושחרור 102.
+                </EmptyDescription>
               </EmptyHeader>
               <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-                <Button variant="outline" onClick={handleOpenNewGrant}>
-                  <Plus data-icon="inline-start" />
-                  הוספת מענק
-                </Button>
                 <Button onClick={() => setImportOpen(true)}>
                   <FileUp data-icon="inline-start" />
                   ייבוא מ־Schwab
+                </Button>
+                <Button variant="outline" onClick={handleOpenNewGrant}>
+                  <Plus data-icon="inline-start" />
+                  הוספת מענק
                 </Button>
               </EmptyContent>
             </Empty>

@@ -10,6 +10,7 @@ import { ScraperProgressTypes } from 'israeli-bank-scrapers/lib/definitions.js'
 import { ScraperErrorTypes } from 'israeli-bank-scrapers/lib/scrapers/errors.js'
 import collectorPackage from 'israeli-bank-scrapers/package.json' with { type: 'json' }
 import { z } from 'zod'
+import { resolveBrowserExecutablePath } from './browser.ts'
 import {
   exchangeCompanionLinkCode,
   fetchSyncPlan as fetchSyncPlanHttp,
@@ -95,6 +96,8 @@ export interface CreateCollectorOptions {
   createScraperFn?: typeof createScraper
   createHapoalimScraperFn?: (options: PersistentHapoalimOptions) => ScraperLike
   now?: () => Date
+  /** Optional resolver for the Chromium executable used by bank scrapers. */
+  getBrowserExecutablePath?: () => string | undefined
   /** When set, sync plans and ingestion go directly to the local SQLite backend instead of HTTP. */
   localSyncTarget?: LocalSyncTarget
 }
@@ -133,6 +136,8 @@ export function createCollector(
     ((hapoalimOptions: PersistentHapoalimOptions) =>
       new PersistentHapoalim(hapoalimOptions))
   const nowFn = options.now ?? (() => new Date())
+  const getBrowserExecutablePath =
+    options.getBrowserExecutablePath ?? (() => resolveBrowserExecutablePath())
   const localSyncTarget = options.localSyncTarget
 
   function listProviders() {
@@ -489,6 +494,7 @@ export function createCollector(
           password: '',
         }) as unknown as ScraperCredentials
 
+        const executablePath = getBrowserExecutablePath()
         const runHapoalimAttempt = async (showBrowser: boolean) => {
           const scraper = createHapoalimScraperFn({
             companyId: CompanyTypes.hapoalim,
@@ -497,6 +503,7 @@ export function createCollector(
             combineInstallments: false,
             verbose: false,
             showBrowser,
+            executablePath,
             loginTimeoutMs: showBrowser ? 180_000 : 25_000,
             includeRawTransaction: false,
             userDataDir,
@@ -533,6 +540,7 @@ export function createCollector(
           }
         }
       } else {
+        const executablePath = getBrowserExecutablePath()
         const settings: ScraperOptions = {
           companyId: provider as CompanyTypes,
           startDate,
@@ -540,6 +548,7 @@ export function createCollector(
           combineInstallments: false,
           verbose: false,
           showBrowser: false,
+          executablePath,
           includeRawTransaction: false,
         }
         const scraper = createScraperFn(settings)

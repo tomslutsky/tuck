@@ -60,6 +60,7 @@ import {
 import {
   Empty,
   EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -610,8 +611,13 @@ function PortfolioEmpty({
             <EmptyTitle>
               {isConnected
                 ? 'מחכים לדוח הראשון מ־IBKR'
-                : 'עוד אין נתונים מ־IBKR'}
+                : 'עוד אין נתוני תיק השקעות'}
             </EmptyTitle>
+            <EmptyDescription>
+              {isConnected
+                ? 'החיבור ל־IBKR מוגדר — הריצו סנכרון כדי למשוך החזקות ויתרות מזומן.'
+                : 'חברו את חשבון ה־IBKR או ייבאו דוח כדי לעקוב אחרי החזקות, מזומן ורווח לא ממומש.'}
+            </EmptyDescription>
           </EmptyHeader>
           <EmptyContent className="flex-row flex-wrap justify-center gap-2">
             {isConnected ? (

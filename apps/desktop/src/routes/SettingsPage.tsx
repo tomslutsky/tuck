@@ -3,14 +3,18 @@ import { Disclosure } from '~/components/Disclosure'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   CalendarClock,
+  CheckCircle2,
   ChevronDown,
   FlaskConical,
+  Globe,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { Alert, AlertDescription } from '~/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import {
@@ -46,8 +50,11 @@ import { Switch } from '~/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
 import {
   SYSTEM_SUGGESTED_EFFORT,
+  getActiveProviderModels,
+  getProviderLabel,
   getSystemSuggestedModel,
   loadAssistantPreferences,
+  resolveActiveProvider,
   saveAssistantPreferences,
 } from '~/lib/assistantPrefs'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
@@ -68,7 +75,14 @@ import { useProviderStates } from '~/lib/hooks'
 import { FEATURED_PROVIDER } from '~/lib/providers'
 import { cn } from '~/lib/utils'
 import type { RawIngestionProvider } from '@famfin/collector'
-import type { AssistantEffort, AssistantStatus } from '../../electron/ipc.ts'
+import type {
+  AgentProvider,
+  AgentProviderPreference,
+  AgentProviderStatus,
+  AssistantEffort,
+  AssistantStatus,
+  BrowserStatus,
+} from '../../electron/ipc.ts'
 import type { ScheduleConfig } from '~/types/famfin.d.ts'
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({
@@ -91,6 +105,8 @@ export function SettingsPage() {
     useState<RawIngestionProvider>(FEATURED_PROVIDER)
   const [assistantStatus, setAssistantStatus] =
     useState<AssistantStatus | null>(null)
+  const [isRecheckingAssistant, setIsRecheckingAssistant] = useState(false)
+  const [browserStatus, setBrowserStatus] = useState<BrowserStatus | null>(null)
   const [assistantPrefs, setAssistantPrefs] = useState(() =>
     loadAssistantPreferences(),
   )
@@ -102,16 +118,45 @@ export function SettingsPage() {
     void bridge.assistantGetStatus().then((res) => {
       if (active) setAssistantStatus(res)
     })
+    void bridge.getBrowserStatus().then((res) => {
+      if (active) setBrowserStatus(res)
+    })
     return () => {
       active = false
     }
   }, [])
 
+  async function recheckAssistantStatus() {
+    const bridge = window.famfin
+    if (!bridge || isRecheckingAssistant) return
+    setIsRecheckingAssistant(true)
+    try {
+      const [nextAssistant, nextBrowser] = await Promise.all([
+        bridge.assistantGetStatus({ forceRefresh: true }),
+        bridge.getBrowserStatus(),
+      ])
+      setAssistantStatus(nextAssistant)
+      setBrowserStatus(nextBrowser)
+    } finally {
+      setIsRecheckingAssistant(false)
+    }
+  }
+
   function updateAssistantPrefs(patch: {
+    preferredProvider?: AgentProviderPreference
     defaultModel?: string
     defaultEffort?: AssistantEffort
   }) {
     const next = { ...assistantPrefs, ...patch }
+    if (patch.preferredProvider !== undefined && assistantStatus) {
+      const nextModels = getActiveProviderModels(assistantStatus, next)
+      if (
+        next.defaultModel &&
+        !nextModels.some((m) => m.id === next.defaultModel)
+      ) {
+        next.defaultModel = undefined
+      }
+    }
     setAssistantPrefs(next)
     saveAssistantPreferences(next)
   }
@@ -122,9 +167,14 @@ export function SettingsPage() {
     saveAssistantPreferences(next)
   }
 
-  const suggestedModel = getSystemSuggestedModel(assistantStatus?.models ?? [])
+  const activeProvider = resolveActiveProvider(assistantStatus, assistantPrefs)
+  const activeModels = getActiveProviderModels(assistantStatus, assistantPrefs)
+  const suggestedModel = getSystemSuggestedModel(activeModels)
   const hasCustomAssistantPrefs = Boolean(
-    assistantPrefs.defaultModel || assistantPrefs.defaultEffort,
+    (assistantPrefs.preferredProvider &&
+      assistantPrefs.preferredProvider !== 'auto') ||
+      assistantPrefs.defaultModel ||
+      assistantPrefs.defaultEffort,
   )
 
   const scheduleQuery = useQuery(scheduleStatusQueryOptions())
@@ -336,6 +386,73 @@ export function SettingsPage() {
               </AlertDescription>
             </Alert>
           )}
+
+          <Separator />
+
+          <div className="flex flex-col gap-2 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-muted-foreground">
+                <Globe className="size-3.5" aria-hidden />
+                דפדפן לסנכרון בנקים
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {browserStatus === null ? (
+                  <span className="text-xs text-muted-foreground">בודק…</span>
+                ) : browserStatus.found ? (
+                  <Badge variant="secondary" className="gap-1.5 font-normal">
+                    <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      <bdi dir="ltr">{browserStatus.name ?? 'Chromium'}</bdi> ·{' '}
+                      {browserStatus.isCustom ? 'נבחר ידנית' : 'זוהה אוטומטית'}
+                    </span>
+                  </Badge>
+                ) : (
+                  <Badge variant="destructive" className="gap-1.5 font-normal">
+                    <AlertTriangle className="size-3.5" />
+                    <span>לא נמצא דפדפן</span>
+                  </Badge>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    void window.famfin?.pickBrowserExecutable().then((next) => {
+                      setBrowserStatus(next)
+                    })
+                  }}
+                >
+                  שינוי דפדפן
+                </Button>
+                {browserStatus?.isCustom && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => {
+                      void window.famfin
+                        ?.resetBrowserExecutable()
+                        .then((next) => {
+                          setBrowserStatus(next)
+                        })
+                    }}
+                  >
+                    זיהוי אוטומטי
+                  </Button>
+                )}
+              </div>
+            </div>
+            {browserStatus && !browserStatus.found && (
+              <Alert variant="destructive">
+                <AlertTriangle className="size-4" />
+                <AlertTitle>נדרש דפדפן לסנכרון בנקים</AlertTitle>
+                <AlertDescription>
+                  לא זוהה דפדפן מבוסס Chromium במחשב. התקינו את Google Chrome,
+                  Brave או Microsoft Edge כדי להפעיל סנכרון בנקים מקומי.
+                </AlertDescription>
+              </Alert>
+            )}
+          </div>
         </CardContent>
       </Card>
       <section className="flex flex-col gap-2 text-sm">
@@ -344,32 +461,144 @@ export function SettingsPage() {
           הנתונים והשיחות נשמרים במחשב. פרטי ההתחברות השמורים מוגנים בצרור
           המפתחות של macOS.
         </p>
-        <p>בשימוש בעוזר, השאלה ונתונים רלוונטיים נשלחים לעיבוד ב־Codex.</p>
+        <p>
+          בשימוש בעוזר, השאלה ונתונים רלוונטיים נשלחים לעיבוד בספק המקומי שנבחר
+          (Claude Code או Codex).
+        </p>
       </section>
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="size-4 text-primary" />
-              <span>עוזר Codex</span>
+              <span>עוזר AI מקומי</span>
             </CardTitle>
-            <CardDescription>ברירות מחדל לשיחות חדשות</CardDescription>
+            <CardDescription>
+              עובד עם המנוי המקומי שלכם ל־Claude Code או ל־Codex (ללא מפתחות
+              API נוספים)
+            </CardDescription>
           </div>
-          {hasCustomAssistantPrefs && (
+          <div className="flex items-center gap-1.5">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
-              onClick={resetAssistantPrefs}
+              disabled={isRecheckingAssistant}
+              onClick={() => void recheckAssistantStatus()}
             >
-              <RotateCcw data-icon="inline-start" />
-              המלצת המערכת
+              {isRecheckingAssistant ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <RefreshCw data-icon="inline-start" />
+              )}
+              בדיקה חוזרת
             </Button>
-          )}
+            {hasCustomAssistantPrefs && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={resetAssistantPrefs}
+              >
+                <RotateCcw data-icon="inline-start" />
+                המלצת המערכת
+              </Button>
+            )}
+          </div>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="flex flex-col gap-5">
+          {/* Provider availability status */}
+          <div className="flex flex-col gap-2">
+            {(['claude', 'codex'] as Array<AgentProvider>).map((providerId) => {
+              const info: AgentProviderStatus | undefined =
+                assistantStatus?.providers[providerId]
+              const isSelected = activeProvider === providerId
+              const statusLabel = !info
+                ? 'בודק…'
+                : info.available
+                  ? 'מחובר'
+                  : info.cliPath
+                    ? 'לא מחובר'
+                    : 'לא מותקן'
+              return (
+                <div
+                  key={providerId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-sm"
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2 font-medium">
+                      <bdi dir="ltr">{getProviderLabel(providerId)}</bdi>
+                      {isSelected && info?.available && (
+                        <Badge variant="outline" className="text-[11px]">
+                          פעיל
+                        </Badge>
+                      )}
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {!info
+                        ? 'בודק זמינות…'
+                        : info.available
+                          ? (info.accountSummary ?? info.cliVersion ?? 'מוכן לשימוש')
+                          : info.cliPath
+                            ? providerId === 'claude'
+                              ? 'הריצו claude login בטרמינל להתחברות'
+                              : 'הריצו codex login בטרמינל להתחברות'
+                            : 'לא נמצא במחשב'}
+                    </span>
+                  </div>
+                  <Badge
+                    variant={info?.available ? 'secondary' : 'outline'}
+                    className="font-normal"
+                  >
+                    {info?.available && (
+                      <CheckCircle2 className="me-1 size-3 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    {statusLabel}
+                  </Badge>
+                </div>
+              )
+            })}
+          </div>
+
           <FieldGroup>
+            <Field>
+              <FieldLabel id="assistant-provider-label">ספק מועדף</FieldLabel>
+              <ToggleGroup
+                aria-labelledby="assistant-provider-label"
+                value={[assistantPrefs.preferredProvider ?? 'auto']}
+                onValueChange={(values) => {
+                  const next = values[0] as AgentProviderPreference | undefined
+                  if (!next) return
+                  updateAssistantPrefs({
+                    preferredProvider: next === 'auto' ? undefined : next,
+                  })
+                }}
+                variant="outline"
+                size="sm"
+              >
+                <ToggleGroupItem value="auto">אוטומטי</ToggleGroupItem>
+                <ToggleGroupItem
+                  value="claude"
+                  disabled={!assistantStatus?.providers.claude.available}
+                >
+                  Claude Code
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="codex"
+                  disabled={!assistantStatus?.providers.codex.available}
+                >
+                  Codex
+                </ToggleGroupItem>
+              </ToggleGroup>
+              {activeProvider && (
+                <FieldDescription>
+                  שיחות חדשות ירוצו דרך{' '}
+                  <bdi dir="ltr">{getProviderLabel(activeProvider)}</bdi>.
+                </FieldDescription>
+              )}
+            </Field>
+
             <Field>
               <FieldLabel htmlFor="assistant-model">מודל</FieldLabel>
               <Select
@@ -380,12 +609,12 @@ export function SettingsPage() {
                     defaultModel: val === '__system__' ? undefined : val,
                   })
                 }}
-                disabled={!assistantStatus?.available}
+                disabled={!activeProvider}
               >
                 <SelectTrigger id="assistant-model" className="w-full max-w-sm">
                   <SelectValue>
                     {assistantPrefs.defaultModel
-                      ? (assistantStatus?.models.find(
+                      ? (activeModels.find(
                           (m) => m.id === assistantPrefs.defaultModel,
                         )?.displayName ?? assistantPrefs.defaultModel)
                       : suggestedModel
@@ -400,7 +629,7 @@ export function SettingsPage() {
                         ? `המלצת המערכת (${suggestedModel.displayName})`
                         : 'בחירה אוטומטית'}
                     </SelectItem>
-                    {(assistantStatus?.models ?? []).map((m) => (
+                    {activeModels.map((m) => (
                       <SelectItem key={m.id} value={m.id} dir="ltr">
                         {m.displayName}
                         {m.isDefault ? ' (מומלץ)' : ''}
@@ -409,11 +638,6 @@ export function SettingsPage() {
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              {assistantStatus?.accountSummary && (
-                <FieldDescription>
-                  {assistantStatus.accountSummary}
-                </FieldDescription>
-              )}
             </Field>
 
             <Field>

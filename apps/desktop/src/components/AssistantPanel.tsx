@@ -8,8 +8,10 @@ import {
   Copy,
   Database,
   History,
+  RefreshCw,
   Sparkles,
   SquarePen,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react'
@@ -18,6 +20,13 @@ import { AssistantMarkdown } from '~/components/AssistantMarkdown'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Bubble, BubbleContent } from '~/components/ui/bubble'
 import { Button } from '~/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '~/components/ui/card'
 import { CodeBlock, CodeBlockContent } from '~/components/ui/code-block'
 import {
   DropdownMenu,
@@ -60,7 +69,9 @@ import {
   TraceTitle,
 } from '~/components/ui/trace'
 import {
+  getActiveProviderModels,
   loadAssistantPreferences,
+  resolveActiveProvider,
   resolveDefaultEffort,
   resolveDefaultModelId,
   subscribeAssistantPreferences,
@@ -290,6 +301,110 @@ function ActivityRun({
         <TraceCollapsibleContent>{innerTrace}</TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
+  )
+}
+
+function CopyCommandRow({
+  title,
+  subtitle,
+  command,
+}: {
+  title: string
+  subtitle: string
+  command: string
+}) {
+  const [copied, setCopied] = useState(false)
+
+  function handleCopy() {
+    void navigator.clipboard.writeText(command).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-muted/25 p-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs font-medium text-foreground">
+          <bdi dir="ltr">{title}</bdi>
+        </span>
+        <span className="text-[11px] text-muted-foreground">{subtitle}</span>
+      </div>
+      <div className="flex items-center gap-1.5 rounded-md border border-border/60 bg-background px-2.5 py-1.5">
+        <code
+          dir="ltr"
+          className="min-w-0 flex-1 overflow-x-auto font-mono text-[11px] text-foreground/90 whitespace-nowrap"
+        >
+          {command}
+        </code>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`העתק פקודת התקנה עבור ${title}`}
+          onClick={handleCopy}
+        >
+          {copied ? <Check className="text-emerald-600" /> : <Copy />}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function AssistantSetupCard({
+  isRechecking,
+  onRecheck,
+  compact = false,
+}: {
+  isRechecking: boolean
+  onRecheck: () => void
+  compact?: boolean
+}) {
+  return (
+    <Card className={cn('border-border/80 bg-card shadow-none', compact && 'text-xs')}>
+      <CardHeader className={cn('gap-1.5', compact ? 'p-3.5 pb-2' : 'p-4 pb-3')}>
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+          <Terminal className="size-4 text-primary" aria-hidden />
+          <span>חיבור העוזר המקומי</span>
+        </CardTitle>
+        <CardDescription className="text-xs leading-relaxed">
+          העוזר של FamFin עובד ישירות על בסיס המנוי המקומי שלכם ל־
+          <bdi dir="ltr">Claude Code</bdi> או ל־<bdi dir="ltr">Codex</bdi> —
+          ללא צורך במפתחות API נוספים, ובגישה מקומית לקריאה בלבד.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className={cn('flex flex-col gap-2.5', compact ? 'p-3.5 pt-0' : 'p-4 pt-0')}>
+        <CopyCommandRow
+          title="Claude Code"
+          subtitle="מנוי Claude Pro / Max"
+          command="curl -fsSL https://claude.ai/install.sh | bash && claude login"
+        />
+        <CopyCommandRow
+          title="Codex"
+          subtitle="מנוי ChatGPT Plus / Pro"
+          command="npm i -g @openai/codex && codex login"
+        />
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <span className="text-[11px] text-muted-foreground">
+            לאחר ההתחברות בטרמינל, לחצו לבדיקה:
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isRechecking}
+            onClick={onRecheck}
+          >
+            {isRechecking ? (
+              <Spinner data-icon="inline-start" aria-hidden />
+            ) : (
+              <RefreshCw data-icon="inline-start" />
+            )}
+            בדיקה חוזרת
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -527,6 +642,7 @@ export function AssistantPanel({
   const deleteThreadMutation = useDeleteAssistantThread()
 
   const [status, setStatus] = useState<AssistantStatus | null>(null)
+  const [isRechecking, setIsRechecking] = useState(false)
   const [prefs, setPrefs] = useState(() => loadAssistantPreferences())
   const [selectedModel, setSelectedModel] = useState<string>(
     () => loadAssistantPreferences().defaultModel ?? '',
@@ -582,24 +698,55 @@ export function AssistantPanel({
     [viewContext.pathname],
   )
 
-  const activeModelMeta = useMemo(() => {
-    const models = status?.models ?? []
-    if (selectedModel) {
-      return models.find((m) => m.id === selectedModel) ?? null
+  const activeProvider = useMemo(
+    () => resolveActiveProvider(status, prefs),
+    [status, prefs],
+  )
+
+  const activeProviderModels = useMemo(
+    () => getActiveProviderModels(status, prefs),
+    [status, prefs],
+  )
+
+  const composerStatus = useMemo<AssistantStatus | null>(() => {
+    if (!status) return null
+    if (!activeProvider) {
+      return { ...status, available: false, models: [] }
     }
-    return models.find((m) => m.isDefault) ?? models[0] ?? null
-  }, [status?.models, selectedModel])
+    const providerStatus = status.providers[activeProvider]
+    return {
+      ...status,
+      available: providerStatus.available,
+      driver: activeProvider,
+      transport: providerStatus.transport,
+      models: providerStatus.models,
+      accountSummary: providerStatus.accountSummary,
+    }
+  }, [status, activeProvider])
+
+  const activeModelMeta = useMemo(() => {
+    if (selectedModel) {
+      const match = activeProviderModels.find((m) => m.id === selectedModel)
+      if (match) return match
+    }
+    return (
+      activeProviderModels.find((m) => m.isDefault) ??
+      activeProviderModels[0] ??
+      null
+    )
+  }, [activeProviderModels, selectedModel])
 
   // Sync preferences changed in /settings
   useEffect(() => {
     return subscribeAssistantPreferences((nextPrefs) => {
       setPrefs(nextPrefs)
       if (!activeThread) {
-        setSelectedModel(resolveDefaultModelId(status?.models ?? [], nextPrefs))
+        const nextModels = getActiveProviderModels(status, nextPrefs)
+        setSelectedModel(resolveDefaultModelId(nextModels, nextPrefs))
         setEffort(resolveDefaultEffort(nextPrefs))
       }
     })
-  }, [activeThread, status?.models])
+  }, [activeThread, status])
 
   // Sync model/effort when switching threads (or reset to defaults on new thread)
   useEffect(() => {
@@ -607,7 +754,7 @@ export function AssistantPanel({
       if (activeThread.model) setSelectedModel(activeThread.model)
       if (activeThread.effort) setEffort(activeThread.effort)
     } else {
-      setSelectedModel(resolveDefaultModelId(status?.models ?? [], prefs))
+      setSelectedModel(resolveDefaultModelId(activeProviderModels, prefs))
       setEffort(resolveDefaultEffort(prefs))
     }
   }, [
@@ -615,27 +762,33 @@ export function AssistantPanel({
     activeThread?.model,
     activeThread?.effort,
     prefs,
-    status?.models,
+    activeProviderModels,
   ])
 
-  // Preload Codex app-server status & model catalog on mount
-  useEffect(() => {
+  const refreshAssistantStatus = useCallback(async (forceRefresh = false) => {
     const bridge = window.famfin
     if (!bridge) return
-    let active = true
-    void bridge.assistantGetStatus().then((res) => {
-      if (!active) return
-      setStatus(res)
-      setSelectedModel((prev) =>
-        prev || res.models.length === 0
-          ? prev
-          : resolveDefaultModelId(res.models, loadAssistantPreferences()),
+    if (forceRefresh) setIsRechecking(true)
+    try {
+      const res = await bridge.assistantGetStatus(
+        forceRefresh ? { forceRefresh: true } : undefined,
       )
-    })
-    return () => {
-      active = false
+      setStatus(res)
+      const currentPrefs = loadAssistantPreferences()
+      const models = getActiveProviderModels(res, currentPrefs)
+      setSelectedModel((prev) => {
+        if (prev && models.some((m) => m.id === prev)) return prev
+        return resolveDefaultModelId(models, currentPrefs)
+      })
+    } finally {
+      if (forceRefresh) setIsRechecking(false)
     }
   }, [])
+
+  // Preload local agent status & model catalog on mount
+  useEffect(() => {
+    void refreshAssistantStatus(false)
+  }, [refreshAssistantStatus])
 
   const finalizeRun = useCallback(
     (
@@ -800,6 +953,7 @@ export function AssistantPanel({
     try {
       await bridge.assistantSendMessage({
         runId,
+        provider: activeProvider ?? undefined,
         sessionId: existingSessionId,
         prompt,
         viewContext,
@@ -1009,48 +1163,55 @@ export function AssistantPanel({
         </div>
       </header>
 
-      {/* Unavailable alert */}
-      {status && !status.available && (
+      {/* Compact setup card when viewing existing messages but no CLI is ready */}
+      {status && !status.available && messages.length > 0 && (
         <div className="p-3 pb-0">
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>העוזר לא זמין</AlertTitle>
-            <AlertDescription>
-              {status.error ?? 'בדקו ש־Codex מותקן ומחובר.'}
-            </AlertDescription>
-          </Alert>
+          <AssistantSetupCard
+            compact
+            isRechecking={isRechecking}
+            onRecheck={() => void refreshAssistantStatus(true)}
+          />
         </div>
       )}
 
       {/* Transcript */}
       <div className="flex min-h-0 flex-1 flex-col">
         {messages.length === 0 ? (
-          <div className="flex flex-1 flex-col overflow-y-auto px-5 py-6">
-            <Empty className="border-none p-0">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Sparkles />
-                </EmptyMedia>
-                <EmptyTitle>מה תרצו לבדוק?</EmptyTitle>
-              </EmptyHeader>
-              <EmptyContent className="w-full">
-                <div className="flex w-full flex-col gap-2">
-                  {starterPrompts.map((prompt) => (
-                    <Button
-                      key={prompt}
-                      variant="outline"
-                      size="sm"
-                      className="h-auto justify-start px-3 py-2.5 text-start font-normal whitespace-normal text-foreground/90"
-                      disabled={status?.available === false}
-                      onClick={() => void sendPrompt(prompt)}
-                    >
-                      {prompt}
-                    </Button>
-                  ))}
-                </div>
-              </EmptyContent>
-            </Empty>
-          </div>
+          status && !status.available ? (
+            <div className="flex flex-1 flex-col overflow-y-auto px-4 py-5">
+              <AssistantSetupCard
+                isRechecking={isRechecking}
+                onRecheck={() => void refreshAssistantStatus(true)}
+              />
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col overflow-y-auto px-5 py-6">
+              <Empty className="border-none p-0">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Sparkles />
+                  </EmptyMedia>
+                  <EmptyTitle>מה תרצו לבדוק?</EmptyTitle>
+                </EmptyHeader>
+                <EmptyContent className="w-full">
+                  <div className="flex w-full flex-col gap-2">
+                    {starterPrompts.map((prompt) => (
+                      <Button
+                        key={prompt}
+                        variant="outline"
+                        size="sm"
+                        className="h-auto justify-start px-3 py-2.5 text-start font-normal whitespace-normal text-foreground/90"
+                        disabled={status?.available === false}
+                        onClick={() => void sendPrompt(prompt)}
+                      >
+                        {prompt}
+                      </Button>
+                    ))}
+                  </div>
+                </EmptyContent>
+              </Empty>
+            </div>
+          )
         ) : (
           <MessageScrollerProvider autoScroll>
             <MessageScroller className="flex-1">
@@ -1076,7 +1237,7 @@ export function AssistantPanel({
       {/* Isolated memoized Composer */}
       <AssistantComposer
         viewContext={viewContext}
-        status={status}
+        status={composerStatus}
         activeModelMeta={activeModelMeta}
         effort={effort}
         isStreaming={isStreaming}

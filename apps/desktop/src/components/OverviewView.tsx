@@ -398,6 +398,11 @@ export function OverviewView() {
       locked: true,
     })
   const hasEquity = portfolio.equityGrants.length > 0
+  const isFirstRun =
+    accounts.length === 0 &&
+    portfolio.brokerageAccounts.length === 0 &&
+    !hasEquity &&
+    !hasFunds
   const remaining = cf.spending.remainingToSpend
   return (
     <div className="flex flex-col gap-5">
@@ -492,18 +497,65 @@ export function OverviewView() {
             </CollapsibleContent>
           </Collapsible>
         </section>
+      ) : isFirstRun ? (
+        <section className="flex flex-col gap-6 rounded-xl border bg-card p-5 @lg/page:p-7">
+          <div className="flex flex-col gap-1.5">
+            <h2 className="text-xl font-semibold tracking-tight @lg/page:text-2xl">
+              ברוכים הבאים ל־FamFin
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              כל הנתונים הפיננסיים שלכם נשארים מקומיים על המחשב. כך מתחילים:
+            </p>
+          </div>
+          <ol className="grid gap-3 @3xl/page:grid-cols-3">
+            {[
+              {
+                step: '1',
+                title: 'חברו בנק או כרטיס אשראי',
+                body: 'סנכרון מקומי ישיר מהמחשב (הפרטים נשמרים רק ב־Keychain).',
+              },
+              {
+                step: '2',
+                title: 'ייבאו השקעות, מניות או מסלקה',
+                body: 'IBKR Flex, קובץ Excel מ־Schwab, XML מהמסלקה הפנסיונית, או קובץ CSV/Excel מותאם.',
+              },
+              {
+                step: '3',
+                title: 'התחילו מהתזרים החודשי',
+                body: 'ברגע שנתונים נקלטים, סקירה כללית ותזרים חודשי מתעדכנים אוטומטית.',
+              },
+            ].map((item) => (
+              <li
+                key={item.step}
+                className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/25 p-4"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums">
+                    {item.step}
+                  </span>
+                  <h3 className="text-sm font-semibold">{item.title}</h3>
+                </div>
+                <p className="text-sm/relaxed text-muted-foreground">
+                  {item.body}
+                </p>
+              </li>
+            ))}
+          </ol>
+          <div>
+            <Button nativeButton={false} render={<Link to="/sources" />}>
+              להגדרת מקורות נתונים
+              <ArrowLeft data-icon="inline-end" />
+            </Button>
+          </div>
+        </section>
       ) : (
         <section className="flex flex-col items-start gap-4 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">
-            {hasEquity ? 'מניות עובדים מוצגות בנפרד' : 'עדיין אין נתונים'}
-          </h2>
-          {hasEquity && (
-            <Link className="underline" to="/equity">
-              למניות העובדים
-            </Link>
-          )}
+          <h2 className="text-xl font-semibold">מניות עובדים מוצגות בנפרד</h2>
+          <Link className="text-sm underline" to="/equity">
+            למניות העובדים
+          </Link>
           <Button nativeButton={false} render={<Link to="/sources" />}>
-            הוספת מקור
+            להגדרת מקורות נתונים
           </Button>
         </section>
       )}

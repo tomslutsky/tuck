@@ -13,6 +13,7 @@ import { Card, CardContent } from '~/components/ui/card'
 import {
   Empty,
   EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -89,7 +90,11 @@ export function PensionView() {
                 <EmptyMedia variant="icon">
                   <Shield />
                 </EmptyMedia>
-                <EmptyTitle>עוד אין נתונים מהמסלקה הפנסיונית</EmptyTitle>
+                <EmptyTitle>עוד אין נתוני פנסיה וגמל</EmptyTitle>
+                <EmptyDescription>
+                  ייבאו קובץ מהמסלקה הפנסיונית כדי לראות קרנות פנסיה, השתלמות
+                  ומועדי נזילות.
+                </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <Button onClick={() => setImportOpen(true)}>

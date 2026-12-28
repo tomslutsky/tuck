@@ -6,28 +6,20 @@ import readline from 'node:readline'
 import { promisify } from 'node:util'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type {
+  AgentProviderStatus,
   AssistantEffort,
   AssistantModelOption,
-  AssistantSendInput,
-  AssistantStatus,
+  AssistantStatusOptions,
   AssistantStreamEvent,
   AssistantViewContext,
+  LocalAgentDriver,
 } from './agentTypes.ts'
+
+export type { LocalAgentDriver }
 
 const execFileAsync = promisify(execFile)
 
-export interface LocalAgentDriver {
-  checkStatus: () => Promise<AssistantStatus>
-  runTurn: (
-    input: AssistantSendInput,
-    emit: (event: AssistantStreamEvent) => void,
-  ) => Promise<void>
-  abort: (runId: string) => void
-  deleteSession: (sessionId: string) => Promise<void>
-  dispose: () => void
-}
-
-const FAMFIN_DEVELOPER_INSTRUCTIONS = [
+export const FAMFIN_DEVELOPER_INSTRUCTIONS = [
   'You are FamFin Assistant, a read-only personal household finance analyst embedded inside the FamFin desktop app.',
   'Rules:',
   '- Always query real household data via the `famfin` MCP tools before answering financial questions; never fabricate numbers.',
@@ -305,8 +297,8 @@ export function createCodexCliDriver(
   const activeTurnsByThread = new Map<string, ActiveTurnContext>()
   const activeTurnsByRunId = new Map<string, ActiveTurnContext>()
   let cachedCliVersion: string | undefined
-  let cachedStatus: AssistantStatus | null = null
-  let statusInFlight: Promise<AssistantStatus> | null = null
+  let cachedStatus: AgentProviderStatus | null = null
+  let statusInFlight: Promise<AgentProviderStatus> | null = null
 
   function ensureSandboxDir() {
     fs.mkdirSync(sandboxDir, { recursive: true, mode: 0o700 })
@@ -567,20 +559,25 @@ export function createCodexCliDriver(
   }
 
   return {
-    async checkStatus() {
-      if (cachedStatus?.available && child) {
+    async checkStatus(statusOptions?: AssistantStatusOptions) {
+      if (!statusOptions?.forceRefresh && cachedStatus?.available && child) {
         return cachedStatus
+      }
+      if (statusOptions?.forceRefresh) {
+        cachedStatus = null
+        cachedCliVersion = undefined
       }
       if (statusInFlight) {
         return await statusInFlight
       }
 
-      statusInFlight = (async (): Promise<AssistantStatus> => {
+      statusInFlight = (async (): Promise<AgentProviderStatus> => {
         const cliPath = findCodexBinary()
         if (!cliPath) {
           return {
+            provider: 'codex',
             available: false,
-            driver: 'codex',
+            authenticated: false,
             transport: 'app-server',
             models: [],
             error:
@@ -635,21 +632,30 @@ export function createCodexCliDriver(
                 : acc.type
           }
 
-          const ready: AssistantStatus = {
-            available: true,
-            driver: 'codex',
+          const explicitlyUnauthenticated =
+            accountRes !== null && accountRes.account === null
+          const authenticated = !explicitlyUnauthenticated
+
+          const ready: AgentProviderStatus = {
+            provider: 'codex',
+            available: authenticated,
+            authenticated,
             transport: 'app-server',
             cliPath,
             cliVersion: cachedCliVersion,
             accountSummary,
             models,
+            error: authenticated
+              ? undefined
+              : 'Codex CLI מותקן אך אינו מחובר. הריצו codex login בטרמינל.',
           }
           cachedStatus = ready
           return ready
         } catch (err) {
           return {
+            provider: 'codex',
             available: false,
-            driver: 'codex',
+            authenticated: false,
             transport: 'app-server',
             cliPath,
             cliVersion: cachedCliVersion,

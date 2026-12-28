@@ -1,22 +1,29 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createLocalBackend } from '@famfin/backend'
-import { MacOsKeychainStore, createCollector } from '@famfin/collector'
+import {
+  MacOsKeychainStore,
+  createCollector,
+  resolveBrowserExecutablePath,
+} from '@famfin/collector'
 import {
   BrowserWindow,
   Menu,
   Tray,
   app,
+  dialog,
   ipcMain,
   nativeImage,
   nativeTheme,
   session,
 } from 'electron'
+import { createClaudeCliDriver } from './claudeDriver.ts'
 import { createCodexCliDriver } from './codexDriver.ts'
 import { IPC_CHANNELS } from './ipc.ts'
 import { createCompanionScheduler } from './scheduler.ts'
 import { registerTrpcIpcHandler } from './trpcIpc.ts'
-import type { LocalAgentDriver } from './codexDriver.ts'
+import type { LocalAgentDriver } from './agentTypes.ts'
 import type { LocalBackend } from '@famfin/backend'
 import type {
   CollectorApi,
@@ -25,7 +32,11 @@ import type {
 } from '@famfin/collector'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import type {
+  AgentProvider,
   AssistantSendInput,
+  AssistantStatus,
+  AssistantStatusOptions,
+  BrowserStatus,
   NativeThemeMode,
   RendererRunSyncOptions,
   ScheduleConfig,
@@ -59,7 +70,9 @@ function syncWindowBackgroundColors() {
 let collectorInstance: CollectorApi | null = null
 let schedulerInstance: CompanionScheduler | null = null
 let localBackendInstance: LocalBackend | null = null
-let agentDriverInstance: LocalAgentDriver | null = null
+let codexDriverInstance: LocalAgentDriver | null = null
+let claudeDriverInstance: LocalAgentDriver | null = null
+const activeRunProviders = new Map<string, AgentProvider>()
 let disposeTrpcIpc: (() => void) | null = null
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -92,17 +105,141 @@ function assertAuthorizedSender(event: IpcMainInvokeEvent) {
   }
 }
 
-function getAgentDriver() {
-  if (!agentDriverInstance) {
-    const dbPath = path.join(app.getPath('userData'), 'famfin.db')
-    const mcpEntrypoint = path.join(__dirname, 'famfin-mcp.mjs')
-    agentDriverInstance = createCodexCliDriver({
+function getAgentDriver(provider: AgentProvider): LocalAgentDriver {
+  const dbPath = path.join(app.getPath('userData'), 'famfin.db')
+  const mcpEntrypoint = path.join(__dirname, 'famfin-mcp.mjs')
+
+  if (provider === 'claude') {
+    if (!claudeDriverInstance) {
+      claudeDriverInstance = createClaudeCliDriver({
+        dbPath,
+        mcpEntrypoint,
+        useElectronAsNode: true,
+      })
+    }
+    return claudeDriverInstance
+  }
+
+  if (!codexDriverInstance) {
+    codexDriverInstance = createCodexCliDriver({
       dbPath,
       mcpEntrypoint,
       useElectronAsNode: true,
     })
   }
-  return agentDriverInstance
+  return codexDriverInstance
+}
+
+async function getCombinedAssistantStatus(
+  options?: AssistantStatusOptions,
+): Promise<AssistantStatus> {
+  const [codex, claude] = await Promise.all([
+    getAgentDriver('codex').checkStatus(options),
+    getAgentDriver('claude').checkStatus(options),
+  ])
+
+  const recommendedProvider: AgentProvider | undefined = codex.available
+    ? 'codex'
+    : claude.available
+      ? 'claude'
+      : undefined
+  const activeDriver: AgentProvider = recommendedProvider ?? 'codex'
+  const activeStatus = activeDriver === 'claude' ? claude : codex
+
+  return {
+    available: codex.available || claude.available,
+    driver: activeDriver,
+    transport: activeStatus.transport,
+    cliPath: activeStatus.cliPath,
+    cliVersion: activeStatus.cliVersion,
+    accountSummary: activeStatus.accountSummary,
+    models: activeStatus.models,
+    error:
+      codex.available || claude.available
+        ? undefined
+        : 'לא זוהה ספק עוזר מקומי מחובר (Claude Code או Codex).',
+    recommendedProvider,
+    providers: {
+      codex,
+      claude,
+    },
+  }
+}
+
+function inferBrowserName(executablePath: string): string {
+  const lower = executablePath.toLowerCase()
+  if (
+    lower.includes('google chrome') ||
+    lower.includes('google-chrome') ||
+    lower.endsWith('chrome.exe')
+  ) {
+    return 'Google Chrome'
+  }
+  if (lower.includes('brave')) return 'Brave Browser'
+  if (lower.includes('microsoft edge') || lower.endsWith('msedge.exe')) {
+    return 'Microsoft Edge'
+  }
+  if (lower.includes('arc.app') || lower.includes('/arc')) return 'Arc'
+  if (lower.includes('chromium')) return 'Chromium'
+  return path.basename(executablePath)
+}
+
+function getBrowserConfigPath() {
+  return path.join(app.getPath('userData'), 'browser-config.json')
+}
+
+function loadCustomBrowserPath(): string | undefined {
+  try {
+    const raw = fs.readFileSync(getBrowserConfigPath(), 'utf8')
+    const parsed = JSON.parse(raw) as { executablePath?: unknown }
+    if (
+      typeof parsed.executablePath === 'string' &&
+      parsed.executablePath.trim().length > 0
+    ) {
+      return parsed.executablePath.trim()
+    }
+  } catch {
+    // Missing or unreadable config falls back to auto-detection.
+  }
+  return undefined
+}
+
+function saveCustomBrowserPath(executablePath: string | undefined) {
+  const configPath = getBrowserConfigPath()
+  if (!executablePath) {
+    try {
+      fs.rmSync(configPath, { force: true })
+    } catch {
+      // Ignore cleanup errors.
+    }
+    return
+  }
+  fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({ executablePath }, null, 2),
+    { mode: 0o600 },
+  )
+}
+
+function detectBrowserStatus(): BrowserStatus {
+  const customPath = loadCustomBrowserPath()
+  const executablePath = resolveBrowserExecutablePath({ customPath })
+  if (!executablePath) {
+    return { found: false, isCustom: Boolean(customPath) }
+  }
+  const resolvedCustom = customPath
+    ? resolveBrowserExecutablePath({
+        customPath,
+        existsSync: (p) => fs.existsSync(p),
+      })
+    : undefined
+  return {
+    found: true,
+    name: inferBrowserName(executablePath),
+    path: executablePath,
+    isCustom: Boolean(customPath && resolvedCustom === executablePath),
+  }
 }
 
 function getLocalBackend() {
@@ -128,6 +265,8 @@ function getCollector() {
     const caller = getLocalBackend().createCaller()
     collectorInstance = createCollector({
       secretStore,
+      getBrowserExecutablePath: () =>
+        resolveBrowserExecutablePath({ customPath: loadCustomBrowserPath() }),
       localSyncTarget: {
         computeSyncPlan: (provider) =>
           caller.sync.computePlan(provider ? { provider } : undefined),
@@ -279,6 +418,37 @@ function registerIpcHandlers() {
     },
   )
 
+  ipcMain.handle(IPC_CHANNELS.getBrowserStatus, (event) => {
+    assertAuthorizedSender(event)
+    return detectBrowserStatus()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.pickBrowserExecutable, async (event) => {
+    assertAuthorizedSender(event)
+    const dialogOpts: Electron.OpenDialogOptions = {
+      title: 'בחירת דפדפן לסנכרון בנקים',
+      defaultPath: process.platform === 'darwin' ? '/Applications' : undefined,
+      properties: ['openFile'],
+      filters:
+        process.platform === 'darwin'
+          ? [{ name: 'Applications', extensions: ['app'] }]
+          : undefined,
+    }
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, dialogOpts)
+      : await dialog.showOpenDialog(dialogOpts)
+    if (!result.canceled && result.filePaths[0]) {
+      saveCustomBrowserPath(result.filePaths[0])
+    }
+    return detectBrowserStatus()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.resetBrowserExecutable, (event) => {
+    assertAuthorizedSender(event)
+    saveCustomBrowserPath(undefined)
+    return detectBrowserStatus()
+  })
+
   ipcMain.handle(
     IPC_CHANNELS.fetchSyncPlan,
     async (event, provider?: RawIngestionProvider) => {
@@ -344,34 +514,79 @@ function registerIpcHandlers() {
     }
   })
 
-  ipcMain.handle(IPC_CHANNELS.assistantGetStatus, async (event) => {
-    assertAuthorizedSender(event)
-    return await getAgentDriver().checkStatus()
-  })
+  ipcMain.handle(
+    IPC_CHANNELS.assistantGetStatus,
+    async (event, options?: AssistantStatusOptions) => {
+      assertAuthorizedSender(event)
+      return await getCombinedAssistantStatus(options)
+    },
+  )
 
   ipcMain.handle(
     IPC_CHANNELS.assistantSendMessage,
     async (event, input: AssistantSendInput) => {
       assertAuthorizedSender(event)
       getLocalBackend()
-      await getAgentDriver().runTurn(input, (assistantEvent) => {
+
+      const emit = (assistantEvent: Parameters<LocalAgentDriver['runTurn']>[1] extends (e: infer E) => void ? E : never) => {
         if (!event.sender.isDestroyed()) {
           event.sender.send(IPC_CHANNELS.assistantEvent, assistantEvent)
         }
-      })
+      }
+
+      const status = await getCombinedAssistantStatus()
+      let chosenProvider: AgentProvider | undefined
+      if (input.provider && status.providers[input.provider].available) {
+        chosenProvider = input.provider
+      } else if (status.recommendedProvider) {
+        chosenProvider = status.recommendedProvider
+      } else if (status.providers.claude.available) {
+        chosenProvider = 'claude'
+      } else if (status.providers.codex.available) {
+        chosenProvider = 'codex'
+      }
+
+      if (!chosenProvider) {
+        emit({
+          type: 'turn_failed',
+          runId: input.runId,
+          error:
+            'לא נמצא ספק עוזר זמין. התקינו והתחברו ל-Claude Code או ל-Codex.',
+        })
+        return
+      }
+
+      activeRunProviders.set(input.runId, chosenProvider)
+      try {
+        await getAgentDriver(chosenProvider).runTurn(
+          { ...input, provider: chosenProvider },
+          emit,
+        )
+      } finally {
+        activeRunProviders.delete(input.runId)
+      }
     },
   )
 
   ipcMain.handle(IPC_CHANNELS.assistantAbort, (event, runId: string) => {
     assertAuthorizedSender(event)
-    getAgentDriver().abort(runId)
+    const provider = activeRunProviders.get(runId)
+    if (provider) {
+      getAgentDriver(provider).abort(runId)
+      return
+    }
+    codexDriverInstance?.abort(runId)
+    claudeDriverInstance?.abort(runId)
   })
 
   ipcMain.handle(
     IPC_CHANNELS.assistantDeleteSession,
     async (event, sessionId: string) => {
       assertAuthorizedSender(event)
-      await getAgentDriver().deleteSession(sessionId)
+      await Promise.allSettled([
+        codexDriverInstance?.deleteSession(sessionId),
+        claudeDriverInstance?.deleteSession(sessionId),
+      ])
     },
   )
 }
@@ -463,8 +678,10 @@ function createMainWindow() {
 
 app.on('before-quit', () => {
   isQuitting = true
-  agentDriverInstance?.dispose()
-  agentDriverInstance = null
+  codexDriverInstance?.dispose()
+  codexDriverInstance = null
+  claudeDriverInstance?.dispose()
+  claudeDriverInstance = null
   schedulerInstance?.stop()
   disposeTrpcIpc?.()
   disposeTrpcIpc = null
@@ -483,12 +700,12 @@ app.whenReady().then(async () => {
   createTray()
   createMainWindow()
 
-  // Best-effort startup BOI FX, stock quote, and Codex app-server warm-up.
+  // Best-effort startup BOI FX, stock quote, and local agent warm-up.
   const caller = backend.createCaller()
   void Promise.allSettled([
     caller.fx.syncBoiRates(),
     caller.fx.syncSymbolPrices(),
-    getAgentDriver().checkStatus(),
+    getCombinedAssistantStatus(),
   ])
 
   app.on('activate', () => {

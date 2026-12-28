@@ -13,6 +13,7 @@ import type {
 } from '@famfin/collector'
 import type {
   AssistantSendInput,
+  AssistantStatusOptions,
   AssistantStreamEvent,
   FamFinBridge,
   NativeThemeMode,
@@ -48,6 +49,11 @@ const famfinBridge: FamFinBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.getBrowserSessionStatus, provider),
   resetBrowserSession: (provider: RawIngestionProvider) =>
     ipcRenderer.invoke(IPC_CHANNELS.resetBrowserSession, provider),
+  getBrowserStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getBrowserStatus),
+  pickBrowserExecutable: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.pickBrowserExecutable),
+  resetBrowserExecutable: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.resetBrowserExecutable),
   fetchSyncPlan: (provider?: RawIngestionProvider) =>
     ipcRenderer.invoke(IPC_CHANNELS.fetchSyncPlan, provider),
   runSync: (options: RendererRunSyncOptions) =>
@@ -98,8 +104,8 @@ const famfinBridge: FamFinBridge = {
       ipcRenderer.removeListener(IPC_CHANNELS.fullScreenChanged, listener)
     }
   },
-  assistantGetStatus: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.assistantGetStatus),
+  assistantGetStatus: (options?: AssistantStatusOptions) =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantGetStatus, options),
   assistantSendMessage: (input: AssistantSendInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.assistantSendMessage, input),
   assistantAbort: (runId: string) =>

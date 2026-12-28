@@ -14,10 +14,12 @@ import {
   Settings2,
   Target,
   Trash2,
+  Wallet,
 } from 'lucide-react'
 import { z } from 'zod'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
+import { Card, CardContent } from '~/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -26,6 +28,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '~/components/ui/dialog'
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '~/components/ui/empty'
 import {
   Field,
   FieldDescription,
@@ -920,6 +930,37 @@ export function CashFlowView({
         </div>
         <Skeleton className="h-44 w-full" />
       </div>
+    )
+  }
+
+  if (
+    accounts.length === 0 &&
+    cf.categories.length === 0 &&
+    cf.income.actual === 0 &&
+    cf.spending.total === 0
+  ) {
+    return (
+      <Card>
+        <CardContent>
+          <Empty className="py-12">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Wallet />
+              </EmptyMedia>
+              <EmptyTitle>עוד אין נתוני תזרים</EmptyTitle>
+              <EmptyDescription>
+                חברו חשבון בנק או כרטיס אשראי כדי לעקוב אחרי הכנסות, הוצאות
+                ויתרה חופשית.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button nativeButton={false} render={<Link to="/sources" />}>
+                להגדרת מקורות נתונים
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </CardContent>
+      </Card>
     )
   }
 
