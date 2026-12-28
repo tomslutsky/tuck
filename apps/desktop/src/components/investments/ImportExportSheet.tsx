@@ -77,8 +77,7 @@ const PROVIDER_COPY: Record<
 > = {
   schwab: {
     title: 'ייבוא מ־Schwab',
-    description:
-      'ייצאו את קובץ ה־Excel (.xlsx) מ־Schwab Equity Award Center (Equity Details) וגררו אותו לכאן — כולל מענקים ולוחות הבשלה עתידיים.',
+    description: 'בחרו קובץ Equity Details מתוך Schwab Equity Award Center.',
     accept: '.xlsx,.json,.csv',
     extensions: ['.xlsx', '.json', '.csv'],
     dropTitle: 'גררו קובץ לכאן או לחצו לבחירה',
@@ -91,16 +90,14 @@ const PROVIDER_COPY: Record<
   },
   ibkr: {
     title: 'ייבוא מ־IBKR',
-    description:
-      'העלו דוח Flex בפורמט XML מ־Interactive Brokers. קובץ שכבר נקלט מזוהה ולא נספר פעמיים.',
+    description: 'בחרו דוח Flex בפורמט XML.',
     accept: '.xml',
     extensions: ['.xml'],
     dropTitle: 'גררו קובץ XML לכאן או לחצו לבחירה',
     dropHint: 'דוח Flex בפורמט .xml מ־Interactive Brokers',
     fileLabel: 'קובץ Flex XML',
     invalidExtensionError: 'סוג קובץ לא נתמך. בחרו קובץ .xml מ־IBKR.',
-    submitError:
-      'לא הצלחנו לקרוא את הקובץ. ודאו שזה דוח Flex תקין בפורמט XML.',
+    submitError: 'לא הצלחנו לקרוא את הקובץ. ודאו שזה דוח Flex תקין בפורמט XML.',
   },
 }
 
@@ -409,7 +406,9 @@ function ImportForm({
                       )}
                     </div>
 
-                    {isInvalid && <FieldError errors={field.state.meta.errors} />}
+                    {isInvalid && (
+                      <FieldError errors={field.state.meta.errors} />
+                    )}
                   </Field>
                 ) : (
                   <Field data-invalid={isInvalid || undefined}>
@@ -424,7 +423,9 @@ function ImportForm({
                       onChange={(e) => field.handleChange(e.target.value)}
                       aria-invalid={isInvalid || undefined}
                     />
-                    {isInvalid && <FieldError errors={field.state.meta.errors} />}
+                    {isInvalid && (
+                      <FieldError errors={field.state.meta.errors} />
+                    )}
                   </Field>
                 )
               }}

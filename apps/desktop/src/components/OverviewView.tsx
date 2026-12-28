@@ -1,925 +1,566 @@
-import { useMemo } from 'react'
+import { useId, useState } from 'react'
 import { Link } from '@tanstack/react-router'
+import { normalizeProviderCurrency } from '@famfin/shared'
+import { ArrowLeft, ChevronDown, ChevronLeft, CircleAlert } from 'lucide-react'
+import { Cell, Pie, PieChart } from 'recharts'
 import {
-  ArrowLeft,
-  Award,
-  CreditCard,
-  Landmark,
-  RefreshCw,
-  Shield,
-  TrendingUp,
-} from 'lucide-react'
-import { Badge } from '~/components/ui/badge'
-import { Button } from '~/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '~/components/ui/card'
-import { Progress } from '~/components/ui/progress'
-import { Separator } from '~/components/ui/separator'
-import { Skeleton } from '~/components/ui/skeleton'
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from './ui/collapsible'
+import { Alert, AlertDescription, AlertTitle } from './ui/alert'
+import { Button } from './ui/button'
+import { ChartContainer, ChartStyle } from './ui/chart'
+import type { ChartConfig } from './ui/chart'
+import { Skeleton } from './ui/skeleton'
 import {
   formatAccountShort,
   formatCurrency,
   formatProvider,
-  formatShares,
+  formatRate,
   formatShortDate,
-  formatSignedCurrency,
   formatTimestamp,
+  formatWholeCurrency,
   isCardProvider,
 } from '~/lib/format'
 import {
   useAccounts,
+  useIbkrConnection,
   useMonthlyCashFlow,
-  useMonthlySpendingSummary,
   usePensionOverview,
   usePortfolioOverview,
-  useTransactionStats,
-  useTransactions,
 } from '~/lib/trpc'
+import { cn } from '~/lib/utils'
+import type { PortfolioOverviewData } from '~/lib/trpc'
 
-function formatWholeCurrency(amount: number, currency = 'ILS') {
-  return new Intl.NumberFormat('he-IL', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 0,
-  }).format(Math.round(amount))
+function valuation(
+  amount: number | undefined,
+  currency: string,
+  rates: PortfolioOverviewData['fxRates'],
+) {
+  if (amount === undefined || currency === 'ILS') return { ils: amount }
+  const fx = rates
+    .filter(
+      (r) =>
+        r.rate > 0 &&
+        ((r.fromCurrency === currency && r.toCurrency === 'ILS') ||
+          (r.fromCurrency === 'ILS' && r.toCurrency === currency)),
+    )
+    .sort((a, b) => b.reportDate.localeCompare(a.reportDate))[0]
+  if (!fx) return { ils: undefined }
+  const rate = fx.fromCurrency === currency ? fx.rate : 1 / fx.rate
+  return { ils: amount * rate, rate, rateDate: fx.reportDate }
+}
+
+type WealthKey = 'accounts' | 'investments' | 'liquid' | 'locked'
+
+type WealthGroup = {
+  key: WealthKey
+  label: string
+  amount: number | undefined
+  to: '/accounts' | '/investments' | '/pension'
+  locked?: boolean
+}
+
+const WEALTH_THEME: Record<WealthKey, { light: string; dark: string }> = {
+  accounts: {
+    light: 'oklch(0.6 0.118 184.704)',
+    dark: 'oklch(0.777 0.152 181.912)',
+  },
+  investments: {
+    light: 'oklch(0.546 0.245 262.881)',
+    dark: 'oklch(0.707 0.165 254.624)',
+  },
+  liquid: {
+    light: 'oklch(0.666 0.179 58.318)',
+    dark: 'oklch(0.828 0.189 84.429)',
+  },
+  locked: {
+    light: 'oklch(0.606 0.25 292.717)',
+    dark: 'oklch(0.702 0.183 293.541)',
+  },
+}
+
+function WealthSummary({
+  groups,
+  total,
+  accessible,
+  partial,
+}: {
+  groups: WealthGroup[]
+  total?: number
+  accessible?: number
+  partial: boolean
+}) {
+  const [highlight, setHighlight] = useState<WealthKey | null>(null)
+  const rawId = useId()
+  const chartId = `wealth-${rawId.replace(/:/g, '')}`
+  const chartConfig: ChartConfig = Object.fromEntries(
+    groups.map(({ key, label }) => [
+      key,
+      { label, theme: WEALTH_THEME[key] },
+    ]),
+  )
+  // Only known positive balances can contribute an arc. Keep liabilities in the net total.
+  const slices = groups.flatMap(({ key, label, amount }) =>
+    amount !== undefined && amount > 0
+      ? [{ key, label, amount, fill: `var(--color-${key})` }]
+      : [],
+  )
+  const chartTotal = slices.reduce((sum, slice) => sum + slice.amount, 0)
+  const showChart = chartTotal > 0
+  const hasNegative = groups.some(
+    ({ amount }) => amount !== undefined && amount < 0,
+  )
+  const hasLocked = groups.some((group) => group.locked)
+  const onlyGroup = groups.length === 1 ? groups[0] : undefined
+  const formatted = formatWholeCurrency(total)
+  return (
+    <div
+      data-chart={chartId}
+      className={cn(
+        'items-center gap-4',
+        onlyGroup
+          ? 'flex flex-wrap justify-between'
+          : 'grid @xl/page:grid-cols-[2fr_3fr] @xl/page:gap-6 @2xl/page:gap-10 @4xl/page:gap-16',
+      )}
+    >
+      {showChart && <ChartStyle id={chartId} config={chartConfig} />}
+      <div
+        className={cn(
+          'flex flex-col gap-1',
+          showChart &&
+            'relative mx-auto aspect-square w-full max-w-48 items-center justify-center @2xl/page:max-w-56 @4xl/page:max-w-64',
+        )}
+      >
+        {showChart ? (
+          <>
+            <ChartContainer
+              config={chartConfig}
+              initialDimension={{ width: 224, height: 224 }}
+              className="aspect-square size-full"
+              onMouseLeave={() => setHighlight(null)}
+            >
+              <PieChart>
+                <Pie
+                  data={slices}
+                  dataKey="amount"
+                  nameKey="key"
+                  innerRadius="74%"
+                  outerRadius="94%"
+                  paddingAngle={slices.length > 1 ? 2 : 0}
+                  strokeWidth={0}
+                  startAngle={90}
+                  endAngle={-270}
+                  isAnimationActive={false}
+                  onMouseEnter={(_, index) =>
+                    setHighlight(slices[index]?.key ?? null)
+                  }
+                  onMouseLeave={() => setHighlight(null)}
+                >
+                  {slices.map((slice) => (
+                    <Cell
+                      key={slice.key}
+                      fill={slice.fill}
+                      fillOpacity={
+                        highlight && highlight !== slice.key ? 0.35 : 1
+                      }
+                      className="transition-opacity"
+                    />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ChartContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-6 text-center">
+              <h2 className="text-xs text-muted-foreground @2xl/page:text-sm">
+                סך ההון לפני מס{partial && ' (חלקי)'}
+              </h2>
+              <bdi
+                dir="ltr"
+                className={cn(
+                  'w-fit font-semibold tracking-tight tabular-nums',
+                  formatted.length > 10
+                    ? 'text-lg @2xl/page:text-xl @4xl/page:text-2xl'
+                    : 'text-xl @2xl/page:text-2xl @4xl/page:text-3xl',
+                )}
+              >
+                {formatted}
+              </bdi>
+              {hasNegative && (
+                <span className="text-[11px] text-muted-foreground">
+                  חלוקת היתרות החיוביות
+                </span>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="text-sm text-muted-foreground">
+              סך ההון לפני מס{partial && ' (חלקי)'}
+            </h2>
+            <bdi
+              dir="ltr"
+              className="w-fit text-3xl font-semibold tracking-tight tabular-nums @4xl/page:text-4xl"
+            >
+              {formatted}
+            </bdi>
+          </>
+        )}
+      </div>
+      {onlyGroup ? (
+        <Link
+          to={onlyGroup.to}
+          className="flex items-center gap-1 text-sm hover:underline"
+        >
+          {onlyGroup.label}
+          <ChevronLeft className="size-4 text-muted-foreground" />
+        </Link>
+      ) : (
+        <div className="flex min-w-0 flex-col">
+          {hasLocked && accessible !== undefined && (
+            <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 border-b pb-3">
+              <h3 className="font-semibold">הון נגיש</h3>
+              <bdi
+                dir="ltr"
+                className="text-xl font-semibold tabular-nums @lg/page:text-2xl"
+              >
+                {formatWholeCurrency(accessible)}
+              </bdi>
+            </div>
+          )}
+          {groups.map(({ key, label, amount, to, locked }) => {
+            const hasPositiveAmount = amount !== undefined && amount > 0
+            return (
+              <div key={key} className={cn(locked && 'mt-1 border-t pt-1')}>
+                <Link
+                  to={to}
+                  className="group flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-sm py-2 text-sm focus-visible:outline-ring @2xl/page:py-2.5"
+                  title={
+                    hasPositiveAmount
+                      ? Math.round((amount / chartTotal) * 100) +
+                        (hasNegative
+                          ? '% מהיתרות החיוביות'
+                          : partial
+                            ? '% מההון הידוע'
+                            : '% מסך ההון')
+                      : undefined
+                  }
+                  onPointerEnter={() =>
+                    setHighlight(hasPositiveAmount ? key : null)
+                  }
+                  onPointerLeave={() => setHighlight(null)}
+                  onFocus={() => setHighlight(hasPositiveAmount ? key : null)}
+                  onBlur={() => setHighlight(null)}
+                >
+                  <span className="flex items-center gap-2.5">
+                    {showChart && (
+                      <span
+                        aria-hidden
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={
+                          hasPositiveAmount
+                            ? { backgroundColor: `var(--color-${key})` }
+                            : undefined
+                        }
+                      />
+                    )}
+                    <span className="group-hover:underline group-focus-visible:underline">
+                      {label}
+                    </span>
+                  </span>
+                  <bdi dir="ltr" className="font-medium tabular-nums">
+                    {formatWholeCurrency(amount)}
+                  </bdi>
+                </Link>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function OverviewView() {
-  const { data: accounts } = useAccounts()
-  const { data: stats } = useTransactionStats()
-  const { data: recentTransactions } = useTransactions({ limit: 12 })
-  const { data: monthBreakdown } = useMonthlySpendingSummary()
-  const { data: cashflow } = useMonthlyCashFlow()
-  const { data: portfolio } = usePortfolioOverview()
-  const { data: pension } = usePensionOverview()
-
-  const cashSnapshot = useMemo(() => {
-    if (!accounts) return null
-    const banks = accounts.filter((a) => !isCardProvider(a.provider))
-    const cards = accounts.filter((a) => isCardProvider(a.provider))
-    const activeCards = cards
-      .filter((a) => a.balance !== undefined && a.balance !== 0)
-      .sort((a, b) => Math.abs(b.balance ?? 0) - Math.abs(a.balance ?? 0))
-
-    const checkingCash = banks.reduce((sum, a) => sum + (a.balance ?? 0), 0)
-    const openCardCharges = cards.reduce((sum, a) => sum + (a.balance ?? 0), 0)
-    const netAfterCards = checkingCash + openCardCharges
-    const latestSync = accounts.reduce<number | null>(
-      (latest, acc) =>
-        latest === null || acc.lastSuccessfulSyncAt > latest
-          ? acc.lastSuccessfulSyncAt
-          : latest,
-      null,
+  const bank = useAccounts()
+  const broker = usePortfolioOverview()
+  const funds = usePensionOverview()
+  const flow = useMonthlyCashFlow()
+  const { data: connection } = useIbkrConnection()
+  const accounts = bank.data
+  const portfolio = broker.data
+  const pension = funds.data
+  const cf = flow.data
+  if (bank.isError || broker.isError || funds.isError || flow.isError)
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>לא ניתן לטעון את הסקירה</AlertTitle>
+        <AlertDescription>
+          בדקו את מצב המקורות לפני הסתמכות על הסכומים.
+        </AlertDescription>
+      </Alert>
     )
-
-    return {
-      banks,
-      activeCards,
-      inactiveCardCount: cards.length - activeCards.length,
-      checkingCash,
-      openCardCharges,
-      netAfterCards,
-      hasChecking: banks.some((b) => b.balance !== undefined),
-      hasOpenCards: activeCards.length > 0,
-      latestSync,
-    }
-  }, [accounts])
-
-  const primaryBrokerage = portfolio?.brokerageAccounts[0]
-  const totalBrokerageNav = portfolio?.brokerageAccounts.reduce(
-    (sum, acc) => sum + (acc.navInBase ?? 0),
-    0,
+  if (!accounts || !portfolio || !pension || !cf)
+    return <Skeleton className="h-52" />
+  const rows = [
+    ...accounts.map((a) => ({
+      id: a.id,
+      label:
+        formatProvider(a.provider) +
+        ' · ' +
+        formatAccountShort(a.accountNumber),
+      date: a.balanceDate,
+      amount: a.balance,
+      currency: normalizeProviderCurrency(a.currency),
+      to: '/accounts' as const,
+      checking: !isCardProvider(a.provider) && !a.savingsAccount,
+    })),
+    ...portfolio.brokerageAccounts.map((a) => ({
+      id: a.id,
+      label:
+        formatProvider(a.provider) +
+        ' · ' +
+        formatAccountShort(a.accountNumber),
+      date: a.navDate,
+      amount: a.navInBase,
+      currency: normalizeProviderCurrency(a.baseCurrency),
+      to: '/investments' as const,
+    })),
+  ].map((a) => ({
+    ...a,
+    ...valuation(a.amount, a.currency, portfolio.fxRates),
+  }))
+  const known = rows.filter((a) => a.ils !== undefined)
+  const missing = known.length !== rows.length
+  const base = known.reduce((sum, r) => sum + (r.ils ?? 0), 0)
+  const hasFunds = pension.accounts.length > 0
+  const hasWealth = known.length > 0 || hasFunds
+  const hasBank = rows.some(
+    (row) => row.to === '/accounts' && row.checking && row.ils !== undefined,
   )
-  const brokerageCurrency = primaryBrokerage?.baseCurrency ?? 'USD'
-  const hasBrokerage = Boolean(
-    portfolio &&
-      portfolio.brokerageAccounts.length > 0 &&
-      totalBrokerageNav !== undefined,
-  )
-  const vestedShares = portfolio?.equitySummary.vestedUnsoldShares ?? 0
-  const unvestedShares =
-    portfolio?.equitySummary.unvestedSharesExcludedFromWealth ?? 0
-
-  const netWorth = useMemo(() => {
-    if (!cashSnapshot) return null
-    const liquidNetIls = cashSnapshot.netAfterCards
-
-    const findFxToIls = (
-      fromCurrency: string,
-    ) => {
-      if (fromCurrency === 'ILS') return { rate: 1, date: '' }
-      if (!portfolio?.fxRates?.length) return null
-      const direct = [...portfolio.fxRates]
-        .filter(
-          (r) => r.fromCurrency === fromCurrency && r.toCurrency === 'ILS',
-        )
-        .sort((a, b) => b.reportDate.localeCompare(a.reportDate))[0]
-      if (direct && direct.rate > 0) {
-        return { rate: direct.rate, date: direct.reportDate }
-      }
-      const inverse = [...portfolio.fxRates]
-        .filter(
-          (r) => r.fromCurrency === 'ILS' && r.toCurrency === fromCurrency,
-        )
-        .sort((a, b) => b.reportDate.localeCompare(a.reportDate))[0]
-      if (inverse && inverse.rate > 0) {
-        return { rate: 1 / inverse.rate, date: inverse.reportDate }
-      }
-      return null
-    }
-
-    let brokerageInIls: number | null = null
-    let fxUsed: { rate: number; date: string } | null = null
-    let untranslatedBrokerage: { amount: number; currency: string } | null = null
-
-    if (portfolio && portfolio.brokerageAccounts.length > 0) {
-      let translatedSum = 0
-      let translatedAny = false
-      for (const acct of portfolio.brokerageAccounts) {
-        if (acct.navInBase === undefined) continue
-        if (acct.baseCurrency === 'ILS') {
-          translatedSum += acct.navInBase
-          translatedAny = true
-        } else {
-          const fx = findFxToIls(acct.baseCurrency)
-          if (fx) {
-            translatedSum += acct.navInBase * fx.rate
-            translatedAny = true
-            if (!fxUsed && fx.date) fxUsed = fx
-          } else if (!untranslatedBrokerage) {
-            untranslatedBrokerage = {
-              amount: acct.navInBase,
-              currency: acct.baseCurrency,
-            }
-          }
-        }
-      }
-      if (translatedAny) brokerageInIls = translatedSum
-    }
-
-    const accessiblePensionIls = pension?.totals.accessible ?? 0
-    const pensionTotalIls = pension?.totals.total ?? 0
-    const accessibleIls =
-      liquidNetIls + (brokerageInIls ?? 0) + accessiblePensionIls
-    const totalIls = liquidNetIls + (brokerageInIls ?? 0) + pensionTotalIls
-
-    // Value each equity grant individually using its own employerSymbol & currency
-    const totalRsuShares = vestedShares + unvestedShares
-    let rsuEstimatedIls: number | null = null
-    if (portfolio?.equityGrants.length && totalRsuShares > 0) {
-      let sumIls = 0
-      let allValued = true
-      for (const grant of portfolio.equityGrants) {
-        const grantShares =
-          Math.max(0, grant.vestedShares - grant.soldShares) +
-          Math.max(0, grant.unvestedShares)
-        if (grantShares <= 0) continue
-        const sym = grant.employerSymbol.toUpperCase()
-        const latestQuote = [...(portfolio.symbolPrices ?? [])]
-          .filter((q) => q.symbol.toUpperCase() === sym)
-          .sort((a, b) => b.reportDate.localeCompare(a.reportDate))[0]
-        const matchingPos = portfolio.positions.find(
-          (p) =>
-            p.symbol.toUpperCase() === sym &&
-            p.markPrice !== undefined &&
-            p.markPrice > 0,
-        )
-        const price = latestQuote?.price ?? matchingPos?.markPrice
-        const currency = latestQuote?.currency ?? matchingPos?.currency ?? 'USD'
-        const fx = price ? findFxToIls(currency) : null
-        if (price && fx) {
-          sumIls += price * grantShares * fx.rate
-          if (!fxUsed && fx.date) fxUsed = fx
-        } else {
-          allValued = false
-        }
-      }
-      if (allValued && sumIls > 0) {
-        rsuEstimatedIls = sumIls
-      }
-    }
-    const withRsuIls =
-      rsuEstimatedIls !== null ? totalIls + rsuEstimatedIls : null
-
-    return {
-      accessibleIls,
-      totalIls,
-      withRsuIls,
-      rsuEstimatedIls,
-      totalRsuShares,
-      liquidNetIls,
-      brokerageInIls,
-      accessiblePensionIls,
-      pensionTotalIls,
-      fxUsed,
-      untranslatedBrokerage,
-    }
-  }, [
-    cashSnapshot,
-    pension?.totals.accessible,
-    pension?.totals.total,
-    portfolio,
-    unvestedShares,
-    vestedShares,
-  ])
-
+  const syncDates = accounts.map((a) => a.lastSuccessfulSyncAt).filter(Boolean)
+  const margin = cf.forwardCash.freeAboveFloor
+  const missingRates = [
+    ...new Set([
+      ...cf.untranslatedCurrencies,
+      ...rows
+        .filter((r) => r.amount !== undefined && r.ils === undefined)
+        .map((r) => r.currency),
+    ]),
+  ]
+  const issues = [
+    rows.some((r) => r.amount === undefined) && 'חסרות יתרות',
+    missingRates.length > 0 && 'חסר שער המרה · ' + missingRates.join(', '),
+    connection?.lastSyncStatus === 'error' && 'סנכרון תיק ההשקעות נכשל.',
+    portfolio.recentBatches.some(
+      (b, i, all) =>
+        b.reconciliationStatus === 'failed' &&
+        all.findIndex((x) => x.provider === b.provider) === i,
+    ) && 'יש לבדוק ייבוא שנכשל.',
+  ].filter(Boolean)
+  const accessible = base + pension.totals.accessible
+  const total = base + pension.totals.total
+  const groups: WealthGroup[] = []
+  function sumFor(to: '/accounts' | '/investments') {
+    const valued = known.filter((row) => row.to === to)
+    return valued.length
+      ? valued.reduce((sum, row) => sum + (row.ils ?? 0), 0)
+      : undefined
+  }
+  if (accounts.length)
+    groups.push({
+      key: 'accounts',
+      label: 'בנקים וכרטיסים',
+      amount: sumFor('/accounts'),
+      to: '/accounts',
+    })
+  if (portfolio.brokerageAccounts.length)
+    groups.push({
+      key: 'investments',
+      label: 'תיק השקעות',
+      amount: sumFor('/investments'),
+      to: '/investments',
+    })
+  if (pension.totals.accessible || (hasFunds && pension.totals.total === 0))
+    groups.push({
+      key: 'liquid',
+      label: pension.totals.total === 0 ? 'פנסיה וגמל' : 'קופות נזילות',
+      amount: pension.totals.accessible,
+      to: '/pension',
+    })
+  const locked = pension.totals.lockedMediumTerm + pension.totals.retirement
+  if (locked)
+    groups.push({
+      key: 'locked',
+      label: 'פנסיה וקופות חסומות',
+      amount: locked,
+      to: '/pension',
+      locked: true,
+    })
+  const hasEquity = portfolio.equityGrants.length > 0
+  const remaining = cf.spending.remainingToSpend
   return (
-    <div className="@container flex flex-col gap-6">
-      {/* Hero Net Worth + Household Snapshot */}
-      <section className="rounded-xl border bg-card p-5">
-        {cashSnapshot === null || netWorth === null ? (
-          <div className="flex flex-col gap-5">
-            <Skeleton className="h-12 w-56" />
-            <div className="grid gap-6 @md:grid-cols-2 @4xl:grid-cols-4">
-              <Skeleton className="h-14 w-full" />
-              <Skeleton className="h-14 w-full" />
-              <Skeleton className="h-14 w-full" />
-              <Skeleton className="h-14 w-full" />
-            </div>
+    <div className="flex flex-col gap-5">
+      {rows.length || hasFunds ? (
+        <section className="rounded-xl border bg-card px-5 @lg/page:px-7">
+          <div className="py-5 @2xl/page:py-8">
+            <WealthSummary
+              groups={groups}
+              total={hasWealth ? total : undefined}
+              accessible={hasWealth ? accessible : undefined}
+              partial={missing}
+            />
           </div>
-        ) : (
-          <div className="flex flex-col gap-5">
-            {/* Hero Wealth Row: 1 primary accessible figure + 2 compact tier tiles */}
-            <div className="flex flex-col justify-between gap-4 @2xl:flex-row @2xl:items-end">
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-xs font-medium text-muted-foreground">
-                  שווי נגיש (נזיל · לפני מס)
-                </span>
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <span
-                    dir="ltr"
-                    className="text-3xl font-semibold tracking-tight text-foreground tabular-nums @3xl:text-4xl"
-                  >
-                    {formatWholeCurrency(netWorth.accessibleIls, 'ILS')}
-                  </span>
-                  {netWorth.untranslatedBrokerage && (
-                    <span
-                      dir="ltr"
-                      className="text-base font-medium text-muted-foreground tabular-nums"
-                    >
-                      +{' '}
-                      {formatWholeCurrency(
-                        netWorth.untranslatedBrokerage.amount,
-                        netWorth.untranslatedBrokerage.currency,
-                      )}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  עו״ש נטו
-                  {netWorth.brokerageInIls !== null && ' + תיק השקעות'}
-                  {netWorth.accessiblePensionIls > 0 && ' + גמל נזיל'}
-                  {netWorth.fxUsed && (
-                    <>
-                      {' · שער '}
-                      <span dir="ltr" className="inline-block tabular-nums">
-                        {netWorth.fxUsed.rate.toFixed(2)}
-                      </span>
-                    </>
-                  )}
-                </p>
-              </div>
-
-              {/* Secondary tiers: always 2-up side by side */}
-              <div className="grid grid-cols-2 gap-2.5 @2xl:shrink-0">
-                <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border bg-muted/30 px-3.5 py-2.5">
-                  <span className="truncate text-[11px] text-muted-foreground">
-                    סה״כ הון (+ פנסיה)
-                  </span>
-                  <span
-                    dir="ltr"
-                    className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
-                  >
-                    {formatWholeCurrency(netWorth.totalIls, 'ILS')}
-                  </span>
-                </div>
-
-                <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border bg-muted/30 px-3.5 py-2.5">
-                  <span className="truncate text-[11px] text-muted-foreground">
-                    כולל RSU (לפני מס)
-                  </span>
-                  {netWorth.withRsuIls !== null ? (
-                    <span
-                      dir="ltr"
-                      className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
-                    >
-                      {formatWholeCurrency(netWorth.withRsuIls, 'ILS')}
-                    </span>
-                  ) : netWorth.totalRsuShares > 0 ? (
-                    <span className="truncate text-sm font-semibold text-foreground">
-                      + {formatShares(netWorth.totalRsuShares)}
-                    </span>
-                  ) : (
-                    <span className="text-lg font-semibold text-muted-foreground">
-                      —
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {netWorth.untranslatedBrokerage && (
-              <p className="text-xs text-muted-foreground">
-                תיק ההשקעות מוצג בנפרד עד לקליטת שער המרה לשקל
-              </p>
-            )}
-
-            {/* 4 Balanced Pillar Tiles (2x2 narrow, 4x1 wide — never an orphan) */}
-            <div className="grid grid-cols-2 gap-2.5 @3xl:grid-cols-4">
-              <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/25 px-3.5 py-3">
-                <span className="text-xs text-muted-foreground">
-                  מזומן נטו (עו״ש)
-                </span>
-                <span
-                  dir="ltr"
-                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {cashSnapshot.hasChecking
-                    ? formatWholeCurrency(cashSnapshot.netAfterCards, 'ILS')
-                    : '—'}
-                </span>
-                <span className="truncate text-[11px] text-muted-foreground">
-                  {cashSnapshot.hasOpenCards ? (
-                    <>
-                      עו״ש{' '}
-                      <span dir="ltr" className="inline-block tabular-nums">
-                        {formatWholeCurrency(cashSnapshot.checkingCash, 'ILS')}
-                      </span>{' '}
-                      · אשראי{' '}
-                      <span dir="ltr" className="inline-block tabular-nums">
-                        {formatWholeCurrency(cashSnapshot.openCardCharges, 'ILS')}
-                      </span>
-                    </>
-                  ) : (
-                    `${cashSnapshot.banks.length} חשבונות בנק`
-                  )}
-                </span>
-              </div>
-
-              <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/25 px-3.5 py-3">
-                <span className="text-xs text-muted-foreground">
-                  תיק השקעות (IBKR)
-                </span>
-                <span
-                  dir="ltr"
-                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {hasBrokerage && totalBrokerageNav !== undefined
-                    ? formatWholeCurrency(totalBrokerageNav, brokerageCurrency)
-                    : '—'}
-                </span>
-                <span className="truncate text-[11px] text-muted-foreground">
-                  {hasBrokerage
-                    ? `כולל מזומן · ${portfolio!.positions.length} החזקות`
-                    : 'טרם חובר IBKR'}
-                </span>
-              </div>
-
-              <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/25 px-3.5 py-3">
-                <span className="text-xs text-muted-foreground">
-                  פנסיה וגמל
-                </span>
-                <span
-                  dir="ltr"
-                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {pension && pension.totals.total > 0
-                    ? formatWholeCurrency(pension.totals.total, 'ILS')
-                    : '—'}
-                </span>
-                <span className="truncate text-[11px] text-muted-foreground">
-                  {pension && pension.accounts.length > 0 ? (
-                    <>
-                      בינוני{' '}
-                      <span dir="ltr" className="inline-block tabular-nums">
-                        {formatWholeCurrency(
-                          pension.totals.accessible +
-                            pension.totals.lockedMediumTerm,
-                          'ILS',
-                        )}
-                      </span>{' '}
-                      · פרישה{' '}
-                      <span dir="ltr" className="inline-block tabular-nums">
-                        {formatWholeCurrency(pension.totals.retirement, 'ILS')}
-                      </span>
-                    </>
-                  ) : (
-                    'טרם יובא דוח מסלקה'
-                  )}
-                </span>
-              </div>
-
-              <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/25 px-3.5 py-3">
-                <span className="text-xs text-muted-foreground">
-                  מניות עובדים (RSU)
-                </span>
-                <span
-                  dir="ltr"
-                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {netWorth.rsuEstimatedIls !== null
-                    ? formatWholeCurrency(netWorth.rsuEstimatedIls, 'ILS')
-                    : vestedShares > 0
-                      ? `${formatShares(vestedShares)} בשלות`
-                      : '—'}
-                </span>
-                <span className="truncate text-[11px] text-muted-foreground">
-                  {unvestedShares > 0
-                    ? `${formatShares(unvestedShares)} עתידיות (לפני מס)`
-                    : vestedShares > 0
-                      ? `${formatShares(vestedShares)} בשלות`
-                      : 'טרם נוספו מענקים'}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Main 2-column Overview Grid */}
-      <div className="grid gap-6 @4xl:grid-cols-12">
-        {/* Primary Column: Cash Flow Snapshot + This Month Spending + Recent Transactions */}
-        <div className="flex min-w-0 flex-col gap-6 @4xl:col-span-7">
-          {cashflow && (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-                <div className="flex flex-col gap-0.5">
-                  <CardTitle className="text-base">
-                    תזרים החודש · {cashflow.monthLabel}
-                  </CardTitle>
-                  <CardDescription>
-                    יום {cashflow.dayOfMonth} מתוך {cashflow.daysInMonth} (
-                    {cashflow.monthProgressPct}%) · לפי תאריך עסקה
-                  </CardDescription>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  render={<Link to="/cashflow" />}
-                >
-                  לתזרים המלא
-                  <ArrowLeft data-icon="inline-end" />
-                </Button>
-              </CardHeader>
-              <CardContent className="grid gap-4 sm:grid-cols-3">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-xs text-muted-foreground">
-                    נשאר להוציא החודש
-                  </span>
-                  <span
-                    dir="ltr"
-                    className={
-                      cashflow.spending.remainingToSpend >= 0
-                        ? 'text-start text-lg font-semibold text-chart-4 tabular-nums'
-                        : 'text-start text-lg font-semibold text-destructive tabular-nums'
-                    }
-                  >
-                    {formatSignedCurrency(
-                      cashflow.spending.remainingToSpend,
-                      'ILS',
-                    )}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    ≈{' '}
-                    <span dir="ltr" className="tabular-nums">
-                      {formatCurrency(
-                        Math.max(0, cashflow.spending.remainingPerWeek),
-                        'ILS',
-                      )}
-                    </span>{' '}
-                    לשבוע
-                  </span>
-                </div>
-
-                <div className="flex flex-col gap-0.5 sm:border-s sm:ps-4">
-                  <span className="text-xs text-muted-foreground">
-                    הוצאות שוטפות מול הכנסות
-                  </span>
-                  <span
-                    dir="ltr"
-                    className="text-start text-lg font-semibold tabular-nums"
-                  >
-                    {formatCurrency(cashflow.spending.operating, 'ILS')}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    מתוך{' '}
-                    <span dir="ltr" className="tabular-nums">
-                      {formatCurrency(cashflow.income.expected, 'ILS')}
-                    </span>{' '}
-                    צפי הכנסות
-                  </span>
-                </div>
-
-                <div className="flex flex-col gap-0.5 sm:border-s sm:ps-4">
-                  <span className="text-xs text-muted-foreground">
-                    פנוי בעו״ש מעל הרצפה
-                  </span>
-                  <span
-                    dir="ltr"
-                    className={
-                      cashflow.forwardCash.freeAboveFloor >= 0
-                        ? 'text-start text-lg font-semibold text-foreground tabular-nums'
-                        : 'text-start text-lg font-semibold text-destructive tabular-nums'
-                    }
-                  >
-                    {formatSignedCurrency(
-                      cashflow.forwardCash.freeAboveFloor,
-                      'ILS',
-                    )}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    לאחר אשראי וייעודים (
-                    <span dir="ltr" className="tabular-nums">
-                      {formatCurrency(cashflow.forwardCash.lockedEarmarks, 'ILS')}
-                    </span>
-                    )
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
-              <div className="flex flex-col gap-0.5">
-                <CardTitle className="text-base">
-                  הוצאות החודש לפי קטגוריה
-                </CardTitle>
-                <CardDescription>
-                  {monthBreakdown
-                    ? `${monthBreakdown.monthLabel} · ללא העברות וסליקת אשראי`
-                    : 'טוען נתוני הוצאות...'}
-                </CardDescription>
-              </div>
-              {monthBreakdown && (
-                <div
-                  dir="ltr"
-                  className="text-lg font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {formatCurrency(monthBreakdown.totalSpent, 'ILS')}
-                </div>
-              )}
-            </CardHeader>
-
-            <CardContent>
-              {!monthBreakdown ? (
-                <div className="flex flex-col gap-3">
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                </div>
-              ) : monthBreakdown.topCategories.length === 0 ? (
-                <p className="py-4 text-sm text-muted-foreground">
-                  עדיין לא נרשמו הוצאות בחודש הנוכחי.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-3.5">
-                  {monthBreakdown.topCategories.map(({ category, amount }) => {
-                    const pct =
-                      monthBreakdown.totalSpent > 0
-                        ? Math.round((amount / monthBreakdown.totalSpent) * 100)
-                        : 0
-                    return (
-                      <div key={category} className="flex flex-col gap-1.5">
-                        <div className="flex items-center justify-between gap-2 text-sm">
-                          <span className="font-medium text-foreground">
-                            {category}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground tabular-nums">
-                              {pct}%
-                            </span>
-                            <span
-                              dir="ltr"
-                              className="font-medium text-foreground tabular-nums"
-                            >
-                              {formatCurrency(amount, 'ILS')}
-                            </span>
-                          </div>
-                        </div>
-                        <Progress value={pct} className="h-1.5" />
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
-              <div className="flex flex-col gap-0.5">
-                <CardTitle className="text-base">תנועות אחרונות</CardTitle>
-                <CardDescription>
-                  {stats
-                    ? `מתוך ${stats.totalCount.toLocaleString('he-IL')} תנועות מותאמות`
-                    : 'התנועות העדכניות ביותר בכל החשבונות'}
-                </CardDescription>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                render={<Link to="/transactions" />}
-              >
-                לכל התנועות
-                <ArrowLeft data-icon="inline-end" />
-              </Button>
-            </CardHeader>
-
-            <CardContent className="flex flex-col divide-y p-0">
-              {recentTransactions === undefined ? (
-                <div className="flex flex-col gap-2 p-4">
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                </div>
-              ) : recentTransactions.length === 0 ? (
-                <p className="p-6 text-sm text-muted-foreground">
-                  אין תנועות מסונכרנות עדיין.
-                </p>
-              ) : (
-                recentTransactions.slice(0, 8).map((txn) => {
-                  const category =
-                    txn.household?.category ??
-                    txn.autoCategory ??
-                    txn.providerCategory
-                  const isInflow = txn.chargedAmount > 0
-                  return (
-                    <Link
-                      key={txn.id}
-                      to="/transactions"
-                      className="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-muted/40"
-                    >
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {txn.description}
-                        </span>
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <span dir="ltr" className="tabular-nums">
-                            {formatShortDate(txn.date)}
-                          </span>
-                          {category && (
-                            <Badge variant="secondary" className="h-5 text-[11px]">
-                              {category}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                      <span
-                        dir="ltr"
-                        className={
-                          isInflow
-                            ? 'shrink-0 text-sm font-semibold text-chart-4 tabular-nums'
-                            : 'shrink-0 text-sm font-medium text-foreground tabular-nums'
-                        }
-                      >
-                        {formatSignedCurrency(
-                          txn.chargedAmount,
-                          txn.chargedCurrency ?? txn.originalCurrency,
-                        )}
-                      </span>
-                    </Link>
-                  )
-                })
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Secondary Column: Active Accounts + Investments/Equity + Sync Status */}
-        <div className="flex min-w-0 flex-col gap-6 @4xl:col-span-5">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
-              <div className="flex flex-col gap-0.5">
-                <CardTitle className="text-base">חשבונות וכרטיסים</CardTitle>
-                <CardDescription>
-                  חשבונות עו״ש וכרטיסים עם יתרה פעילה
-                </CardDescription>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                render={<Link to="/accounts" />}
-              >
-                הכל
-                <ArrowLeft data-icon="inline-end" />
-              </Button>
-            </CardHeader>
-
-            <CardContent className="flex flex-col divide-y p-0">
-              {cashSnapshot === null ? (
-                <div className="flex flex-col gap-2 p-4">
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                </div>
-              ) : (
-                <>
-                  {[...cashSnapshot.banks, ...cashSnapshot.activeCards].map(
-                    (account) => {
-                      const key = `${account.provider}:${account.accountNumber}`
-                      const isCard = isCardProvider(account.provider)
-                      return (
-                        <Link
-                          key={account.id}
-                          to="/transactions"
-                          search={{ account: key }}
-                          className="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-muted/40"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                              {isCard ? (
-                                <CreditCard className="size-4" />
-                              ) : (
-                                <Landmark className="size-4" />
-                              )}
-                            </div>
-                            <div className="flex flex-col">
-                              <span className="text-sm font-medium text-foreground">
-                                {formatProvider(account.provider)}
-                              </span>
-                              <span
-                                dir="ltr"
-                                className="text-start font-mono text-xs text-muted-foreground tabular-nums"
-                              >
-                                {formatAccountShort(account.accountNumber)}
-                              </span>
-                            </div>
-                          </div>
-                          <span
-                            dir="ltr"
-                            className="text-sm font-semibold text-foreground tabular-nums"
-                          >
-                            {formatCurrency(
-                              account.balance,
-                              account.currency ?? 'ILS',
-                            )}
-                          </span>
-                        </Link>
-                      )
-                    },
-                  )}
-                  {cashSnapshot.inactiveCardCount > 0 && (
-                    <div className="px-5 py-2.5 text-xs text-muted-foreground">
-                      + {cashSnapshot.inactiveCardCount} כרטיסים נוספים ללא יתרה
-                      פעילה
-                    </div>
-                  )}
-                </>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
-              <div className="flex flex-col gap-0.5">
-                <CardTitle className="text-base">הון והשקעות</CardTitle>
-                <CardDescription>IBKR, מניות עובדים ופנסיה וגמל</CardDescription>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                render={<Link to="/investments" />}
-              >
-                לתיק
-                <ArrowLeft data-icon="inline-end" />
-              </Button>
-            </CardHeader>
-
-            <CardContent className="flex flex-col gap-3">
-              <Link
-                to="/investments"
-                className="flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    <TrendingUp className="size-4" />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium">
-                      Interactive Brokers
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {hasBrokerage
-                        ? `${portfolio!.positions.length} החזקות · ${portfolio!.cashBalances.length} מטבעות`
-                        : 'חברו Flex או העלו XML'}
-                    </span>
-                  </div>
-                </div>
-                <span
-                  dir="ltr"
-                  className="text-sm font-semibold tabular-nums"
-                >
-                  {hasBrokerage
-                    ? formatCurrency(totalBrokerageNav, brokerageCurrency)
-                    : '—'}
-                </span>
-              </Link>
-
-              <Link
-                to="/equity"
-                className="flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    <Award className="size-4" />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium">
-                      מניות עובדים (Schwab / 102)
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {unvestedShares > 0
-                        ? `${formatShares(unvestedShares)} טרם הבשילו (לא בעושר)`
-                        : 'מעקב הבשלה וסעיף 102'}
-                    </span>
-                  </div>
-                </div>
-                <span
-                  dir="ltr"
-                  className="text-sm font-semibold tabular-nums"
-                >
-                  {vestedShares > 0 ? formatShares(vestedShares) : '—'}
-                </span>
-              </Link>
-
-              <Link
-                to="/pension"
-                className="flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    <Shield className="size-4" />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium">
-                      פנסיה וגמל (המסלקה)
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {pension && pension.accounts.length > 0 ? (
-                        <>
-                          טווח בינוני:{' '}
-                          <span dir="ltr" className="inline-block tabular-nums">
-                            {formatCurrency(
-                              pension.totals.accessible +
-                                pension.totals.lockedMediumTerm,
-                              'ILS',
-                            )}
-                          </span>{' '}
-                          · פרישה:{' '}
-                          <span dir="ltr" className="inline-block tabular-nums">
-                            {formatCurrency(pension.totals.retirement, 'ILS')}
-                          </span>
-                        </>
-                      ) : (
-                        'ייבאו קובצי XML מהמסלקה הפנסיונית'
-                      )}
-                    </span>
-                  </div>
-                </div>
-                <span
-                  dir="ltr"
-                  className="text-sm font-semibold tabular-nums"
-                >
-                  {pension && pension.totals.total > 0
-                    ? formatCurrency(pension.totals.total, 'ILS')
-                    : '—'}
-                </span>
-              </Link>
-
-              <Separator />
-
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <div className="flex items-center gap-1.5">
-                  <RefreshCw className="size-3.5" />
-                  <span>
-                    {cashSnapshot?.latestSync ? (
-                      <>
-                        סנכרון אחרון:{' '}
-                        <span dir="ltr" className="inline-block tabular-nums">
-                          {formatTimestamp(cashSnapshot.latestSync)}
-                        </span>
-                      </>
-                    ) : (
-                      'טרם בוצע סנכרון'
-                    )}
-                  </span>
-                </div>
+          <Collapsible className="border-t py-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <CollapsibleTrigger className="group flex items-center gap-2 rounded-md py-2 text-sm font-medium hover:underline focus-visible:outline-ring">
+                פירוט לפי חשבון
+                <ChevronDown
+                  aria-hidden
+                  className="size-4 text-muted-foreground transition-transform group-aria-expanded:rotate-180"
+                />
+              </CollapsibleTrigger>
+              {hasEquity && (
                 <Link
-                  to="/sources"
-                  className="font-medium text-primary hover:underline"
+                  className="py-2 text-xs text-muted-foreground hover:text-foreground hover:underline"
+                  to="/equity"
                 >
-                  מקורות וסנכרון
+                  לא כולל מניות עובדים
                 </Link>
+              )}
+            </div>
+            <CollapsibleContent>
+              <div className="flex flex-col gap-3 py-3 text-sm">
+                {syncDates.length > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    עדכון בנק וכרטיסים אחרון ·{' '}
+                    {formatTimestamp(Math.max(...syncDates))}
+                  </span>
+                )}
+                {rows.map((r) => (
+                  <Link
+                    key={r.id}
+                    to={r.to}
+                    className="flex flex-wrap items-baseline justify-between gap-2 hover:underline"
+                  >
+                    <span>
+                      {r.label}{' '}
+                      {r.date && <small>{formatShortDate(r.date)}</small>}
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      {r.currency !== 'ILS' && r.amount !== undefined && (
+                        <small>
+                          <bdi dir="ltr">
+                            {formatCurrency(r.amount, r.currency)}
+                          </bdi>{' '}
+                          ·{' '}
+                          {r.rate ? (
+                            <>
+                              שער {formatRate(r.rate)} ·{' '}
+                              {formatShortDate(r.rateDate)}
+                            </>
+                          ) : (
+                            'חסר שער'
+                          )}
+                        </small>
+                      )}
+                      <bdi dir="ltr">{formatCurrency(r.ils)}</bdi>
+                    </span>
+                  </Link>
+                ))}
+                {hasFunds && (
+                  <Link
+                    to="/pension"
+                    className="flex flex-wrap justify-between gap-2 hover:underline"
+                  >
+                    <span>
+                      פנסיה וגמל · {formatShortDate(pension.asOfDate)}
+                    </span>
+                    <span>
+                      נזיל{' '}
+                      <bdi dir="ltr">
+                        {formatCurrency(pension.totals.accessible)}
+                      </bdi>{' '}
+                      · סה״כ{' '}
+                      <bdi dir="ltr">
+                        {formatCurrency(pension.totals.total)}
+                      </bdi>
+                    </span>
+                  </Link>
+                )}
               </div>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+            </CollapsibleContent>
+          </Collapsible>
+        </section>
+      ) : (
+        <section className="flex flex-col items-start gap-4 rounded-xl border bg-card p-6">
+          <h2 className="text-xl font-semibold">
+            {hasEquity ? 'מניות עובדים מוצגות בנפרד' : 'עדיין אין נתונים'}
+          </h2>
+          {hasEquity && (
+            <Link className="underline" to="/equity">
+              למניות העובדים
+            </Link>
+          )}
+          <Button nativeButton={false} render={<Link to="/sources" />}>
+            הוספת מקור
+          </Button>
+        </section>
+      )}
+      {accounts.length > 0 && (
+        <Link
+          to="/cashflow"
+          className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border bg-card p-5 hover:bg-muted/60 focus-visible:outline-ring @lg/page:px-7 @2xl/page:grid-cols-[1fr_1fr_1fr_auto]"
+        >
+          <h2 className="font-semibold">
+            תזרים {cf.monthLabel}
+            {cf.untranslatedCurrencies.length > 0 && ' (חלקי)'}
+          </h2>
+          <div className="col-span-full flex flex-wrap items-baseline justify-between gap-x-2 @2xl/page:col-span-1 @2xl/page:flex-col @2xl/page:items-start">
+            <span className="text-sm text-muted-foreground">
+              {remaining < 0 ? 'חסר לפי הצפי' : 'נותר להוצאות לפי הצפי'}
+            </span>
+            <bdi
+              dir="ltr"
+              className={cn(
+                'text-xl font-semibold',
+                remaining < 0 && 'text-destructive',
+              )}
+            >
+              {formatWholeCurrency(Math.abs(remaining))}
+            </bdi>
+          </div>
+          <div className="col-span-full flex flex-wrap items-baseline justify-between gap-x-2 @2xl/page:col-span-1 @2xl/page:flex-col @2xl/page:items-start">
+            <span className="text-sm text-muted-foreground">
+              {!hasBank
+                ? 'חסרה יתרת עו״ש'
+                : margin < 0
+                  ? 'חסר לסכום החירום'
+                  : 'מעל סכום החירום'}
+            </span>
+            <bdi
+              dir="ltr"
+              className={cn(
+                'text-xl font-semibold',
+                hasBank && margin < 0 && 'text-destructive',
+              )}
+            >
+              {formatWholeCurrency(hasBank ? Math.abs(margin) : undefined)}
+            </bdi>
+          </div>
+          <ChevronLeft className="col-start-2 row-start-1 size-4 text-muted-foreground group-hover:text-foreground @2xl/page:col-start-4" />
+        </Link>
+      )}
+      {issues.length > 0 && (
+        <Link
+          to="/sources"
+          className="flex w-fit flex-wrap items-center gap-2 text-sm text-muted-foreground hover:underline"
+        >
+          <CircleAlert className="size-4" />
+          {issues.join(' · ')}
+          <ArrowLeft className="size-4" />
+        </Link>
+      )}
     </div>
   )
 }

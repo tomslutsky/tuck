@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ChevronDown,
   CircleAlert,
@@ -14,7 +14,6 @@ import {
   AlertTitle,
 } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
-import { Card } from '~/components/ui/card'
 import {
   Collapsible,
   CollapsibleContent,
@@ -33,14 +32,11 @@ import { Progress } from '~/components/ui/progress'
 import { Spinner } from '~/components/ui/spinner'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import {
-  formatCount,
-  formatIsoDate,
   getProviderDisplayName,
   getStageHint,
   getStageLabel,
   getStageProgress,
   getSyncResultHeadline,
-  getSyncResultNote,
 } from '~/lib/format'
 import { cn } from '~/lib/utils'
 import type { SyncOutcome } from '~/lib/SyncActivityContext'
@@ -53,6 +49,11 @@ export function SyncStatus() {
   const { active, outcome, dismissOutcome, triggerSync, isRunning } =
     useSyncActivity()
 
+  useEffect(() => {
+    if (!outcome || outcome.kind === 'error') return
+    const timer = window.setTimeout(dismissOutcome, 5000)
+    return () => window.clearTimeout(timer)
+  }, [outcome, dismissOutcome])
   if (active) {
     const fixture = active.mode === 'fixture'
     const name = getProviderDisplayName(active.provider)
@@ -63,7 +64,7 @@ export function SyncStatus() {
     const awaitingUser = active.stage === 'waiting_for_sms'
 
     return (
-      <Card size="sm" aria-live="polite">
+      <div aria-live="polite">
         <Item size="sm" className="py-0">
           <ItemMedia variant="icon" className="text-primary">
             <Spinner aria-hidden />
@@ -85,7 +86,7 @@ export function SyncStatus() {
             />
           </ItemFooter>
         </Item>
-      </Card>
+      </div>
     )
   }
 
@@ -110,26 +111,18 @@ export function SyncStatus() {
 
   const { result } = outcome
   const isDryRun = result.status === 'dry-run'
-  const facts = [
-    `${formatCount(result.accountCount)} חשבונות`,
-    `${formatCount(result.transactionCount)} תנועות`,
-    result.futureDebitCount > 0
-      ? `${formatCount(result.futureDebitCount)} חיובים עתידיים`
-      : null,
-    `מ־${formatIsoDate(result.startDate)} ועד היום`,
-  ].filter(Boolean)
-
   return (
-    <Card size="sm" role="status">
+    <div role="status">
       <Item size="sm" className="py-0">
         <ItemMedia variant="icon" className="text-chart-4">
-          {isDryRun ? <FlaskConical aria-hidden /> : <CircleCheck aria-hidden />}
+          {isDryRun ? (
+            <FlaskConical aria-hidden />
+          ) : (
+            <CircleCheck aria-hidden />
+          )}
         </ItemMedia>
         <ItemContent>
           <ItemTitle>{getSyncResultHeadline(result)}</ItemTitle>
-          <ItemDescription>
-            {facts.join(' · ')}. {getSyncResultNote(result)}
-          </ItemDescription>
         </ItemContent>
         <ItemActions>
           <Button
@@ -142,7 +135,7 @@ export function SyncStatus() {
           </Button>
         </ItemActions>
       </Item>
-    </Card>
+    </div>
   )
 }
 
@@ -166,8 +159,8 @@ function SyncFailure({
       <AlertTitle>הסנכרון של {name} לא הושלם</AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
         <span>
-          בדקו את פרטי ההתחברות ונסו שוב. אם נפתח חלון של הבנק, ודאו שהשלמתם
-          בו את ההזדהות.
+          בדקו את פרטי ההתחברות ונסו שוב. אם נפתח חלון של הבנק, ודאו שהשלמתם בו
+          את ההזדהות.
         </span>
         <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
           <CollapsibleTrigger
@@ -196,7 +189,12 @@ function SyncFailure({
         </Collapsible>
       </AlertDescription>
       <AlertAction className="flex items-center gap-1">
-        <Button size="xs" variant="outline" disabled={disabled} onClick={onRetry}>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={disabled}
+          onClick={onRetry}
+        >
           <RotateCcw data-icon="inline-start" />
           ניסיון נוסף
         </Button>

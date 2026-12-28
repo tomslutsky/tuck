@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gte, isNotNull, lt } from 'drizzle-orm'
 import { z } from 'zod'
+import { normalizeProviderCurrency } from '@famfin/shared'
 import {
   fromMinorUnits,
   fromOptionalMinorUnits,
@@ -196,12 +197,6 @@ function resolveCurrencyToIlsRate(
   )
   if (inverse) return 1 / inverse.rate
   return null
-}
-
-function normalizeProviderCurrency(raw: string | null | undefined) {
-  const v = (raw ?? 'ILS').trim().toUpperCase()
-  if (v === '₪' || v === 'NIS' || v === 'ILS' || v === '') return 'ILS'
-  return v
 }
 
 function nextSalaryDateFrom(todayIso: string, salaryDay: number) {

@@ -5,6 +5,7 @@ import {
   normalizeMerchantKey,
 } from '@famfin/shared'
 import { and, desc, eq, gte, lt, or, sql } from 'drizzle-orm'
+import { toIsraelDateKey } from './cashflow.ts'
 import { fromMinorUnits, fromOptionalMinorUnits } from './money.ts'
 import {
   categoryRules,
@@ -109,6 +110,7 @@ export interface ListTransactionsInput {
 }
 
 export interface ListTransactionsPageInput {
+  month?: string
   cursor?: TransactionPageCursor | null
   limit?: number
   provider?: RawIngestionProvider
@@ -323,6 +325,18 @@ export const listTransactionsPage = defineQuery(
     if (opts.status) {
       conditions.push(eq(normalizedTransactions.status, opts.status))
     }
+    if (opts.month) {
+      // Bound the scan before applying Jerusalem calendar days to mixed date/timestamp rows.
+      const start = new Date(opts.month + '-01T00:00:00Z')
+      const end = new Date(start)
+      end.setUTCMonth(end.getUTCMonth() + 1)
+      end.setUTCDate(2)
+      start.setUTCDate(0)
+      conditions.push(
+        gte(normalizedTransactions.date, start.toISOString().slice(0, 10)),
+        lt(normalizedTransactions.date, end.toISOString().slice(0, 10)),
+      )
+    }
     if (opts.cursor) {
       const cursorCond = or(
         lt(normalizedTransactions.date, opts.cursor.date),
@@ -335,7 +349,7 @@ export const listTransactionsPage = defineQuery(
     }
 
     const hasPostFilter = Boolean(
-      opts.category !== undefined || opts.search?.trim(),
+      opts.month || opts.category !== undefined || opts.search?.trim(),
     )
 
     if (!hasPostFilter) {
@@ -396,6 +410,9 @@ export const listTransactionsPage = defineQuery(
 
       for (const row of batch) {
         scanCursor = { date: row.date, id: row.id }
+        if (opts.month && toIsraelDateKey(row.date).slice(0, 7) !== opts.month) {
+          continue
+        }
         if (
           matchesClientFilters(row, {
             category: opts.category,

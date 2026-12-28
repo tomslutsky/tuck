@@ -1,3 +1,4 @@
+import { Disclosure } from '../Disclosure'
 import { useMemo, useRef, useState } from 'react'
 import {
   IMPORT_PRESET_SCHEMA_VERSION,
@@ -28,7 +29,6 @@ import {
   Sheet,
   SheetClose,
   SheetContent,
-  SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
@@ -65,7 +65,7 @@ interface CustomImportSheetProps {
 
 const BATCH_KIND_LABELS: Record<FamfinBatchKind, string> = {
   'bank/v1': 'בנקים וכרטיסים',
-  'brokerage/v1': 'ברוקראז׳',
+  'brokerage/v1': 'השקעות',
   'equity/v1': 'מניות עובדים',
   'pension/v1': 'פנסיה וגמל',
   'market/v1': 'שערי חליפין ומחירים',
@@ -224,9 +224,7 @@ function guessColumn(
   return ''
 }
 
-function guessInitialColumns(
-  headers: ReadonlyArray<string>,
-) {
+function guessInitialColumns(headers: ReadonlyArray<string>) {
   const date = guessColumn(headers, [
     /^date$/i,
     /transaction\s*date/i,
@@ -243,12 +241,7 @@ function guessInitialColumns(
   ])
   const debit = guessColumn(headers, [/^debit$/i, /חובה/, /outflow/i])
   const credit = guessColumn(headers, [/^credit$/i, /זכות/, /inflow/i])
-  const amount = guessColumn(headers, [
-    /^amount$/i,
-    /סכום/,
-    /total/i,
-    /value/i,
-  ])
+  const amount = guessColumn(headers, [/^amount$/i, /סכום/, /total/i, /value/i])
   const currency = guessColumn(headers, [/^currency$/i, /מטבע/])
   const balance = guessColumn(headers, [/^balance$/i, /יתרה/])
   const category = guessColumn(headers, [/^category$/i, /קטגוריה/])
@@ -385,20 +378,14 @@ export function CustomImportSheet({
   open,
   onOpenChange,
 }: CustomImportSheetProps) {
-  const [mode, setMode] = useState<ImportMode>('batch')
+  const [mode, setMode] = useState<ImportMode>('tabular')
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="flex flex-col gap-0 sm:max-w-lg">
         <SheetHeader className="border-b pe-12">
           <SheetTitle>ייבוא מקור מותאם</SheetTitle>
-          <SheetDescription>
-            קליטת קובצי{' '}
-            <span dir="ltr" className="font-mono text-xs">
-              famfin-batch.json
-            </span>{' '}
-            או מיפוי עמודות מ־CSV ו־Excel עם תבניות JSON הניתנות לשיתוף.
-          </SheetDescription>
+
           <div className="pt-2">
             <ToggleGroup
               variant="outline"
@@ -1077,14 +1064,7 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
             </div>
 
             {/* Shareable JSON Preset toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
-              <span className="text-xs font-medium text-muted-foreground">
-                תבנית מיפוי (
-                <span dir="ltr" className="font-mono">
-                  famfin.preset/v1
-                </span>
-                )
-              </span>
+            <Disclosure title="תבנית מיפוי">
               <div className="flex items-center gap-1.5">
                 <Button
                   type="button"
@@ -1105,7 +1085,7 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
                   שמירת תבנית JSON
                 </Button>
               </div>
-            </div>
+            </Disclosure>
 
             {/* Source & format metadata */}
             <FieldGroup className="gap-3">
@@ -1133,10 +1113,8 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
                       )
                     }
                   >
-                    <option value="bank/v1">בנק / כרטיס (bank/v1)</option>
-                    <option value="brokerage/v1">
-                      ברוקראז׳ (brokerage/v1)
-                    </option>
+                    <option value="bank/v1">בנק / כרטיס</option>
+                    <option value="brokerage/v1">השקעות</option>
                   </NativeSelect>
                 </Field>
               </div>
@@ -1183,7 +1161,9 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
                 </Field>
 
                 <Field>
-                  <FieldLabel htmlFor="preset-currency">מטבע ברירת מחדל</FieldLabel>
+                  <FieldLabel htmlFor="preset-currency">
+                    מטבע ברירת מחדל
+                  </FieldLabel>
                   <NativeSelect
                     id="preset-currency"
                     dir="ltr"
@@ -1304,7 +1284,7 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
                 <Separator />
                 <div className="flex flex-col gap-3">
                   <span className="text-xs font-medium text-muted-foreground">
-                    עמודות ברוקראז׳
+                    עמודות השקעות
                   </span>
                   <div className="grid grid-cols-2 gap-3">
                     <ColumnSelectField
@@ -1343,10 +1323,7 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
             <Separator />
 
             {/* Optional column mappings */}
-            <div className="flex flex-col gap-3">
-              <span className="text-xs font-medium text-muted-foreground">
-                עמודות אופציונליות
-              </span>
+            <Disclosure title="עמודות נוספות">
               <div className="grid grid-cols-2 gap-3">
                 <ColumnSelectField
                   id="col-currency"
@@ -1384,7 +1361,7 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
                   onChange={(v) => updateColumn('memo', v)}
                 />
               </div>
-            </div>
+            </Disclosure>
 
             <Separator />
 

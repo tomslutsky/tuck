@@ -1,11 +1,9 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   CircleAlert,
   History,
-  Landmark,
   MoreHorizontal,
-  Plus,
   RefreshCw,
   Settings2,
 } from 'lucide-react'
@@ -23,14 +21,6 @@ import {
   DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu'
 import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '~/components/ui/empty'
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -42,17 +32,18 @@ import {
 import { Skeleton } from '~/components/ui/skeleton'
 import { Spinner } from '~/components/ui/spinner'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
-import {
-  formatCoverage,
-  formatRelativeTime,
-  getStageLabel,
-} from '~/lib/format'
+import { formatRelativeTime, getStageLabel } from '~/lib/format'
 import { useProviderStates } from '~/lib/hooks'
-import { FEATURED_PROVIDER  } from '~/lib/providers'
-import type {ProviderState} from '~/lib/providers';
+import { FEATURED_PROVIDER } from '~/lib/providers'
+import type { ProviderState } from '~/lib/providers'
 
-export function DashboardPage() {
-  const [pickerOpen, setPickerOpen] = useState(false)
+export function DashboardPage({
+  pickerOpen,
+  setPickerOpen,
+}: {
+  pickerOpen: boolean
+  setPickerOpen: (value: boolean) => void
+}) {
   const { states, providersQuery, syncPlanQuery, isLoading } =
     useProviderStates()
 
@@ -71,34 +62,8 @@ export function DashboardPage() {
     [states],
   )
 
-  const featuredProvider = useMemo(
-    () => states.find((item) => item.provider.id === FEATURED_PROVIDER) ?? null,
-    [states],
-  )
-
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight">
-            בנקים וכרטיסי אשראי
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            סנכרון מקומי ומאובטח של חשבונות הבנק והאשראי אל FamFin.
-          </p>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setPickerOpen(true)}
-          disabled={providersQuery.isLoading}
-        >
-          <Plus data-icon="inline-start" />
-          הוספת בנק או כרטיס
-        </Button>
-      </div>
-
       {syncPlanQuery.isError && (
         <Alert variant="destructive">
           <CircleAlert aria-hidden />
@@ -130,44 +95,7 @@ export function DashboardPage() {
             <Skeleton className="h-14 w-full rounded-lg" />
           </div>
         </Card>
-      ) : activeProviders.length === 0 ? (
-        <Card>
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Landmark />
-              </EmptyMedia>
-              <EmptyTitle>עדיין לא הוגדרו חשבונות לסנכרון</EmptyTitle>
-              <EmptyDescription>
-                הוסיפו את הבנק או כרטיס האשראי הראשון שלכם. פרטי ההתחברות
-                נשמרים בצורה מוצפנת במחשב בלבד.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent className="flex-row flex-wrap justify-center">
-              {featuredProvider && (
-                <Button
-                  nativeButton={false}
-                  render={
-                    <Link
-                      to="/providers/$providerId"
-                      params={{ providerId: featuredProvider.provider.id }}
-                    />
-                  }
-                >
-                  <Plus data-icon="inline-start" />
-                  חיבור {featuredProvider.displayName}
-                </Button>
-              )}
-              <Button
-                variant={featuredProvider ? 'outline' : 'default'}
-                onClick={() => setPickerOpen(true)}
-              >
-                בחירת בנק או כרטיס אחר
-              </Button>
-            </EmptyContent>
-          </Empty>
-        </Card>
-      ) : (
+      ) : activeProviders.length === 0 ? null : (
         <Card className="py-1">
           <ItemGroup className="gap-0">
             {activeProviders.map((item, index) => (
@@ -192,28 +120,19 @@ export function DashboardPage() {
 function ProviderRow({ item }: { item: ProviderState }) {
   const { active, isRunning, triggerSync } = useSyncActivity()
   const isThisRunning = active?.provider === item.provider.id
-  const coverage = formatCoverage(
-    item.plan?.earliestCoveredDate,
-    item.plan?.latestCoveredDate,
-  )
 
   const statusLine = isThisRunning
     ? active.stage
       ? getStageLabel(active.stage, { fixture: active.mode === 'fixture' })
       : 'מתחיל סנכרון…'
     : item.plan?.lastSuccessfulSyncAt
-      ? [
-          `סונכרן ${formatRelativeTime(item.plan.lastSuccessfulSyncAt)}`,
-          coverage ? `טווח ${coverage}` : null,
-        ]
-          .filter(Boolean)
-          .join(' · ')
+      ? `סונכרן ${formatRelativeTime(item.plan.lastSuccessfulSyncAt)}`
       : item.canSync
         ? 'מוכן לסנכרון ראשון'
         : 'נדרשים פרטי התחברות כדי לסנכרן'
 
   return (
-    <Item className="rounded-none px-4 py-3.5">
+    <Item className="flex-wrap rounded-none px-4 py-3.5">
       <ProviderIcon provider={item.provider.id} />
 
       <ItemContent>

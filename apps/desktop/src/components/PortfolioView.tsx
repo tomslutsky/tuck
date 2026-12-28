@@ -1,3 +1,14 @@
+import { Disclosure } from './Disclosure'
+import {
+  formatAccountShort,
+  formatCurrency,
+  formatPercent,
+  formatRate,
+  formatShares,
+  formatShortDate,
+  formatSignedCurrency,
+  formatWholeCurrency,
+} from '~/lib/format'
 import { useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
@@ -14,11 +25,10 @@ import {
 import { IbkrConnectionSheet } from '~/components/investments/IbkrConnectionSheet'
 import { ImportExportSheet } from '~/components/investments/ImportExportSheet'
 import {
+  InvestmentToolbar,
   Num,
-  PageHeader,
   RESTRICTION_LABELS,
   Stat,
-  StatusDot,
   SyncFeedbackAlert,
   describeIbkrStatus,
   pnlTone,
@@ -35,7 +45,6 @@ import { Button } from '~/components/ui/button'
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -51,12 +60,10 @@ import {
 import {
   Empty,
   EmptyContent,
-  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from '~/components/ui/empty'
-import { Separator } from '~/components/ui/separator'
 import { Skeleton } from '~/components/ui/skeleton'
 import { Spinner } from '~/components/ui/spinner'
 import {
@@ -68,15 +75,6 @@ import {
   TableRow,
 } from '~/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
-import {
-  formatAccountShort,
-  formatCurrency,
-  formatPercent,
-  formatRate,
-  formatShares,
-  formatShortDate,
-  formatSignedCurrency,
-} from '~/lib/format'
 import { useIbkrConnection, usePortfolioOverview } from '~/lib/trpc'
 import type {
   IbkrConnection,
@@ -123,7 +121,8 @@ function buildPortfolio(overview: PortfolioOverview, accountFilter: string) {
 
   const pnlPositions = positions.filter((p) => p.unrealizedPnl !== undefined)
   const pnlCurrencies = new Set(pnlPositions.map((p) => p.currency))
-  const pnlCurrency = pnlCurrencies.size === 1 ? [...pnlCurrencies][0] : undefined
+  const pnlCurrency =
+    pnlCurrencies.size === 1 ? [...pnlCurrencies][0] : undefined
   const totalPnl =
     pnlCurrency !== undefined
       ? pnlPositions.reduce((sum, p) => sum + (p.unrealizedPnl ?? 0), 0)
@@ -168,49 +167,24 @@ export function PortfolioView() {
   const status = describeIbkrStatus(connection, ibkr.isSyncing)
   const hasData = Boolean(
     overview &&
-      (overview.brokerageAccounts.length > 0 || overview.positions.length > 0),
+    (overview.brokerageAccounts.length > 0 || overview.positions.length > 0),
   )
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader
-        title="תיק השקעות"
-        description={
-          <>
-            Interactive Brokers · כל הסכומים{' '}
-            <span className="font-medium text-foreground">לפני מס</span>
-          </>
-        }
-        actions={
-          <>
-            {connection !== undefined && (
-              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <StatusDot tone={status.tone} />
+      {hasData && (
+        <InvestmentToolbar
+          importLabel="ייבוא מ־IBKR"
+          onImport={() => setImportOpen(true)}
+          context={
+            status.tone === 'warn' && (
+              <span className="text-sm text-muted-foreground">
                 {status.label}
               </span>
-            )}
-            {isConnected ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isBusy}
-                onClick={() => void ibkr.sync()}
-              >
-                {isBusy ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <RefreshCw data-icon="inline-start" />
-                )}
-                סנכרון
-              </Button>
-            ) : (
-              connection !== undefined && (
-                <Button size="sm" onClick={() => setConnectionOpen(true)}>
-                  <PlugZap data-icon="inline-start" />
-                  חיבור IBKR
-                </Button>
-              )
-            )}
+            )
+          }
+        >
+          {isConnected && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -225,13 +199,9 @@ export function PortfolioView() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={() => setImportOpen(true)}>
-                    <FileUp />
-                    ייבוא דוח Flex מקובץ
-                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setConnectionOpen(true)}>
                     <Settings2 />
-                    {isConnected ? 'הגדרות חיבור' : 'חיבור IBKR'}
+                    הגדרות חיבור
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
@@ -243,9 +213,35 @@ export function PortfolioView() {
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-          </>
-        }
-      />
+          )}
+          {isConnected ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => void ibkr.sync()}
+            >
+              {isBusy ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <RefreshCw data-icon="inline-start" />
+              )}
+              סנכרון
+            </Button>
+          ) : (
+            connection !== undefined && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConnectionOpen(true)}
+              >
+                <PlugZap data-icon="inline-start" />
+                חיבור IBKR
+              </Button>
+            )
+          )}
+        </InvestmentToolbar>
+      )}
 
       <SyncFeedbackAlert feedback={ibkr.feedback} onDismiss={ibkr.dismiss} />
 
@@ -282,19 +278,22 @@ export function PortfolioView() {
         <>
           <section
             aria-label="סיכום התיק"
-            className="flex flex-wrap items-start gap-x-8 gap-y-4 rounded-xl border bg-card px-5 py-4"
+            className="flex flex-wrap items-start gap-x-10 gap-y-5 rounded-xl border bg-card p-5"
           >
             <Stat
               size="lg"
-              label="שווי התיק (NAV) · לפני מס"
+              label="שווי התיק לפני מס"
               value={
                 portfolio.totalNav !== undefined
-                  ? formatCurrency(portfolio.totalNav, portfolio.baseCurrency)
+                  ? formatWholeCurrency(
+                      portfolio.totalNav,
+                      portfolio.baseCurrency,
+                    )
                   : '—'
               }
               hint={
                 <>
-                  כולל מזומן בכל המטבעות
+                  כולל מזומן
                   {portfolio.navDate && (
                     <>
                       {' '}
@@ -307,7 +306,7 @@ export function PortfolioView() {
                 </>
               }
             />
-            <Separator orientation="vertical" className="hidden h-14 sm:block" />
+
             {portfolio.totalPnl !== undefined && (
               <Stat
                 label="רווח/הפסד לא ממומש"
@@ -322,22 +321,10 @@ export function PortfolioView() {
                       <Num>{formatPercent(portfolio.pnlPercent)}</Num> מעלות
                       הרכישה
                     </>
-                  ) : (
-                    'לפני מס רווח הון'
-                  )
+                  ) : undefined
                 }
               />
             )}
-            <Stat
-              label="החזקות פתוחות"
-              value={portfolio.positions.length.toLocaleString('he-IL')}
-              hint="ניירות ערך"
-            />
-            <Stat
-              label="מטבעות מזומן"
-              value={portfolio.cash.length.toLocaleString('he-IL')}
-              hint="כבר כלולים בשווי"
-            />
           </section>
 
           {portfolio.accounts.length > 1 && (
@@ -364,7 +351,7 @@ export function PortfolioView() {
             </ToggleGroup>
           )}
 
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="grid items-start gap-5 @5xl/page:grid-cols-[minmax(0,1fr)_20rem]">
             <PositionsCard positions={portfolio.positions} />
             <CashCard
               cash={portfolio.cash}
@@ -401,9 +388,6 @@ function PositionsCard({
     <Card>
       <CardHeader>
         <CardTitle>החזקות</CardTitle>
-        <CardDescription>
-          שווי שוק לפי מחיר הסגירה בדוח, לפני מס רווח הון
-        </CardDescription>
       </CardHeader>
       <CardContent className="px-0">
         {positions.length === 0 ? (
@@ -415,14 +399,9 @@ function PositionsCard({
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>נייר ערך</TableHead>
-                <TableHead className="text-end">כמות</TableHead>
-                <TableHead className="hidden text-end md:table-cell">
-                  מחיר
-                </TableHead>
+
                 <TableHead className="text-end">שווי שוק</TableHead>
-                <TableHead className="hidden text-end sm:table-cell">
-                  לא ממומש
-                </TableHead>
+                <TableHead className="text-end">לא ממומש</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -434,41 +413,29 @@ function PositionsCard({
                 const tone = pnlTone(pos.unrealizedPnl)
                 return (
                   <TableRow key={pos.id}>
-                    <TableCell className="py-2.5">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <div className="flex items-center gap-2">
-                          <span
-                            dir="ltr"
-                            className="font-medium text-foreground"
-                          >
-                            {pos.symbol}
-                          </span>
-                          {pos.restrictionStatus !== 'sellable' && (
-                            <Badge variant="outline">
-                              {RESTRICTION_LABELS[pos.restrictionStatus]}
-                            </Badge>
-                          )}
-                        </div>
-                        {pos.description && (
-                          <span
-                            dir="ltr"
-                            className="max-w-64 truncate text-start text-xs text-muted-foreground"
-                          >
-                            {pos.description}
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="py-2.5 text-end">
-                      <Num>{formatShares(pos.quantity)}</Num>
-                    </TableCell>
-                    <TableCell className="hidden py-2.5 text-end text-muted-foreground md:table-cell">
-                      <Num>{formatCurrency(pos.markPrice, pos.currency)}</Num>
+                    <TableCell className="whitespace-normal">
+                      <Disclosure compact title={<bdi>{pos.symbol}</bdi>}>
+                        <span>
+                          כמות <Num>{formatShares(pos.quantity)}</Num>
+                        </span>
+                        <span>
+                          מחיר{' '}
+                          <Num>
+                            {formatCurrency(pos.markPrice, pos.currency)}
+                          </Num>
+                        </span>
+                        {pos.description && <span>{pos.description}</span>}
+                      </Disclosure>
+                      {pos.restrictionStatus !== 'sellable' && (
+                        <Badge variant="outline">
+                          {RESTRICTION_LABELS[pos.restrictionStatus]}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="py-2.5 text-end font-medium">
                       <Num>{formatCurrency(pos.marketValue, pos.currency)}</Num>
                     </TableCell>
-                    <TableCell className="hidden py-2.5 text-end sm:table-cell">
+                    <TableCell className="py-2.5 text-end">
                       <div className="flex flex-col items-end gap-0.5">
                         <Num
                           className={cn(
@@ -477,7 +444,10 @@ function PositionsCard({
                             tone === 'muted' && 'text-muted-foreground',
                           )}
                         >
-                          {formatSignedCurrency(pos.unrealizedPnl, pos.currency)}
+                          {formatSignedCurrency(
+                            pos.unrealizedPnl,
+                            pos.currency,
+                          )}
                         </Num>
                         {pnlPct !== undefined && (
                           <Num className="text-xs text-muted-foreground">
@@ -524,9 +494,6 @@ function CashCard({
     <Card size="sm">
       <CardHeader>
         <CardTitle>מזומן בתוך התיק</CardTitle>
-        <CardDescription>
-          כבר כלול בשווי התיק — לא מתווסף אליו.
-        </CardDescription>
       </CardHeader>
       <CardContent>
         {cash.length === 0 ? (
@@ -535,7 +502,10 @@ function CashCard({
           <ul className="flex flex-col divide-y">
             {cash.map((c) => {
               const details: Array<React.ReactNode> = []
-              if (c.settledCash !== undefined && c.settledCash !== c.endingCash) {
+              if (
+                c.settledCash !== undefined &&
+                c.settledCash !== c.endingCash
+              ) {
                 details.push(
                   <span key="settled">
                     מסולק <Num>{formatCurrency(c.settledCash, c.currency)}</Num>
@@ -565,9 +535,9 @@ function CashCard({
                       )}
                     </span>
                     {details.length > 0 && (
-                      <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                      <Disclosure compact title="פירוט">
                         {details}
-                      </span>
+                      </Disclosure>
                     )}
                   </div>
                   <Num
@@ -587,10 +557,7 @@ function CashCard({
       {(latestFx.length > 0 || cashDate) && (
         <CardFooter className="flex-col items-stretch gap-2 bg-transparent text-xs text-muted-foreground">
           {latestFx.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <span className="font-medium text-foreground">
-                שערי המרה מהדוח
-              </span>
+            <Disclosure compact title="שערי המרה">
               {latestFx.map((fx) => (
                 <div
                   key={fx.id}
@@ -605,7 +572,7 @@ function CashCard({
                   </span>
                 </div>
               ))}
-            </div>
+            </Disclosure>
           )}
           {cashDate && (
             <span>
@@ -641,13 +608,10 @@ function PortfolioEmpty({
               <TrendingUp />
             </EmptyMedia>
             <EmptyTitle>
-              {isConnected ? 'מחכים לדוח הראשון מ־IBKR' : 'עוד אין נתונים מ־IBKR'}
-            </EmptyTitle>
-            <EmptyDescription>
               {isConnected
-                ? 'החיבור מוגדר. אפשר לסנכרן עכשיו או לחכות לסנכרון היומי.'
-                : 'חברו את החשבון בהרשאת קריאה בלבד כדי לראות שווי תיק, החזקות ומזומן — או ייבאו דוח Flex שכבר הורדתם.'}
-            </EmptyDescription>
+                ? 'מחכים לדוח הראשון מ־IBKR'
+                : 'עוד אין נתונים מ־IBKR'}
+            </EmptyTitle>
           </EmptyHeader>
           <EmptyContent className="flex-row flex-wrap justify-center gap-2">
             {isConnected ? (
@@ -684,7 +648,7 @@ function PortfolioSkeleton() {
         <Skeleton className="h-14 w-32" />
         <Skeleton className="h-14 w-24" />
       </div>
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid gap-5 @5xl/page:grid-cols-[minmax(0,1fr)_20rem]">
         <Skeleton className="h-80 w-full rounded-xl" />
         <Skeleton className="h-56 w-full rounded-xl" />
       </div>

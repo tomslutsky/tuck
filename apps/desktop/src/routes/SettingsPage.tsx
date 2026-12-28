@@ -1,18 +1,12 @@
+import { useTheme } from '~/lib/theme'
+import { Disclosure } from '~/components/Disclosure'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import {
-  AlertCircle,
-  ArrowRight,
   CalendarClock,
-  CheckCircle2,
   ChevronDown,
   FlaskConical,
-  HardDrive,
-  Lock,
-  RefreshCw,
   RotateCcw,
-  ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react'
@@ -23,7 +17,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '~/components/ui/card'
@@ -71,7 +64,7 @@ import {
   getProviderDisplayName,
   getStageLabel,
 } from '~/lib/format'
-import { useConnection, useProviderStates } from '~/lib/hooks'
+import { useProviderStates } from '~/lib/hooks'
 import { FEATURED_PROVIDER } from '~/lib/providers'
 import { cn } from '~/lib/utils'
 import type { RawIngestionProvider } from '@famfin/collector'
@@ -89,7 +82,7 @@ function formatHourLabel(hour: number) {
 
 export function SettingsPage() {
   const queryClient = useQueryClient()
-  const { configQuery } = useConnection()
+  const { theme, setTheme } = useTheme()
   const { states } = useProviderStates()
   const { logs, isRunning, active, triggerSync, clearLogs } = useSyncActivity()
 
@@ -158,19 +151,6 @@ export function SettingsPage() {
     },
   })
 
-  const runScheduledNowMutation = useMutation({
-    mutationFn: async () => {
-      return await getBridge().runScheduledSyncNow()
-    },
-    onSuccess: (status) => {
-      queryClient.setQueryData(companionKeys.scheduleStatus(), status)
-      void queryClient.invalidateQueries({
-        queryKey: companionKeys.syncPlan(),
-      })
-    },
-  })
-
-  const configuredCount = configQuery.data?.configuredProviders.length ?? 0
   const scheduleConfig = scheduleQuery.data?.config ?? {
     enabled: false,
     hour: 8,
@@ -184,50 +164,25 @@ export function SettingsPage() {
     isRunning: false,
     lastSummary: null,
   }
-  const isAnySyncRunning =
-    isRunning || scheduleState.isRunning || runScheduledNowMutation.isPending
-
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <Button
-          variant="ghost"
+    <div className="flex flex-col gap-8">
+      <section className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-semibold">מראה</h2>
+        <ToggleGroup
+          aria-label="מראה"
+          variant="outline"
           size="sm"
-          className="self-start"
-          nativeButton={false}
-          render={<Link to="/sources" />}
+          value={[theme]}
+          onValueChange={([value]) => {
+            if (value === 'light' || value === 'dark' || value === 'system')
+              setTheme(value)
+          }}
         >
-          <ArrowRight data-icon="inline-start" />
-          חזרה למקורות וסנכרון
-        </Button>
-
-        <div className="flex flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight">הגדרות ותזמון</h1>
-          <p className="text-sm text-muted-foreground">
-            אחסון מקומי, תזמון סנכרון יומי, פרטיות וכלים מתקדמים.
-          </p>
-        </div>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2">
-              <HardDrive className="size-4 text-primary" aria-hidden />
-              אחסון מקומי ופרטיות
-            </CardTitle>
-            <Badge variant="teal">
-              <CheckCircle2 aria-hidden />
-              מקומי בלבד
-            </Badge>
-          </div>
-          <CardDescription>
-            כל הנתונים הפיננסיים נשמרים בקובץ SQLite מקומי במחשב זה, ופרטי
-            ההתחברות לבנקים ו־IBKR נשמרים ב־macOS Keychain.
-          </CardDescription>
-        </CardHeader>
-      </Card>
-
+          <ToggleGroupItem value="system">לפי המערכת</ToggleGroupItem>
+          <ToggleGroupItem value="light">בהיר</ToggleGroupItem>
+          <ToggleGroupItem value="dark">כהה</ToggleGroupItem>
+        </ToggleGroup>
+      </section>
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
@@ -240,30 +195,17 @@ export function SettingsPage() {
                 <Spinner aria-hidden />
                 מסנכרן...
               </Badge>
-            ) : scheduleConfig.enabled ? (
-              <Badge variant="teal">
-                <CheckCircle2 aria-hidden />
-                פעיל
-              </Badge>
-            ) : (
-              <Badge variant="secondary">כבוי</Badge>
-            )}
+            ) : null}
           </div>
-          <CardDescription>
-            אם המחשב היה כבוי או ללא חיבור, הסנכרון ירוץ אוטומטית עם החזרה
-            וישלים את הימים החסרים.
-          </CardDescription>
         </CardHeader>
 
         <CardContent className="flex flex-col gap-4">
           <FieldGroup>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel htmlFor="schedule-enabled">
-                  הפעלת סנכרון יומי אוטומטי
-                </FieldLabel>
+                <FieldLabel htmlFor="schedule-enabled">סנכרון ברקע</FieldLabel>
                 <FieldDescription>
-                  סגירת החלון תשאיר את האפליקציה פועלת ברקע בשורת התפריטים.
+                  FamFin תמשיך לפעול אחרי סגירת החלון.
                 </FieldDescription>
               </FieldContent>
               <Switch
@@ -283,12 +225,7 @@ export function SettingsPage() {
               data-disabled={!scheduleConfig.enabled ? 'true' : undefined}
             >
               <FieldContent>
-                <FieldLabel htmlFor="schedule-hour">
-                  שעת סנכרון יומית
-                </FieldLabel>
-                <FieldDescription>
-                  הסנכרון ירוץ מדי יום בשעה שתיבחר לפי שעון המחשב.
-                </FieldDescription>
+                <FieldLabel htmlFor="schedule-hour">שעת הסנכרון</FieldLabel>
               </FieldContent>
               <Select
                 value={String(scheduleConfig.hour)}
@@ -330,11 +267,8 @@ export function SettingsPage() {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="schedule-open-at-login">
-                  הפעלה אוטומטית בהדלקת המחשב
+                  הפעלת FamFin בכניסה למחשב
                 </FieldLabel>
-                <FieldDescription>
-                  מפעיל את FamFin אוטומטית עם הכניסה למערכת.
-                </FieldDescription>
               </FieldContent>
               <Switch
                 id="schedule-open-at-login"
@@ -351,16 +285,9 @@ export function SettingsPage() {
 
           <Separator />
 
-          <div className="flex flex-col gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm">
+          <div className="flex flex-col gap-3 text-sm">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-muted-foreground">סנכרון אוטומטי אחרון</span>
-              <span className="text-foreground">
-                {formatTimestamp(scheduleState.lastSuccessAt)}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-muted-foreground">סנכרון מתוזמן הבא</span>
+              <span className="text-muted-foreground">הסנכרון הבא</span>
               <span className="text-foreground">
                 {scheduleConfig.enabled && scheduleState.nextScheduledAt
                   ? formatTimestamp(scheduleState.nextScheduledAt)
@@ -368,32 +295,21 @@ export function SettingsPage() {
               </span>
             </div>
 
+            <Disclosure compact title="הסנכרון האחרון">
+              <div>
+                סנכרון מוצלח אחרון ·{' '}
+                {formatTimestamp(scheduleState.lastSuccessAt)}
+              </div>
+              {scheduleState.lastSummary && (
+                <p>
+                  {scheduleState.lastSummary.missedCatchUp && 'השלמת פער · '}
+                  {scheduleState.lastSummary.succeeded} מתוך{' '}
+                  {scheduleState.lastSummary.totalProviders} מקורות עודכנו
+                </p>
+              )}
+            </Disclosure>
             {scheduleState.lastSummary && (
               <>
-                <Separator />
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">הרצה אחרונה</span>
-                  <div className="flex items-center gap-2">
-                    {scheduleState.lastSummary.missedCatchUp && (
-                      <Badge variant="outline">השלמת פער</Badge>
-                    )}
-                    {scheduleState.lastSummary.failed === 0 ? (
-                      <Badge variant="teal">
-                        <CheckCircle2 aria-hidden />
-                        הושלם ({scheduleState.lastSummary.succeeded}/
-                        {scheduleState.lastSummary.totalProviders})
-                      </Badge>
-                    ) : (
-                      <Badge variant="warning">
-                        <AlertCircle aria-hidden />
-                        {scheduleState.lastSummary.succeeded}/
-                        {scheduleState.lastSummary.totalProviders} הושלמו ·{' '}
-                        {scheduleState.lastSummary.failed} שגיאות
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-
                 {scheduleState.lastSummary.errors.length > 0 && (
                   <ul className="flex flex-col gap-1 pt-1 text-xs text-destructive">
                     {scheduleState.lastSummary.errors.map((item, idx) => (
@@ -404,10 +320,7 @@ export function SettingsPage() {
                           )}
                           :{' '}
                         </span>
-                        {formatFriendlyError(
-                          item.message,
-                          'הסנכרון לא הושלם.',
-                        )}
+                        {formatFriendlyError(item.message, 'הסנכרון לא הושלם.')}
                       </li>
                     ))}
                   </ul>
@@ -416,86 +329,31 @@ export function SettingsPage() {
             )}
           </div>
 
-          {runScheduledNowMutation.error && (
+          {updateScheduleMutation.error && (
             <Alert variant="destructive">
-              <AlertCircle aria-hidden />
               <AlertDescription>
-                {formatFriendlyError(
-                  runScheduledNowMutation.error,
-                  'לא ניתן להפעיל סנכרון כרגע.',
-                )}
+                שמירת הגדרות הסנכרון נכשלה. נסו שוב.
               </AlertDescription>
             </Alert>
           )}
         </CardContent>
-
-        <CardFooter className="justify-between gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isAnySyncRunning || configuredCount === 0}
-            onClick={() => runScheduledNowMutation.mutate()}
-          >
-            {scheduleState.isRunning || runScheduledNowMutation.isPending ? (
-              <Spinner data-icon="inline-start" aria-hidden />
-            ) : (
-              <RefreshCw data-icon="inline-start" />
-            )}
-            סנכרן את כל הספקים עכשיו
-          </Button>
-          {configuredCount === 0 && (
-            <span className="text-xs text-muted-foreground">
-              הגדירו לפחות ספק אחד כדי להריץ סנכרון.
-            </span>
-          )}
-        </CardFooter>
       </Card>
-
+      <section className="flex flex-col gap-2 text-sm">
+        <h2 className="font-semibold">אחסון ופרטיות</h2>
+        <p>
+          הנתונים והשיחות נשמרים במחשב. פרטי ההתחברות השמורים מוגנים בצרור
+          המפתחות של macOS.
+        </p>
+        <p>בשימוש בעוזר, השאלה ונתונים רלוונטיים נשלחים לעיבוד ב־Codex.</p>
+      </section>
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <ShieldCheck className="size-4 text-primary" aria-hidden />
-            אבטחה ופרטיות
-          </CardTitle>
-          <CardDescription>
-            כך האפליקציה שומרת על הפרטים שלכם.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="flex flex-col gap-2.5 text-sm text-muted-foreground">
-            <li className="flex items-start gap-2.5">
-              <Lock className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-              <span>
-                פרטי ההתחברות לבנקים, כרטיסי האשראי ו־IBKR נשמרים בצורה מוצפנת
-                ב־macOS Keychain בלבד ואינם נחשפים לממשק.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <Lock className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-              <span>
-                איסוף התנועות והנתונים הפיננסיים מתבצע ונשמר מקומית בקובץ
-                SQLite במחשב זה בלבד, ללא שרת חיצוני.
-              </span>
-            </li>
-          </ul>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="size-4 text-primary" />
-              <span>עוזר AI (Codex)</span>
-              {assistantStatus?.available && (
-                <Badge variant="secondary">מחובר</Badge>
-              )}
+              <span>עוזר Codex</span>
             </CardTitle>
-            <CardDescription>
-              ברירות מחדל למודל ולרמת הניתוח בשיחות חדשות. ניתן לשנות גם
-              בכל שיחה בנפרד.
-            </CardDescription>
+            <CardDescription>ברירות מחדל לשיחות חדשות</CardDescription>
           </div>
           {hasCustomAssistantPrefs && (
             <Button
@@ -513,7 +371,7 @@ export function SettingsPage() {
         <CardContent>
           <FieldGroup>
             <Field>
-              <FieldLabel>מודל ברירת מחדל</FieldLabel>
+              <FieldLabel htmlFor="assistant-model">מודל</FieldLabel>
               <Select
                 value={assistantPrefs.defaultModel ?? '__system__'}
                 onValueChange={(val) => {
@@ -524,7 +382,7 @@ export function SettingsPage() {
                 }}
                 disabled={!assistantStatus?.available}
               >
-                <SelectTrigger className="w-full max-w-sm">
+                <SelectTrigger id="assistant-model" className="w-full max-w-sm">
                   <SelectValue>
                     {assistantPrefs.defaultModel
                       ? (assistantStatus?.models.find(
@@ -532,7 +390,7 @@ export function SettingsPage() {
                         )?.displayName ?? assistantPrefs.defaultModel)
                       : suggestedModel
                         ? `המלצת המערכת (${suggestedModel.displayName})`
-                        : 'המלצת המערכת (ברירת מחדל של Codex)'}
+                        : 'בחירה אוטומטית'}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -540,7 +398,7 @@ export function SettingsPage() {
                     <SelectItem value="__system__">
                       {suggestedModel
                         ? `המלצת המערכת (${suggestedModel.displayName})`
-                        : 'המלצת המערכת (ברירת מחדל של Codex)'}
+                        : 'בחירה אוטומטית'}
                     </SelectItem>
                     {(assistantStatus?.models ?? []).map((m) => (
                       <SelectItem key={m.id} value={m.id} dir="ltr">
@@ -551,17 +409,17 @@ export function SettingsPage() {
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              <FieldDescription>
-                {assistantStatus?.accountSummary
-                  ? `מחובר דרך ${assistantStatus.accountSummary}. `
-                  : ''}
-                המלצת המערכת בוחרת אוטומטית את המודל המומלץ העדכני של Codex.
-              </FieldDescription>
+              {assistantStatus?.accountSummary && (
+                <FieldDescription>
+                  {assistantStatus.accountSummary}
+                </FieldDescription>
+              )}
             </Field>
 
             <Field>
-              <FieldLabel>רמת ניתוח (Effort) ברירת מחדל</FieldLabel>
+              <FieldLabel id="effort-label">רמת ניתוח</FieldLabel>
               <ToggleGroup
+                aria-labelledby="effort-label"
                 value={[
                   assistantPrefs.defaultEffort ?? SYSTEM_SUGGESTED_EFFORT,
                 ]}
@@ -576,15 +434,10 @@ export function SettingsPage() {
                 variant="outline"
                 size="sm"
               >
-                <ToggleGroupItem value="low">נמוך (מומלץ)</ToggleGroupItem>
-                <ToggleGroupItem value="medium">בינוני</ToggleGroupItem>
-                <ToggleGroupItem value="high">גבוה</ToggleGroupItem>
+                <ToggleGroupItem value="low">נמוכה</ToggleGroupItem>
+                <ToggleGroupItem value="medium">בינונית</ToggleGroupItem>
+                <ToggleGroupItem value="high">גבוהה</ToggleGroupItem>
               </ToggleGroup>
-              <FieldDescription>
-                <strong>נמוך (מומלץ)</strong> — מהיר ומדויק לשאלות תזרים
-                והוצאות שוטפות. <strong>בינוני / גבוה</strong> — לחישובים
-                והשוואות מעמיקות יותר (זמן תגובה ארוך יותר).
-              </FieldDescription>
             </Field>
           </FieldGroup>
         </CardContent>

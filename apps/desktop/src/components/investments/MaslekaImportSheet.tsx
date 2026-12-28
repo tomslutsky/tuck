@@ -106,8 +106,7 @@ export function MaslekaImportSheet({
         <SheetHeader className="border-b pe-12">
           <SheetTitle>ייבוא מהמסלקה הפנסיונית</SheetTitle>
           <SheetDescription>
-            חלצו את קובץ ה־ZIP מ־SwiftNess וגררו לכאן את כל קובצי ה־XML בבת
-            אחת. קליטה חוזרת מעדכנת יתרות בלי ליצור כפילויות.
+            חלצו את קובץ ה־ZIP ובחרו את כל קובצי ה־XML.
           </SheetDescription>
         </SheetHeader>
 
@@ -172,9 +171,7 @@ export function MaslekaImportSheet({
               <div className="text-sm font-medium text-foreground">
                 גררו לכאן קובצי XML או לחצו לבחירה
               </div>
-              <div className="text-xs text-muted-foreground">
-                ניתן לבחור מספר קובצי XML במקביל מתוך תיקיית SwiftNess
-              </div>
+              <div className="text-xs text-muted-foreground"></div>
             </button>
 
             {files.length > 0 && (

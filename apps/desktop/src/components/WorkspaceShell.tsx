@@ -4,45 +4,29 @@ import {
   ArrowLeftRight,
   Award,
   CalendarClock,
-  GitCompareArrows,
-  HardDrive,
   Landmark,
   LayoutDashboard,
-  Monitor,
-  Moon,
   RefreshCw,
   Settings,
   Shield,
   Sparkles,
-  Sun,
   Tags,
   TrendingUp,
   WalletCards,
 } from 'lucide-react'
 import { AssistantPanel } from '~/components/AssistantPanel'
 import { SyncStatus } from '~/components/SyncStatus'
-import { Badge } from '~/components/ui/badge'
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '~/components/ui/breadcrumb'
 import { Button } from '~/components/ui/button'
 import { Separator } from '~/components/ui/separator'
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -54,16 +38,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '~/components/ui/tooltip'
-import { useTheme } from '~/lib/theme'
-import { useCategoryRules } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
 import type { ReactNode } from 'react'
 
 function useMacTrafficLightsInset() {
   const [state, setState] = useState(() => ({
-    isMac:
-      typeof navigator !== 'undefined' &&
-      /mac/i.test(navigator.userAgent),
+    isMac: typeof navigator !== 'undefined' && /mac/i.test(navigator.userAgent),
     isFullScreen: false,
   }))
 
@@ -93,23 +73,38 @@ function useMacTrafficLightsInset() {
   return state.isMac && !state.isFullScreen
 }
 
-function getPageLabel(pathname: string) {
-  if (pathname.startsWith('/cashflow')) return 'תזרים חודשי'
-  if (pathname.startsWith('/transactions')) return 'תנועות'
-  if (pathname.startsWith('/accounts')) return 'חשבונות וכרטיסים'
-  if (pathname.startsWith('/investments')) return 'תיק השקעות'
-  if (pathname.startsWith('/equity')) return 'מניות עובדים'
-  if (pathname.startsWith('/pension')) return 'פנסיה וגמל'
-  if (pathname.startsWith('/sources') || pathname.startsWith('/providers')) {
-    return 'מקורות וסנכרון'
-  }
-  if (pathname.startsWith('/rules')) return 'כללי סיווג'
-  if (pathname.startsWith('/settings')) return 'הגדרות ותזמון'
-  return 'סקירה כללית'
-}
+const contentFrame =
+  'mx-auto w-full min-w-0 max-w-6xl px-4 @lg/workspace:px-6 @4xl/workspace:px-8'
+
+const groups = [
+  {
+    label: 'יום־יום',
+    items: [
+      { to: '/', label: 'סקירה', icon: LayoutDashboard },
+      { to: '/cashflow', label: 'תזרים חודשי', icon: CalendarClock },
+      { to: '/transactions', label: 'תנועות', icon: ArrowLeftRight },
+      { to: '/accounts', label: 'חשבונות וכרטיסים', icon: Landmark },
+    ],
+  },
+  {
+    label: 'הון וחיסכון',
+    items: [
+      { to: '/investments', label: 'השקעות', icon: TrendingUp },
+      { to: '/equity', label: 'מניות עובדים', icon: Award },
+      { to: '/pension', label: 'פנסיה וגמל', icon: Shield },
+    ],
+  },
+  {
+    label: 'ניהול',
+    items: [
+      { to: '/sources', label: 'מקורות וסנכרון', icon: RefreshCw },
+      { to: '/rules', label: 'כללי סיווג', icon: Tags },
+      { to: '/settings', label: 'הגדרות', icon: Settings },
+    ],
+  },
+] as const
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
-  const { theme, setTheme } = useTheme()
   const { pathname, activeMonth } = useRouterState({
     select: (s) => {
       const search = s.location.search as Record<string, unknown> | undefined
@@ -125,7 +120,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       }
     },
   })
-  const { data: rules } = useCategoryRules()
+  const current = pathname.startsWith('/providers/') ? '/sources' : pathname
+  const pageLabel =
+    groups
+      .flatMap<{ to: string; label: string }>(({ items }) => [...items])
+      .find(({ to }) => to === current)?.label ?? 'FamFin'
   const reserveTrafficLights = useMacTrafficLightsInset()
   const [assistantOpen, setAssistantOpen] = useState(false)
 
@@ -167,199 +166,39 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           />
         </SidebarHeader>
 
-          <SidebarContent>
-            <SidebarGroup>
-              <SidebarGroupLabel>סקירה ונתונים</SidebarGroupLabel>
+        <SidebarContent>
+          {groups.map((group) => (
+            <SidebarGroup key={group.label}>
+              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname === '/'}
-                      render={<Link to="/" />}
-                      tooltip={{ children: 'סקירה כללית', side: 'left' }}
-                    >
-                      <LayoutDashboard />
-                      <span>סקירה כללית</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith('/cashflow')}
-                      render={<Link to="/cashflow" />}
-                      tooltip={{ children: 'תזרים חודשי', side: 'left' }}
-                    >
-                      <CalendarClock />
-                      <span>תזרים חודשי</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith('/transactions')}
-                      render={<Link to="/transactions" />}
-                      tooltip={{ children: 'תנועות', side: 'left' }}
-                    >
-                      <ArrowLeftRight />
-                      <span>תנועות</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith('/accounts')}
-                      render={<Link to="/accounts" />}
-                      tooltip={{ children: 'חשבונות וכרטיסים', side: 'left' }}
-                    >
-                      <Landmark />
-                      <span>חשבונות וכרטיסים</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith('/rules')}
-                      render={<Link to="/rules" />}
-                      tooltip={{ children: 'כללי סיווג', side: 'left' }}
-                    >
-                      <Tags />
-                      <span>כללי סיווג</span>
-                    </SidebarMenuButton>
-                    {rules && rules.length > 0 && (
-                      <SidebarMenuBadge>
-                        {rules.length.toLocaleString('he-IL')}
-                      </SidebarMenuBadge>
-                    )}
-                  </SidebarMenuItem>
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-
-            <SidebarGroup>
-              <SidebarGroupLabel>הון ומקורות</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith('/investments')}
-                      render={<Link to="/investments" />}
-                      tooltip={{ children: 'תיק השקעות', side: 'left' }}
-                    >
-                      <TrendingUp />
-                      <span>תיק השקעות</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith('/equity')}
-                      render={<Link to="/equity" />}
-                      tooltip={{ children: 'מניות עובדים', side: 'left' }}
-                    >
-                      <Award />
-                      <span>מניות עובדים</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith('/pension')}
-                      render={<Link to="/pension" />}
-                      tooltip={{ children: 'פנסיה וגמל', side: 'left' }}
-                    >
-                      <Shield />
-                      <span>פנסיה וגמל</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={
-                        pathname.startsWith('/sources') ||
-                        pathname.startsWith('/providers')
-                      }
-                      render={<Link to="/sources" />}
-                      tooltip={{ children: 'מקורות וסנכרון', side: 'left' }}
-                    >
-                      <RefreshCw />
-                      <span>מקורות וסנכרון</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith('/settings')}
-                      render={<Link to="/settings" />}
-                      tooltip={{ children: 'הגדרות ותזמון', side: 'left' }}
-                    >
-                      <Settings />
-                      <span>הגדרות ותזמון</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-
-            <SidebarGroup>
-              <SidebarGroupLabel>תכנון (בקרוב)</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      disabled
-                      tooltip={{
-                        children: 'השוואות והחלטות — בקרוב',
-                        side: 'left',
-                      }}
-                    >
-                      <GitCompareArrows />
-                      <span>השוואות והחלטות</span>
-                      <Badge
-                        variant="secondary"
-                        className="ms-auto group-data-[collapsible=icon]:hidden"
+                  {group.items.map(({ to, label, icon: Icon }) => (
+                    <SidebarMenuItem key={to}>
+                      <SidebarMenuButton
+                        isActive={current === to}
+                        render={<Link to={to} />}
+                        tooltip={{ children: label, side: 'left' }}
                       >
-                        בקרוב
-                      </Badge>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
+                        <Icon />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
-          </SidebarContent>
+          ))}
+        </SidebarContent>
+        <SidebarRail />
+      </Sidebar>
 
-          <SidebarFooter>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  size="lg"
-                  render={<Link to="/settings" />}
-                  tooltip={{
-                    children: 'אחסון מקומי · SQLite + Keychain',
-                    side: 'left',
-                  }}
-                >
-                  <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    <HardDrive className="size-4" />
-                  </div>
-                  <div className="grid flex-1 text-start text-sm leading-tight">
-                    <span className="truncate font-medium">משק הבית שלי</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      פרטי · מקומי במחשב
-                    </span>
-                  </div>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarFooter>
-
-          <SidebarRail />
-        </Sidebar>
-
-        <SidebarInset>
-          <header
+      <SidebarInset className="@container/workspace min-w-0">
+        <header className="app-drag sticky top-0 z-20 h-[52px] shrink-0 border-b bg-background/95 backdrop-blur-md">
+          <div
             className={cn(
-              'app-drag sticky top-0 z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 bg-background/95 pr-4 backdrop-blur-md transition-[padding] duration-150 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border/60',
-              reserveTrafficLights && !assistantOpen ? 'pl-[88px]' : 'pl-4',
+              contentFrame,
+              'flex h-full items-center justify-between gap-3',
+              reserveTrafficLights && !assistantOpen && 'pl-[88px]!',
             )}
           >
             <div className="app-no-drag flex items-center gap-2">
@@ -368,21 +207,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 className="md:hidden"
               />
               <Separator orientation="vertical" className="h-4 md:hidden" />
-              <Breadcrumb>
-                <BreadcrumbList className="text-[13px]">
-                  <BreadcrumbItem className="hidden sm:inline-flex">
-                    <BreadcrumbLink render={<Link to="/" />}>
-                      FamFin
-                    </BreadcrumbLink>
-                  </BreadcrumbItem>
-                  <BreadcrumbSeparator className="hidden sm:inline-flex" />
-                  <BreadcrumbItem>
-                    <BreadcrumbPage className="font-medium">
-                      {getPageLabel(pathname)}
-                    </BreadcrumbPage>
-                  </BreadcrumbItem>
-                </BreadcrumbList>
-              </Breadcrumb>
+              <h1 className="text-sm font-semibold">{pageLabel}</h1>
             </div>
 
             <div className="app-no-drag flex items-center gap-1">
@@ -398,68 +223,35 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   }
                 >
                   <Sparkles data-icon="inline-start" />
-                  <span>עוזר AI</span>
+                  <span>עוזר</span>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  עוזר FamFin (⌘J)
-                </TooltipContent>
-              </Tooltip>
-
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="החלפת ערכת נושא"
-                      className="text-muted-foreground hover:text-foreground"
-                      onClick={() =>
-                        setTheme(
-                          theme === 'system'
-                            ? 'light'
-                            : theme === 'light'
-                              ? 'dark'
-                              : 'system',
-                        )
-                      }
-                    />
-                  }
-                >
-                  {theme === 'dark' ? (
-                    <Moon />
-                  ) : theme === 'light' ? (
-                    <Sun />
-                  ) : (
-                    <Monitor />
-                  )}
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  {theme === 'dark'
-                    ? 'מצב כהה'
-                    : theme === 'light'
-                      ? 'מצב בהיר'
-                      : 'לפי המערכת'}
-                </TooltipContent>
+                <TooltipContent side="bottom">עוזר FamFin (⌘J)</TooltipContent>
               </Tooltip>
             </div>
-          </header>
-
-          <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
-            <SyncStatus />
-            {children}
           </div>
-        </SidebarInset>
+        </header>
 
-        <AssistantPanel
-          open={assistantOpen}
-          onClose={() => setAssistantOpen(false)}
-          reserveTrafficLights={reserveTrafficLights}
-          viewContext={{
-            pathname,
-            pageLabel: getPageLabel(pathname),
-            activeMonth,
-          }}
-        />
+        <div
+          className={cn(
+            contentFrame,
+            '@container/page flex flex-1 flex-col gap-6 py-6 @4xl/workspace:py-8',
+          )}
+        >
+          <SyncStatus />
+          {children}
+        </div>
+      </SidebarInset>
+
+      <AssistantPanel
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+        reserveTrafficLights={reserveTrafficLights}
+        viewContext={{
+          pathname,
+          pageLabel,
+          activeMonth,
+        }}
+      />
     </SidebarProvider>
   )
 }

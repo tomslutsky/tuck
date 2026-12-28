@@ -1,3 +1,4 @@
+import { Disclosure } from './Disclosure'
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { AlertCircle, Plus, Trash2 } from 'lucide-react'
@@ -25,7 +26,6 @@ import {
   Sheet,
   SheetClose,
   SheetContent,
-  SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
@@ -36,11 +36,7 @@ import { useUpsertEquityGrant } from '~/lib/trpc'
 
 export type EquityGrantType = 'rsu' | 'espp' | 'option'
 export type EquityTrancheStatus =
-  | 'unvested'
-  | 'vested'
-  | 'sellable'
-  | 'sold'
-  | 'forfeited'
+  'unvested' | 'vested' | 'sellable' | 'sold' | 'forfeited'
 
 export interface EditableEquityTranche {
   vestDate: string
@@ -121,7 +117,11 @@ const nonNegativeNumberString = z
 
 const equityGrantFormSchema = z.object({
   provider: z.enum(['schwab', 'trustee']),
-  grantId: z.string().trim().min(1, 'יש להזין מזהה מענק').max(100, 'עד 100 תווים'),
+  grantId: z
+    .string()
+    .trim()
+    .min(1, 'יש להזין מזהה מענק')
+    .max(100, 'עד 100 תווים'),
   employerSymbol: z
     .string()
     .trim()
@@ -156,10 +156,6 @@ export function EquityGrantSheet({
           <SheetTitle>
             {grant ? 'עריכת מענק מניות' : 'הוספת מענק מניות'}
           </SheetTitle>
-          <SheetDescription>
-            מניות שטרם הבשילו נשמרות כתגמול עתידי ואינן נכללות בעושר הנוכחי.
-            אפשר להוסיף תאריך שחרור סעיף 102, נאמן ומדרגות הבשלה.
-          </SheetDescription>
         </SheetHeader>
 
         {open && (
@@ -195,10 +191,10 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
 
   const form = useForm({
     defaultValues: {
-      provider: (grant?.provider ?? 'schwab'),
+      provider: grant?.provider ?? 'schwab',
       grantId: grant?.grantId ?? '',
       employerSymbol: grant?.employerSymbol ?? '',
-      grantType: (grant?.grantType ?? 'rsu'),
+      grantType: grant?.grantType ?? 'rsu',
       grantDate: grant?.grantDate ?? '',
       totalShares: grant ? String(grant.totalShares) : '0',
       vestedShares: grant ? String(grant.vestedShares) : '0',
@@ -272,9 +268,7 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
         onSaved()
       } catch (err) {
         setSubmitError(
-          err instanceof Error
-            ? err.message
-            : 'שמירת המענק נכשלה. נסו שנית.',
+          err instanceof Error ? err.message : 'שמירת המענק נכשלה. נסו שנית.',
         )
       }
     },
@@ -294,10 +288,7 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
     ])
   }
 
-  function updateTrancheRow(
-    index: number,
-    patch: Partial<TrancheDraft>,
-  ) {
+  function updateTrancheRow(index: number, patch: Partial<TrancheDraft>) {
     setTranches((prev) =>
       prev.map((row, idx) => (idx === index ? { ...row, ...patch } : row)),
     )
@@ -557,9 +548,7 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
                         onChange={(e) => field.handleChange(e.target.value)}
                         aria-invalid={isInvalid || undefined}
                       />
-                      <FieldDescription>
-                        מוצג כתגמול עתידי — לא נכלל בעושר הנוכחי.
-                      </FieldDescription>
+
                       {isInvalid && (
                         <FieldError errors={field.state.meta.errors} />
                       )}
@@ -598,63 +587,65 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
             </div>
 
             <Separator />
+            <Disclosure title="נאמן וסעיף 102" keepMounted>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <form.Field
+                  name="section102LockupDate"
+                  children={(field) => {
+                    const isInvalid =
+                      field.state.meta.isTouched && !field.state.meta.isValid
+                    return (
+                      <Field data-invalid={isInvalid || undefined}>
+                        <FieldLabel htmlFor={field.name}>
+                          תאריך שחרור סעיף 102
+                        </FieldLabel>
+                        <Input
+                          id={field.name}
+                          type="date"
+                          dir="ltr"
+                          value={field.state.value}
+                          onBlur={field.handleBlur}
+                          onChange={(e) => field.handleChange(e.target.value)}
+                          aria-invalid={isInvalid || undefined}
+                        />
+                        <FieldDescription>
+                          תום תקופת החסימה (שנתיים מהפקדה לנאמן).
+                        </FieldDescription>
+                        {isInvalid && (
+                          <FieldError errors={field.state.meta.errors} />
+                        )}
+                      </Field>
+                    )
+                  }}
+                />
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <form.Field
-                name="section102LockupDate"
-                children={(field) => {
-                  const isInvalid =
-                    field.state.meta.isTouched && !field.state.meta.isValid
-                  return (
-                    <Field data-invalid={isInvalid || undefined}>
-                      <FieldLabel htmlFor={field.name}>
-                        תאריך שחרור סעיף 102
-                      </FieldLabel>
-                      <Input
-                        id={field.name}
-                        type="date"
-                        dir="ltr"
-                        value={field.state.value}
-                        onBlur={field.handleBlur}
-                        onChange={(e) => field.handleChange(e.target.value)}
-                        aria-invalid={isInvalid || undefined}
-                      />
-                      <FieldDescription>
-                        תום תקופת החסימה (שנתיים מהפקדה לנאמן).
-                      </FieldDescription>
-                      {isInvalid && (
-                        <FieldError errors={field.state.meta.errors} />
-                      )}
-                    </Field>
-                  )
-                }}
-              />
-
-              <form.Field
-                name="trusteeName"
-                children={(field) => {
-                  const isInvalid =
-                    field.state.meta.isTouched && !field.state.meta.isValid
-                  return (
-                    <Field data-invalid={isInvalid || undefined}>
-                      <FieldLabel htmlFor={field.name}>נאמן (סעיף 102)</FieldLabel>
-                      <Input
-                        id={field.name}
-                        placeholder="לדוגמה: ESOP / אלטשולר שחם"
-                        value={field.state.value}
-                        onBlur={field.handleBlur}
-                        onChange={(e) => field.handleChange(e.target.value)}
-                        aria-invalid={isInvalid || undefined}
-                      />
-                      {isInvalid && (
-                        <FieldError errors={field.state.meta.errors} />
-                      )}
-                    </Field>
-                  )
-                }}
-              />
-            </div>
-
+                <form.Field
+                  name="trusteeName"
+                  children={(field) => {
+                    const isInvalid =
+                      field.state.meta.isTouched && !field.state.meta.isValid
+                    return (
+                      <Field data-invalid={isInvalid || undefined}>
+                        <FieldLabel htmlFor={field.name}>
+                          נאמן (סעיף 102)
+                        </FieldLabel>
+                        <Input
+                          id={field.name}
+                          placeholder="לדוגמה: ESOP / אלטשולר שחם"
+                          value={field.state.value}
+                          onBlur={field.handleBlur}
+                          onChange={(e) => field.handleChange(e.target.value)}
+                          aria-invalid={isInvalid || undefined}
+                        />
+                        {isInvalid && (
+                          <FieldError errors={field.state.meta.errors} />
+                        )}
+                      </Field>
+                    )
+                  }}
+                />
+              </div>
+            </Disclosure>
             <form.Field
               name="notes"
               children={(field) => {
@@ -662,7 +653,7 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
                   field.state.meta.isTouched && !field.state.meta.isValid
                 return (
                   <Field data-invalid={isInvalid || undefined}>
-                    <FieldLabel htmlFor={field.name}>הערות משק בית</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>הערות</FieldLabel>
                     <Textarea
                       id={field.name}
                       rows={2}
@@ -686,10 +677,7 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-foreground">
-                    מדרגות הבשלה (Tranches)
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    אופציונלי — פירוט תאריכי הבשלה ושחרור 102 לפי מדרגה.
+                    לוח הבשלה
                   </span>
                 </div>
                 <Button

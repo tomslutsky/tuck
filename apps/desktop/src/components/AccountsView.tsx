@@ -1,287 +1,123 @@
-import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronUp, CreditCard, Landmark } from 'lucide-react'
-import { Badge } from '~/components/ui/badge'
-import { Button } from '~/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '~/components/ui/card'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '~/components/ui/empty'
-import { Skeleton } from '~/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '~/components/ui/table'
+import { Link } from '@tanstack/react-router'
+import { normalizeProviderCurrency } from '@famfin/shared'
+import { Disclosure } from './Disclosure'
+import { Button } from './ui/button'
+import { Skeleton } from './ui/skeleton'
 import {
   formatCurrency,
-  formatProvider,
   formatShortDate,
   formatTimestamp,
+  formatProvider,
+  formatAccountShort,
+  formatWholeCurrency,
   isCardProvider,
 } from '~/lib/format'
 import { useAccounts } from '~/lib/trpc'
+import type { AccountSummaryDto } from '@famfin/backend'
 
-interface AccountsViewProps {
-  onSelectAccount?: (accountKey: string) => void
-}
-
-export function AccountsView({ onSelectAccount }: AccountsViewProps) {
-  const { data: accounts } = useAccounts()
-  const [showInactiveCards, setShowInactiveCards] = useState(false)
-
-  const grouped = useMemo(() => {
-    if (!accounts) return null
-    const banks = accounts.filter((a) => !isCardProvider(a.provider))
-    const cards = accounts.filter((a) => isCardProvider(a.provider))
-    const activeCards = cards
-      .filter((a) => a.balance !== undefined && a.balance !== 0)
-      .sort((a, b) => Math.abs(b.balance ?? 0) - Math.abs(a.balance ?? 0))
-    const inactiveCards = cards.filter(
-      (a) => a.balance === undefined || a.balance === 0,
-    )
-    const bankTotal = banks.reduce((sum, a) => sum + (a.balance ?? 0), 0)
-    const cardTotal = activeCards.reduce((sum, a) => sum + (a.balance ?? 0), 0)
-    return { banks, activeCards, inactiveCards, bankTotal, cardTotal }
-  }, [accounts])
-
-  if (grouped === null) {
+export function AccountsView({
+  onSelectAccount,
+}: {
+  onSelectAccount: (key: string) => void
+}) {
+  const { data: accounts, isError } = useAccounts()
+  if (isError) return <p role="alert">טעינת החשבונות נכשלה</p>
+  if (!accounts) return <Skeleton className="h-44" />
+  if (!accounts.length)
     return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-40 w-full rounded-xl" />
-        <Skeleton className="h-52 w-full rounded-xl" />
+      <Link className="underline" to="/sources">
+        חיבור בנק או כרטיס
+      </Link>
+    )
+  const banks = accounts.filter((a) => !isCardProvider(a.provider))
+  const cards = accounts.filter((a) => isCardProvider(a.provider))
+  const inactive = cards.filter((a) => a.balance === 0)
+  function row(a: AccountSummaryDto) {
+    const title =
+      formatProvider(a.provider) + ' ' + formatAccountShort(a.accountNumber)
+    return (
+      <div key={a.id} className="py-2">
+        <Button
+          variant="ghost"
+          className="-mx-2 flex h-auto w-[calc(100%+1rem)] flex-wrap justify-between gap-2 px-2 py-1.5 text-start whitespace-normal"
+          onClick={() => onSelectAccount(a.provider + ':' + a.accountNumber)}
+        >
+          <span>
+            {formatProvider(a.provider)}{' '}
+            <bdi dir="ltr">{formatAccountShort(a.accountNumber)}</bdi>
+          </span>
+          {a.balance === undefined ? (
+            <span className="text-muted-foreground">חסרה יתרה</span>
+          ) : (
+            <bdi dir="ltr">
+              {formatCurrency(a.balance, normalizeProviderCurrency(a.currency))}
+            </bdi>
+          )}
+        </Button>
+        <Disclosure
+          compact
+          title={
+            <span className="text-xs">
+              פרטים<span className="sr-only"> {title}</span>
+            </span>
+          }
+        >
+          <bdi>{a.accountNumber}</bdi>
+          <span>סנכרון אחרון · {formatTimestamp(a.lastSuccessfulSyncAt)}</span>
+          <span>
+            כיסוי{' '}
+            <bdi>
+              {formatShortDate(a.earliestCoveredDate)} –{' '}
+              {formatShortDate(a.latestCoveredDate)}
+            </bdi>
+          </span>
+        </Disclosure>
       </div>
     )
   }
-
-  if (accounts && accounts.length === 0) {
+  function group(
+    label: string,
+    items: AccountSummaryDto[],
+    cardsGroup = false,
+  ) {
+    if (!items.length) return null
+    const sums = new Map<string, number>()
+    for (const a of items) {
+      if (a.balance === undefined) continue
+      const currency = normalizeProviderCurrency(a.currency)
+      sums.set(currency, (sums.get(currency) ?? 0) + a.balance)
+    }
     return (
-      <Card>
-        <CardContent className="py-10">
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Landmark />
-              </EmptyMedia>
-              <EmptyTitle>אין חשבונות מסונכרנים עדיין</EmptyTitle>
-              <EmptyDescription>
-                חברו בנק או כרטיס אשראי במסך מקורות וסנכרון כדי לראות אותם כאן.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </CardContent>
-      </Card>
+      <section className="rounded-xl border bg-card px-5">
+        <div className="flex flex-wrap justify-between gap-3 border-b py-4 font-semibold">
+          <h2>{label}</h2>
+          <span className="flex flex-wrap gap-3">
+            {items.some((a) => a.balance === undefined) && <small>חלקי</small>}
+            {[...sums].map(([currency, amount]) => (
+              <bdi key={currency} dir="ltr">
+                {formatWholeCurrency(amount, currency)}
+              </bdi>
+            ))}
+          </span>
+        </div>
+        <div className="divide-y">
+          {items.filter((a) => !cardsGroup || a.balance !== 0).map(row)}
+        </div>
+        {cardsGroup && inactive.length > 0 && (
+          <Disclosure
+            compact
+            title={'כרטיסים ללא חיוב (' + inactive.length + ')'}
+          >
+            {inactive.map(row)}
+          </Disclosure>
+        )}
+      </section>
     )
   }
-
   return (
     <div className="flex flex-col gap-6">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Landmark className="size-4 text-muted-foreground" />
-              חשבונות בנק (עו״ש)
-            </CardTitle>
-            <CardDescription>
-              מזומן זמין בחשבונות העו״ש המסונכרנים. לחיצה מציגה את התנועות של החשבון.
-            </CardDescription>
-          </div>
-          <div
-            dir="ltr"
-            className="text-lg font-semibold tracking-tight text-foreground tabular-nums"
-          >
-            {formatCurrency(grouped.bankTotal, 'ILS')}
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>בנק</TableHead>
-                <TableHead>מספר חשבון</TableHead>
-                <TableHead>טווח כיסוי</TableHead>
-                <TableHead>סנכרון אחרון</TableHead>
-                <TableHead className="text-end">יתרה</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {grouped.banks.map((account) => {
-                const key = `${account.provider}:${account.accountNumber}`
-                return (
-                  <TableRow
-                    key={account.id}
-                    className="cursor-pointer"
-                    onClick={() => onSelectAccount?.(key)}
-                  >
-                    <TableCell className="font-medium">
-                      {formatProvider(account.provider)}
-                    </TableCell>
-                    <TableCell dir="ltr" className="font-mono text-xs tabular-nums">
-                      {account.accountNumber}
-                    </TableCell>
-                    <TableCell dir="ltr" className="text-xs text-muted-foreground tabular-nums">
-                      {formatShortDate(account.earliestCoveredDate)} –{' '}
-                      {formatShortDate(account.latestCoveredDate)}
-                    </TableCell>
-                    <TableCell dir="ltr" className="text-xs text-muted-foreground tabular-nums">
-                      {formatTimestamp(account.lastSuccessfulSyncAt)}
-                    </TableCell>
-                    <TableCell
-                      dir="ltr"
-                      className="text-end font-semibold tabular-nums"
-                    >
-                      {formatCurrency(account.balance, account.currency ?? 'ILS')}
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CreditCard className="size-4 text-muted-foreground" />
-              כרטיסי אשראי
-            </CardTitle>
-            <CardDescription>
-              חיובים פתוחים שטרם ירדו מחשבון העו״ש.
-            </CardDescription>
-          </div>
-          <div
-            dir="ltr"
-            className="text-lg font-semibold tracking-tight text-foreground tabular-nums"
-          >
-            {formatCurrency(grouped.cardTotal, 'ILS')}
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 p-0">
-          {grouped.activeCards.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>חברה</TableHead>
-                  <TableHead>כרטיס</TableHead>
-                  <TableHead>טווח כיסוי</TableHead>
-                  <TableHead>סנכרון אחרון</TableHead>
-                  <TableHead className="text-end">חיוב פתוח</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {grouped.activeCards.map((account) => {
-                  const key = `${account.provider}:${account.accountNumber}`
-                  return (
-                    <TableRow
-                      key={account.id}
-                      className="cursor-pointer"
-                      onClick={() => onSelectAccount?.(key)}
-                    >
-                      <TableCell className="font-medium">
-                        {formatProvider(account.provider)}
-                      </TableCell>
-                      <TableCell dir="ltr" className="font-mono text-xs tabular-nums">
-                        {account.accountNumber}
-                      </TableCell>
-                      <TableCell dir="ltr" className="text-xs text-muted-foreground tabular-nums">
-                        {formatShortDate(account.earliestCoveredDate)} –{' '}
-                        {formatShortDate(account.latestCoveredDate)}
-                      </TableCell>
-                      <TableCell dir="ltr" className="text-xs text-muted-foreground tabular-nums">
-                        {formatTimestamp(account.lastSuccessfulSyncAt)}
-                      </TableCell>
-                      <TableCell
-                        dir="ltr"
-                        className="text-end font-semibold tabular-nums"
-                      >
-                        {formatCurrency(
-                          account.balance,
-                          account.currency ?? 'ILS',
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          )}
-
-          {grouped.inactiveCards.length > 0 && (
-            <div className="border-t px-4 py-3">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground"
-                onClick={() => setShowInactiveCards((v) => !v)}
-              >
-                {showInactiveCards ? (
-                  <ChevronUp data-icon="inline-start" />
-                ) : (
-                  <ChevronDown data-icon="inline-start" />
-                )}
-                כרטיסים ללא יתרה פעילה
-                <Badge variant="secondary" className="tabular-nums">
-                  {grouped.inactiveCards.length}
-                </Badge>
-              </Button>
-
-              {showInactiveCards && (
-                <div className="mt-2">
-                  <Table>
-                    <TableBody>
-                      {grouped.inactiveCards.map((account) => {
-                        const key = `${account.provider}:${account.accountNumber}`
-                        return (
-                          <TableRow
-                            key={account.id}
-                            className="cursor-pointer opacity-70"
-                            onClick={() => onSelectAccount?.(key)}
-                          >
-                            <TableCell className="font-medium">
-                              {formatProvider(account.provider)}
-                            </TableCell>
-                            <TableCell
-                              dir="ltr"
-                              className="font-mono text-xs tabular-nums"
-                            >
-                              {account.accountNumber}
-                            </TableCell>
-                            <TableCell
-                              dir="ltr"
-                              className="text-xs text-muted-foreground tabular-nums"
-                            >
-                              {formatShortDate(account.earliestCoveredDate)} –{' '}
-                              {formatShortDate(account.latestCoveredDate)}
-                            </TableCell>
-                            <TableCell className="text-end text-xs text-muted-foreground">
-                              ללא יתרה
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {group('חשבונות בנק', banks)}
+      {group('חיובי אשראי פתוחים', cards, true)}
     </div>
   )
 }

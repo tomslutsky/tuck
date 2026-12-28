@@ -1,7 +1,13 @@
-import { useState } from 'react'
+import { PageToolbar } from '~/components/PageToolbar'
+import { useEffect, useState } from 'react'
 import { cn } from 'cn'
-import { AlertCircle, CheckCircle2, X } from 'lucide-react'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '~/components/ui/alert'
+import { AlertCircle, CheckCircle2, FileUp, X } from 'lucide-react'
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { formatRelativeTime } from '~/lib/format'
 import { useTriggerIbkrSync } from '~/lib/trpc'
@@ -60,31 +66,28 @@ export function Num({
   )
 }
 
-export function PageHeader({
-  title,
-  description,
-  actions,
+export function InvestmentToolbar({
+  context,
+  children,
+  importLabel,
+  onImport,
 }: {
-  title: string
-  description: ReactNode
-  actions?: ReactNode
+  context?: ReactNode
+  children?: ReactNode
+  importLabel: string
+  onImport: () => void
 }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          {title}
-        </h1>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
-      {actions && (
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
-      )}
-    </header>
+    <PageToolbar context={context}>
+      {children}
+      <Button size="sm" onClick={onImport}>
+        <FileUp data-icon="inline-start" />
+        {importLabel}
+      </Button>
+    </PageToolbar>
   )
 }
 
-/** One figure inside a calm summary strip. */
 export function Stat({
   label,
   value,
@@ -100,7 +103,7 @@ export function Stat({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-sm text-muted-foreground">{label}</span>
       <span
         dir="ltr"
         className={cn(
@@ -126,6 +129,12 @@ export function useIbkrSync() {
   const [isSyncing, setIsSyncing] = useState(false)
   const [feedback, setFeedback] = useState<SyncFeedback | null>(null)
 
+  useEffect(() => {
+    if (feedback?.kind !== 'success') return
+    const timeout = window.setTimeout(() => setFeedback(null), 4000)
+    return () => window.clearTimeout(timeout)
+  }, [feedback])
+
   async function sync() {
     setIsSyncing(true)
     setFeedback(null)
@@ -140,7 +149,7 @@ export function useIbkrSync() {
       } else if (result.status === 'duplicate') {
         setFeedback({
           kind: 'success',
-          message: 'הנתונים כבר מעודכנים — אין שינויים מאז הדוח הקודם.',
+          message: 'הנתונים כבר מעודכנים.',
         })
       } else {
         setFeedback({ kind: 'success', message: 'הנתונים מ־IBKR עודכנו.' })
@@ -217,23 +226,4 @@ export function describeIbkrStatus(
 export function pnlTone(value: number | undefined) {
   if (value === undefined || value === 0) return 'muted' as const
   return value > 0 ? ('positive' as const) : ('negative' as const)
-}
-
-export function StatusDot({
-  tone,
-}: {
-  tone: 'ok' | 'warn' | 'error' | 'idle'
-}) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'inline-block size-1.5 shrink-0 rounded-full',
-        tone === 'ok' && 'bg-chart-3',
-        tone === 'warn' && 'bg-muted-foreground',
-        tone === 'error' && 'bg-destructive',
-        tone === 'idle' && 'bg-border',
-      )}
-    />
-  )
 }

@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { PageToolbar } from '~/components/PageToolbar'
+import { Disclosure } from './Disclosure'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { cn } from 'cn'
 import { useForm } from '@tanstack/react-form'
@@ -7,29 +9,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Pause,
-  PiggyBank,
   Play,
   Plus,
   Settings2,
-  SlidersHorizontal,
   Target,
   Trash2,
 } from 'lucide-react'
 import { z } from 'zod'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '~/components/ui/card'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '~/components/ui/collapsible'
 import {
   Dialog,
   DialogContent,
@@ -60,17 +48,15 @@ import { Skeleton } from '~/components/ui/skeleton'
 import { Spinner } from '~/components/ui/spinner'
 import { Textarea } from '~/components/ui/textarea'
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '~/components/ui/tooltip'
-import {
   formatCurrency,
+  formatWholeCurrency,
+  isCardProvider,
   formatProvider,
   formatShortDate,
   formatSignedCurrency,
 } from '~/lib/format'
 import {
+  useAccounts,
   useDeleteCashflowEarmark,
   useMonthlyCashFlow,
   useSetCategoryTarget,
@@ -78,11 +64,21 @@ import {
   useUpdateCashflowSettings,
   useUpsertCashflowEarmark,
 } from '~/lib/trpc'
-import type { CashflowEarmarkDto, CashflowSettingsDto } from '@famfin/backend'
+import type {
+  CashflowCategoryBreakdownDto,
+  CashflowEarmarkDto,
+  CashflowSettingsDto,
+} from '@famfin/backend'
 
 function currentMonthKey() {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jerusalem',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+    .format(new Date())
+    .slice(0, 7)
 }
 
 function shiftMonth(monthKey: string, delta: number) {
@@ -107,15 +103,10 @@ const settingsFormSchema = z.object({
       (v) => v.trim() === '' || (!Number.isNaN(Number(v)) && Number(v) >= 0),
       'יש להזין סכום תקין (0 ומעלה)',
     ),
-  expectedSalaryDay: z
-    .string()
-    .refine(
-      (v) => {
-        const n = Number(v)
-        return Number.isInteger(n) && n >= 1 && n <= 31
-      },
-      'יום בחודש בין 1 ל־31',
-    ),
+  expectedSalaryDay: z.string().refine((v) => {
+    const n = Number(v)
+    return Number.isInteger(n) && n >= 1 && n <= 31
+  }, 'יום בחודש בין 1 ל־31'),
   variableBudget: z
     .string()
     .refine(
@@ -215,9 +206,9 @@ function CashflowSettingsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="flex flex-col gap-0 sm:max-w-md">
         <SheetHeader className="pb-4">
-          <SheetTitle>הגדרות תזרים ורצפת מזומן</SheetTitle>
+          <SheetTitle>הגדרות תזרים</SheetTitle>
           <SheetDescription>
-            שדות ריקים מחושבים אוטומטית לפי ממוצע 3 חודשים אחרונים.
+            ללא יעד או צפי הכנסה נשתמש בנתונים מחודשים קודמים.
           </SheetDescription>
         </SheetHeader>
 
@@ -238,7 +229,7 @@ function CashflowSettingsSheet({
                 return (
                   <Field data-invalid={isInvalid || undefined}>
                     <FieldLabel htmlFor={field.name}>
-                      רצפת חירום שמורה בעו״ש (₪)
+                      סכום חירום בעו״ש (₪)
                     </FieldLabel>
                     <Input
                       id={field.name}
@@ -304,7 +295,7 @@ function CashflowSettingsSheet({
                       id={field.name}
                       dir="ltr"
                       inputMode="decimal"
-                      placeholder="ריק = ממוצע 3 חודשים"
+                      placeholder="לפי החודשים הקודמים"
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
@@ -335,7 +326,7 @@ function CashflowSettingsSheet({
                       id={field.name}
                       dir="ltr"
                       inputMode="decimal"
-                      placeholder="ריק = ממוצע 3 חודשים"
+                      placeholder="לפי החודשים הקודמים"
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
@@ -363,7 +354,7 @@ function CashflowSettingsSheet({
                       id={field.name}
                       dir="ltr"
                       inputMode="decimal"
-                      placeholder="ריק = ממוצע 3 חודשים"
+                      placeholder="ללא הפרשה"
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
@@ -452,12 +443,9 @@ function EarmarkSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="flex flex-col gap-0 sm:max-w-md">
         <SheetHeader className="pb-4">
-          <SheetTitle>
-            {earmark ? 'עריכת ייעוד בעו״ש' : 'ייעוד חדש בעו״ש (מעטפה)'}
-          </SheetTitle>
+          <SheetTitle>{earmark ? 'עריכת מעטפה' : 'מעטפה חדשה'}</SheetTitle>
           <SheetDescription>
-            ההפרשה החודשית יורדת מהתזרים החודשי בתחילת כל חודש ונשמרת ככסף צבוע
-            בעו״ש עד שתשייכו אליה תשלום בפועל.
+            הכסף נשאר בעו״ש ויופחת מהסכום הפנוי בכל חודש.
           </SheetDescription>
         </SheetHeader>
 
@@ -656,7 +644,7 @@ function EarmarkSheet({
                 disabled={isSubmitting}
               >
                 {isSubmitting && <Spinner data-icon="inline-start" />}
-                {earmark ? 'שמירת שינויים' : 'יצירת ייעוד'}
+                {earmark ? 'שמירת שינויים' : 'יצירת מעטפה'}
               </Button>
             )}
           />
@@ -672,7 +660,7 @@ function EarmarkSheet({
               }}
             >
               <Trash2 data-icon="inline-start" />
-              מחיקת ייעוד
+              מחיקת מעטפה
             </Button>
           )}
         </SheetFooter>
@@ -780,57 +768,114 @@ function CategoryTargetDialog({
   )
 }
 
-function KpiCard({
-  label,
-  value,
-  tone = 'default',
-  footer,
-}: {
-  label: string
-  value: string
-  tone?: 'default' | 'positive' | 'negative'
-  footer: ReactNode
-}) {
+function AmountRow({ label, amount }: { label: ReactNode; amount: number }) {
   return (
-    <Card className="gap-3">
-      <CardHeader className="gap-1.5">
-        <CardDescription className="truncate" title={label}>
-          {label}
-        </CardDescription>
-        <CardTitle
+    <div className="flex items-baseline justify-between gap-4">
+      <span className="text-muted-foreground">{label}</span>
+      <bdi dir="ltr">{formatCurrency(amount)}</bdi>
+    </div>
+  )
+}
+
+function categorySpendingMinor(cat: CashflowCategoryBreakdownDto) {
+  return Math.max(
+    0,
+    Math.round(cat.amount * 100) - Math.round(cat.oneOffAmount * 100),
+  )
+}
+
+function categoryGap(delta: number, hasTarget: boolean, reference: number) {
+  if (!hasTarget && reference === 0) return 'אין ממוצע להשוואה'
+  if (delta === 0) return hasTarget ? 'בדיוק ביעד' : 'כמו הממוצע'
+  const difference = (
+    <bdi dir="ltr">
+      {Math.abs(delta) < 100
+        ? formatCurrency(Math.abs(delta) / 100)
+        : formatWholeCurrency(Math.abs(delta) / 100)}
+    </bdi>
+  )
+  if (hasTarget) {
+    return delta > 0 ? (
+      <>חריגה של {difference}</>
+    ) : (
+      <>נותרו {difference} מהיעד</>
+    )
+  }
+  return (
+    <>
+      {difference} {delta > 0 ? 'מעל הממוצע' : 'מתחת לממוצע'}
+    </>
+  )
+}
+
+function CategoryComparison({ cat }: { cat: CashflowCategoryBreakdownDto }) {
+  const amountMinor = categorySpendingMinor(cat)
+  const hasTarget = cat.target !== null
+  const reference = cat.target ?? cat.avg3m
+  const referenceMinor = Math.round(reference * 100)
+  const delta = amountMinor - referenceMinor
+  const percent =
+    referenceMinor > 0 ? (amountMinor / referenceMinor) * 100 : null
+  const comparison = hasTarget ? 'יעד' : 'ממוצע'
+  const above = delta > 0 && (hasTarget || reference > 0)
+  const label =
+    percent === null ? undefined : Math.round(percent) + '% מה' + comparison
+
+  return (
+    <>
+      {percent !== null && (
+        <div
+          className="col-span-full row-start-2 grid grid-cols-[2fr_1fr] items-center @2xl/page:col-span-1 @2xl/page:col-start-2 @2xl/page:row-start-1"
+          title={label}
+        >
+          {/* First two thirds show 0–100%. The last third shows up to 50% over. */}
+          <div className="relative">
+            <Progress
+              className="[&_[data-slot=progress-track]]:h-2 [&_[data-slot=progress-track]]:rounded-e-none [&_[data-slot=progress-track]]:bg-muted-foreground/20 [&_[data-slot=progress-indicator]]:bg-chart-3"
+              aria-label={cat.category + ' · ' + comparison}
+              aria-valuetext={label}
+              value={Math.min(100, percent)}
+            />
+            <span
+              aria-hidden
+              className="absolute -inset-y-1 end-0 z-10 w-px bg-foreground/70"
+            />
+          </div>
+          {above && (
+            <div className="relative" aria-hidden>
+              <div
+                className={cn(
+                  'h-2 min-w-0.5 rounded-e-full',
+                  hasTarget ? 'bg-destructive' : 'bg-amber-500',
+                )}
+                style={{ width: Math.min(100, (percent - 100) * 2) + '%' }}
+              />
+              {percent > 150 && (
+                <ChevronLeft className="absolute -end-2.5 top-1/2 size-3 -translate-y-1/2" />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="col-start-2 row-start-1 flex flex-col items-end gap-0.5 @2xl/page:col-start-3">
+        <bdi className="text-base font-semibold" dir="ltr">
+          {formatWholeCurrency(amountMinor / 100)}
+        </bdi>
+        <span
           className={cn(
-            'text-2xl font-semibold tracking-tight tabular-nums',
-            tone === 'default' && 'text-foreground',
-            tone === 'positive' && 'text-chart-4',
-            tone === 'negative' && 'text-destructive',
+            'text-xs text-muted-foreground',
+            above &&
+              (hasTarget
+                ? 'font-medium text-destructive'
+                : 'font-medium text-amber-700 dark:text-amber-400'),
           )}
         >
-          <span dir="ltr" className="inline-block">
-            {value}
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-relaxed text-muted-foreground">
-        {footer}
-      </CardContent>
-    </Card>
+          {categoryGap(delta, hasTarget, reference)}
+        </span>
+      </div>
+    </>
   )
 }
-
-function KpiAmount({ children }: { children: string }) {
-  return (
-    <span
-      dir="ltr"
-      className="inline-block font-medium text-foreground/80 tabular-nums"
-    >
-      {children}
-    </span>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Main CashFlowView
-// ---------------------------------------------------------------------------
 
 export function CashFlowView({
   month,
@@ -846,7 +891,6 @@ export function CashFlowView({
     setLocalMonthKey(next)
     onMonthChange?.(next)
   }
-  const [splitOneOff, setSplitOneOff] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [earmarkSheetState, setEarmarkSheetState] = useState<{
     open: boolean
@@ -857,29 +901,20 @@ export function CashFlowView({
     target: number | null
     avg3m: number
   } | null>(null)
-  const [excludedOpen, setExcludedOpen] = useState(false)
-
-  const { data: cf } = useMonthlyCashFlow(monthKey)
+  const { data: cf, isError: flowError } = useMonthlyCashFlow(monthKey)
   const setEarmarkOverride = useSetEarmarkMonthOverride()
-
-  const paceStats = useMemo(() => {
-    if (!cf) return null
-    const tracked = splitOneOff ? cf.spending.total : cf.spending.operating
-    const target = cf.spending.target
-    const pct = target > 0 ? Math.round((tracked / target) * 100) : 0
-    const isOverPace =
-      target > 0 && cf.isCurrentMonth && pct > cf.monthProgressPct + 8
-    const isOverBudget = target > 0 && tracked > target
-    return { tracked, target, pct, isOverPace, isOverBudget }
-  }, [cf, splitOneOff])
-
-  if (!cf || !paceStats) {
+  const [expanded, setExpanded] = useState(false)
+  const { data: accounts, isError: accountError } = useAccounts()
+  if (flowError || accountError) return <p role="alert">טעינת התזרים נכשלה</p>
+  const checking = accounts?.filter(
+    (a) => !isCardProvider(a.provider) && !a.savingsAccount,
+  )
+  const hasChecking = checking?.some((a) => a.balance !== undefined)
+  if (!cf || !accounts) {
     return (
       <div className="flex flex-col gap-6">
         <Skeleton className="h-10 w-64" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Skeleton className="h-28 w-full" />
-          <Skeleton className="h-28 w-full" />
+        <div className="grid gap-4 @2xl/page:grid-cols-2">
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-28 w-full" />
         </div>
@@ -888,989 +923,552 @@ export function CashFlowView({
     )
   }
 
-  const allocSavings = cf.savings.totalCommittedThisMonth
-  const allocRemaining = Math.max(0, cf.net.actualRemaining)
-  const allocOneOff = splitOneOff ? cf.spending.oneOff : 0
-  const allocBase = Math.max(
-    cf.income.actual,
-    cf.income.expected,
-    cf.spending.operating + allocOneOff + allocSavings,
-    1,
-  )
-  const operatingPct = (cf.spending.operating / allocBase) * 100
-  const oneOffPct = (allocOneOff / allocBase) * 100
-  const savingsPct = (allocSavings / allocBase) * 100
-  const remPct = Math.max(
-    0,
-    Math.min(
-      100 - operatingPct - oneOffPct - savingsPct,
-      (allocRemaining / allocBase) * 100,
-    ),
-  )
+  const cash = cf.forwardCash
+  const remaining = cf.isPastMonth
+    ? cf.net.actualRemaining
+    : cf.spending.remainingToSpend
+  const pace =
+    cf.spending.target > 0
+      ? Math.round((cf.spending.operating / cf.spending.target) * 100)
+      : null
+  const visibleCategories = expanded
+    ? cf.categories
+    : cf.categories.filter(
+        (c, i) =>
+          i < 5 ||
+          (c.target !== null &&
+            categorySpendingMinor(c) > Math.round(c.target * 100)) ||
+          c.category === 'ללא קטגוריה',
+      )
+  const baseline = cf.spending.targetSource === 'budget' ? 'יעד' : 'ממוצע'
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Top Month Navigation & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1 rounded-lg border bg-card p-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="חודש קודם"
-              onClick={() => setMonthKey((m) => shiftMonth(m, -1))}
-            >
-              <ChevronRight className="size-4" />
-            </Button>
-            <span className="min-w-28 text-center text-sm font-semibold">
-              {cf.monthLabel}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="חודש הבא"
-              onClick={() => setMonthKey((m) => shiftMonth(m, 1))}
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-          </div>
-
-          {cf.isCurrentMonth && (
-            <Badge variant="secondary" className="tabular-nums">
-              יום {cf.dayOfMonth} מתוך {cf.daysInMonth} · {cf.monthProgressPct}%
-            </Badge>
-          )}
-          {!cf.isCurrentMonth && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setMonthKey(currentMonthKey())}
-            >
-              חזרה לחודש הנוכחי
-            </Button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              setEarmarkSheetState({ open: true, earmark: null })
-            }
-          >
-            <Plus data-icon="inline-start" />
-            ייעוד חדש בעו״ש
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setSettingsOpen(true)}
-          >
-            <Settings2 data-icon="inline-start" />
-            הגדרות תזרים
-          </Button>
-        </div>
-      </div>
-
-      {/* 4 Top-Level Buckets */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard
-          label="הכנסות החודש"
-          value={formatCurrency(cf.income.actual, 'ILS')}
-          footer={
-            <>
-              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-                <span>צפי חודשי:</span>
-                <KpiAmount>{formatCurrency(cf.income.expected, 'ILS')}</KpiAmount>
-              </span>
-              {cf.income.source === 'avg3m' && (
-                <span className="whitespace-nowrap">(ממוצע 3 חוד׳)</span>
-              )}
-            </>
-          }
-        />
-
-        <KpiCard
-          label="הוצאות שוטפות"
-          value={formatCurrency(cf.spending.operating, 'ILS')}
-          footer={
-            cf.spending.oneOff > 0 ? (
-              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-                <span>בנוסף לא־תזרימי:</span>
-                <KpiAmount>{formatCurrency(cf.spending.oneOff, 'ILS')}</KpiAmount>
-              </span>
-            ) : (
-              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-                <span>ממוצע 3 חוד׳:</span>
-                <KpiAmount>{formatCurrency(cf.spending.avg3m, 'ILS')}</KpiAmount>
-              </span>
-            )
-          }
-        />
-
-        <KpiCard
-          label="חיסכון, השקעות וייעודים"
-          value={formatCurrency(
-            cf.savings.actual + cf.savings.earmarkContributionsThisMonth,
-            'ILS',
-          )}
-          footer={
-            <>
-              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-                <span>השקעות</span>
-                <KpiAmount>{formatCurrency(cf.savings.actual, 'ILS')}</KpiAmount>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-                <span>מעטפות</span>
-                <KpiAmount>
-                  {formatCurrency(
-                    cf.savings.earmarkContributionsThisMonth,
-                    'ILS',
-                  )}
-                </KpiAmount>
-              </span>
-            </>
-          }
-        />
-
-        <KpiCard
-          label={cf.isCurrentMonth ? 'נשאר להוציא החודש' : 'יתרה חודשית'}
-          value={formatSignedCurrency(
-            cf.isCurrentMonth
-              ? cf.spending.remainingToSpend
-              : cf.net.actualRemaining,
-            'ILS',
-          )}
-          tone={
-            (cf.isCurrentMonth
-              ? cf.spending.remainingToSpend
-              : cf.net.actualRemaining) >= 0
-              ? 'positive'
-              : 'negative'
-          }
-          footer={
-            cf.isCurrentMonth ? (
-              cf.daysInMonth - cf.dayOfMonth + 1 <= 7 ? (
-                <span className="whitespace-nowrap">
-                  נותרו {cf.daysInMonth - cf.dayOfMonth + 1} ימים לסיום החודש
-                </span>
-              ) : (
-                <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-                  <span>ממוצע שבועי שנותר:</span>
-                  <KpiAmount>
-                    {formatCurrency(
-                      Math.max(0, cf.spending.remainingPerWeek),
-                      'ILS',
-                    )}
-                  </KpiAmount>
-                </span>
-              )
-            ) : (
-              <span className="whitespace-nowrap">
-                שיעור חיסכון: {cf.net.savingsRatePct}% מההכנסות
-              </span>
-            )
-          }
-        />
-      </div>
-
-      {/* Allocation Bar + Variable Pace Card */}
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
-          <div className="flex flex-col gap-0.5">
-            <CardTitle className="text-base">חלוקת החודש וקצב הוצאות</CardTitle>
-            <CardDescription>
-              לפי תאריך עסקה · תשלומים פרוסים חודשית · הוצאות ממומנות ממעטפות
-              אינן מנפחות את החודש
-            </CardDescription>
-          </div>
-          {cf.spending.oneOff > 0 && (
-            <Button
-              variant={splitOneOff ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setSplitOneOff((v) => !v)}
-            >
-              <SlidersHorizontal data-icon="inline-start" />
-              {splitOneOff ? 'כולל לא־תזרימיות' : 'הצג לא־תזרימיות'} (
-              <span dir="ltr" className="tabular-nums">
-                {formatCurrency(cf.spending.oneOff, 'ILS')}
-              </span>
-              )
-            </Button>
-          )}
-        </CardHeader>
-
-        <CardContent className="flex flex-col gap-4">
-          {/* Stacked Allocation Bar */}
-          <div className="flex flex-col gap-2">
-            <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
-              {operatingPct > 0 && (
-                <div
-                  className="h-full bg-sky-500 transition-all"
-                  style={{ width: `${Math.min(100, operatingPct)}%` }}
-                />
-              )}
-              {oneOffPct > 0 && (
-                <div
-                  className="h-full bg-rose-500 transition-all"
-                  style={{ width: `${Math.min(100, oneOffPct)}%` }}
-                />
-              )}
-              {savingsPct > 0 && (
-                <div
-                  className="h-full bg-violet-500 transition-all"
-                  style={{ width: `${Math.min(100, savingsPct)}%` }}
-                />
-              )}
-              {remPct > 0 && (
-                <div
-                  className="h-full bg-emerald-500/80 transition-all"
-                  style={{ width: `${Math.min(100, remPct)}%` }}
-                />
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-sky-500" />
-                הוצאות שוטפות{' '}
-                <strong dir="ltr" className="text-foreground tabular-nums">
-                  {Math.round(operatingPct)}%
-                </strong>
-                <span dir="ltr" className="tabular-nums">
-                  ({formatCurrency(cf.spending.operating, 'ILS')})
-                </span>
-              </span>
-              {splitOneOff && cf.spending.oneOff > 0 && (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-full bg-rose-500" />
-                  לא־תזרימי{' '}
-                  <strong dir="ltr" className="text-foreground tabular-nums">
-                    {Math.round(oneOffPct)}%
-                  </strong>
-                  <span dir="ltr" className="tabular-nums">
-                    ({formatCurrency(cf.spending.oneOff, 'ILS')})
-                  </span>
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-violet-500" />
-                חיסכון מתוכנן וייעודים{' '}
-                <strong dir="ltr" className="text-foreground tabular-nums">
-                  {Math.round(savingsPct)}%
-                </strong>
-                <span dir="ltr" className="tabular-nums">
-                  ({formatCurrency(allocSavings, 'ILS')})
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-emerald-500" />
-                יתרה{' '}
-                <strong dir="ltr" className="text-foreground tabular-nums">
-                  {Math.round(remPct)}%
-                </strong>
-                <span dir="ltr" className="tabular-nums">
-                  ({formatSignedCurrency(cf.net.actualRemaining, 'ILS')})
-                </span>
-              </span>
-            </div>
-          </div>
-
-          <Separator />
-
-          {/* Pace Bar vs Month Progress */}
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-foreground">
-                קצב הוצאות שוטפות מול{' '}
-                {cf.spending.targetSource === 'budget'
-                  ? 'יעד חודשי'
-                  : 'ממוצע 3 חודשים'}
-              </span>
-              <div className="flex items-center gap-2">
-                {paceStats.target > 0 ? (
-                  <Badge
-                    variant={
-                      paceStats.isOverBudget
-                        ? 'destructive'
-                        : paceStats.isOverPace
-                          ? 'outline'
-                          : 'secondary'
-                    }
-                    className="tabular-nums"
-                  >
-                    {paceStats.pct}% מהיעד
-                    {cf.isCurrentMonth && ` · מול ${cf.monthProgressPct}% מהחודש`}
-                  </Badge>
-                ) : (
-                  <span className="text-muted-foreground">
-                    עדיין אין היסטוריה או יעד להוצאות
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {paceStats.target > 0 && (
-              <div className="relative h-2.5 w-full rounded-full bg-muted">
-                <div
-                  className={
-                    paceStats.isOverBudget
-                      ? 'h-full rounded-full bg-destructive transition-all'
-                      : paceStats.isOverPace
-                        ? 'h-full rounded-full bg-amber-500 transition-all'
-                        : 'h-full rounded-full bg-emerald-500 transition-all'
-                  }
-                  style={{ width: `${Math.min(100, paceStats.pct)}%` }}
-                />
-                {cf.isCurrentMonth && (
-                  <div
-                    className="absolute -top-1 h-4.5 w-0.5 rounded-full bg-foreground"
-                    style={{ right: `${cf.monthProgressPct}%` }}
-                    title={`היום: ${cf.monthProgressPct}% מהחודש`}
-                  />
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
-              <div className="flex flex-wrap items-center gap-2">
-                {cf.spending.targetSource === 'budget' ? (
-                  <span>
-                    יעד חודשי:{' '}
-                    <strong dir="ltr" className="ms-0.5 inline-block text-foreground tabular-nums">
-                      {formatCurrency(paceStats.target, 'ILS')}
-                    </strong>
-                  </span>
-                ) : (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <span className="cursor-help border-b border-dotted border-muted-foreground/50" />
-                      }
-                    >
-                      ממוצע 3 חודשים:{' '}
-                      <strong dir="ltr" className="ms-0.5 inline-block text-foreground tabular-nums">
-                        {formatCurrency(paceStats.target, 'ILS')}
-                      </strong>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-xs p-2.5">
-                      <div className="flex flex-col gap-1 text-xs">
-                        <span className="font-semibold">
-                          פירוט הוצאות שוטפות ({cf.spending.avg3mBreakdown.length} חודשים, ללא לא־תזרימיות):
-                        </span>
-                        {cf.spending.avg3mBreakdown.map((m) => (
-                          <div
-                            key={m.monthKey}
-                            className="flex items-center justify-between gap-4"
-                          >
-                            <span>{m.monthLabel}</span>
-                            <span dir="ltr" className="font-mono tabular-nums">
-                              {formatCurrency(m.amount, 'ILS')}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
-                )}
-                {cf.spending.targetSource === 'budget' &&
-                  cf.spending.avg3m > 0 && (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span className="cursor-help border-b border-dotted border-muted-foreground/50" />
-                        }
-                      >
-                        · ממוצע 3 חוד׳:{' '}
-                        <span dir="ltr" className="ms-0.5 inline-block tabular-nums">
-                          {formatCurrency(cf.spending.avg3m, 'ILS')}
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="max-w-xs p-2.5">
-                        <div className="flex flex-col gap-1 text-xs">
-                          <span className="font-semibold">
-                            פירוט הוצאות שוטפות ({cf.spending.avg3mBreakdown.length} חודשים):
-                          </span>
-                          {cf.spending.avg3mBreakdown.map((m) => (
-                            <div
-                              key={m.monthKey}
-                              className="flex items-center justify-between gap-4"
-                            >
-                              <span>{m.monthLabel}</span>
-                              <span dir="ltr" className="font-mono tabular-nums">
-                                {formatCurrency(m.amount, 'ILS')}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
-              </div>
-              {cf.openInstallments.totalRemainingAhead > 0 && (
-                <span>
-                  יתרת תשלומים פתוחים קדימה:{' '}
-                  <strong dir="ltr" className="text-foreground tabular-nums">
-                    {formatCurrency(
-                      cf.openInstallments.totalRemainingAhead,
-                      'ILS',
-                    )}
-                  </strong>{' '}
-                  ({cf.openInstallments.items.length} עסקאות)
-                </span>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Main 2-Column Workspace: Categories + Forward Cash Floor */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Categories Breakdown */}
-        <Card className="lg:col-span-7">
-          <CardHeader className="flex flex-row items-center justify-between gap-2">
-            <div className="flex flex-col gap-0.5">
-              <CardTitle className="text-base">
-                פירוט הוצאות לפי קטגוריה
-              </CardTitle>
-              <CardDescription>
-                לחצו על אייקון היעד כדי להגדיר תקציב חודשי לכל קטגוריה
-              </CardDescription>
-            </div>
-            {cf.spending.uncategorizedCount > 0 && (
-              <Link
-                to="/transactions"
-                search={{
-                  category: '__uncategorized__',
-                  fromCashflow: monthKey,
-                }}
-              >
-                <Badge variant="outline" className="tabular-nums">
-                  {cf.spending.uncategorizedCount} לא מסווגות (
-                  {formatCurrency(cf.spending.uncategorizedAmount, 'ILS')})
-                </Badge>
-              </Link>
-            )}
-          </CardHeader>
-
-          <CardContent className="flex flex-col gap-3.5">
-            {cf.categories.length === 0 ? (
-              <p className="py-4 text-sm text-muted-foreground">
-                אין הוצאות בחודש זה עדיין.
-              </p>
-            ) : (
-              cf.categories.map((cat) => {
-                const refAmount =
-                  cat.target ?? (cat.avg3m > 0 ? cat.avg3m : null)
-                const hasRef = refAmount !== null && refAmount > 0
-                const rawPct = hasRef
-                  ? Math.round((cat.amount / refAmount) * 100)
-                  : cf.spending.total > 0
-                    ? Math.round((cat.amount / cf.spending.total) * 100)
-                    : 0
-                const barPct = Math.min(100, rawPct)
-                const status = !hasRef
-                  ? 'neutral'
-                  : rawPct > 100
-                    ? 'over'
-                    : rawPct >= 80 ||
-                        (cf.isCurrentMonth && rawPct > cf.monthProgressPct + 10)
-                      ? 'warn'
-                      : 'good'
-
-                const indicatorColorClass =
-                  status === 'over'
-                    ? 'bg-destructive'
-                    : status === 'warn'
-                      ? 'bg-amber-500'
-                      : status === 'good'
-                        ? 'bg-emerald-500'
-                        : 'bg-primary'
-
-                const pctTextClass =
-                  status === 'over'
-                    ? 'text-xs font-semibold text-destructive tabular-nums'
-                    : status === 'warn'
-                      ? 'text-xs font-semibold text-amber-500 tabular-nums'
-                      : status === 'good'
-                        ? 'text-xs font-semibold text-emerald-500 tabular-nums'
-                        : 'text-xs font-medium text-muted-foreground tabular-nums'
-
-                return (
-                  <div key={cat.category} className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between gap-2 text-sm">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <Link
-                          to="/transactions"
-                          search={{
-                            category:
-                              cat.category === 'ללא קטגוריה'
-                                ? '__uncategorized__'
-                                : cat.category,
-                            fromCashflow: monthKey,
-                          }}
-                          className="truncate font-medium hover:underline"
-                          title="לצפייה ועריכת כל התנועות בקטגוריה זו"
-                        >
-                          {cat.category}
-                        </Link>
-                        {cat.oneOffAmount > 0 && (
-                          <Badge
-                            variant="outline"
-                            className="h-5 text-[10.5px]"
-                          >
-                            לא־תזרימי
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span dir="ltr" className={pctTextClass}>
-                          {rawPct}%
-                        </span>
-                        <span
-                          dir="ltr"
-                          className={
-                            status === 'over'
-                              ? 'font-semibold text-destructive tabular-nums'
-                              : 'font-semibold text-foreground tabular-nums'
-                          }
-                        >
-                          {formatCurrency(cat.amount, 'ILS')}
-                        </span>
-                        {cat.target !== null ? (
-                          <span
-                            dir="ltr"
-                            className="text-xs text-muted-foreground tabular-nums"
-                          >
-                            / {formatCurrency(cat.target, 'ILS')}
-                          </span>
-                        ) : cat.avg3m > 0 ? (
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <span className="cursor-help border-b border-dotted border-muted-foreground/50 text-xs text-muted-foreground" />
-                              }
-                            >
-                              (ממוצע{' '}
-                              <span dir="ltr" className="ms-0.5 inline-block tabular-nums">
-                                {formatCurrency(cat.avg3m, 'ILS')}
-                              </span>
-                              )
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="max-w-xs p-2.5">
-                              <div className="flex flex-col gap-1 text-xs">
-                                <span className="font-semibold">
-                                  פירוט ממוצע ({cat.avg3mBreakdown.length} חודשים, ללא חד־פעמיות):
-                                </span>
-                                {cat.avg3mBreakdown.map((m) => (
-                                  <div
-                                    key={m.monthKey}
-                                    className="flex items-center justify-between gap-4"
-                                  >
-                                    <span>{m.monthLabel}</span>
-                                    <span dir="ltr" className="font-mono tabular-nums">
-                                      {formatCurrency(m.amount, 'ILS')}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            </TooltipContent>
-                          </Tooltip>
-                        ) : null}
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="size-6"
-                          title="הגדרת יעד לקטגוריה"
-                          onClick={() =>
-                            setTargetDialogCat({
-                              category: cat.category,
-                              target: cat.target,
-                              avg3m: cat.avg3m,
-                            })
-                          }
-                        >
-                          <Target className="size-3.5 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={`h-full rounded-full transition-all ${indicatorColorClass}`}
-                        style={{ width: `${barPct}%` }}
-                      />
-                    </div>
-                  </div>
-                )
-              })
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Forward Cash & Cash Floor */}
-        <Card className="lg:col-span-5">
-          <CardHeader className="flex flex-row items-start justify-between gap-2">
-            <div className="flex flex-col gap-0.5">
-              <CardTitle className="text-base">
-                עו״ש קדימה ורצפת מזומן
-              </CardTitle>
-              <CardDescription>
-                עד המשכורת הבאה ({formatShortDate(cf.forwardCash.nextSalaryDate)})
-              </CardDescription>
-            </div>
-            <Badge
-              variant={
-                cf.forwardCash.freeAboveFloor >= 0 ? 'secondary' : 'destructive'
-              }
-            >
-              {cf.forwardCash.freeAboveFloor >= 0 ? 'מעל הרצפה' : 'מתחת לרצפה'}
-            </Badge>
-          </CardHeader>
-
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">יתרת עו״ש בבנק</span>
-                <span dir="ltr" className="font-semibold tabular-nums">
-                  {formatCurrency(cf.forwardCash.checkingBalance, 'ILS')}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex flex-col">
-                  <span className="text-muted-foreground">
-                    חיובי אשראי קרובים ידועים
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {cf.forwardCash.upcomingCardDebitsSource === 'future_debits'
-                      ? 'מתוך חיובים עתידיים מהכרטיס'
-                      : cf.forwardCash.upcomingCardDebitsSource ===
-                          'open_card_balance'
-                        ? 'מתוך יתרות כרטיסים פתוחות'
-                        : 'אין חיובי אשראי פתוחים'}
-                  </span>
-                </div>
-                <span
-                  dir="ltr"
-                  className="font-medium text-destructive tabular-nums"
-                >
-                  -{formatCurrency(cf.forwardCash.upcomingCardDebitsTotal, 'ILS')}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">רצפת חירום שמורה</span>
-                <span
-                  dir="ltr"
-                  className="font-medium text-muted-foreground tabular-nums"
-                >
-                  -{formatCurrency(cf.forwardCash.emergencyFloor, 'ILS')}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">
-                  שמור לייעודים בעו״ש (מעטפות)
-                </span>
-                <span
-                  dir="ltr"
-                  className="font-medium text-chart-2 tabular-nums"
-                >
-                  -{formatCurrency(cf.forwardCash.lockedEarmarks, 'ILS')}
-                </span>
-              </div>
-
-              <Separator className="my-1" />
-
-              <div className="flex items-center justify-between gap-2 font-semibold">
-                <span>פנוי באמת מעל הרצפה</span>
-                <span
-                  dir="ltr"
-                  className={
-                    cf.forwardCash.freeAboveFloor >= 0
-                      ? 'text-base text-chart-4 tabular-nums'
-                      : 'text-base text-destructive tabular-nums'
-                  }
-                >
-                  {formatSignedCurrency(cf.forwardCash.freeAboveFloor, 'ILS')}
-                </span>
-              </div>
-            </div>
-
-            {cf.forwardCash.upcomingDebits.length > 0 && (
-              <div className="mt-2 flex flex-col gap-1.5 border-t pt-3">
-                <span className="text-xs font-medium text-muted-foreground">
-                  חיובי אשראי קרובים
-                </span>
-                {cf.forwardCash.upcomingDebits.map((debit, idx) => (
-                  <div
-                    key={`${debit.provider}-${debit.chargeDate ?? idx}`}
-                    className="flex items-center justify-between rounded-md bg-muted/50 px-2.5 py-1.5 text-xs"
-                  >
-                    <span className="font-medium">
-                      {formatProvider(debit.provider)}
-                      {debit.chargeDate && (
-                        <span
-                          dir="ltr"
-                          className="ms-2 font-mono text-muted-foreground"
-                        >
-                          {formatShortDate(debit.chargeDate)}
-                        </span>
-                      )}
-                    </span>
-                    <span
-                      dir="ltr"
-                      className="font-semibold text-destructive tabular-nums"
-                    >
-                      -{formatCurrency(debit.amount, debit.currency)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Checking Earmarks (Sinking Funds) */}
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-col gap-0.5">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <PiggyBank className="size-4 text-chart-2" />
-              ייעודים בעו״ש (מעטפות)
-            </CardTitle>
-            <CardDescription>
-              כסף שנשאר פיזית בעו״ש אבל יורד מהתזרים החודשי ומיועד למטרות
-              והוצאות גדולות (חופשה, ביטוח שנתי)
-            </CardDescription>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              setEarmarkSheetState({ open: true, earmark: null })
-            }
-          >
-            <Plus data-icon="inline-start" />
-            הוספת ייעוד
-          </Button>
-        </CardHeader>
-
-        <CardContent>
-          {cf.earmarks.items.length === 0 ? (
-            <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-              <p>
-                עדיין לא הוגדרו ייעודים בעו״ש. לדוגמה: חיסכון של ₪30,000 לחופשה
-                בעוד שנה (₪2,500 בחודש) ירד אוטומטית מהפנוי בתזרים ויישמר צבוע
-                בעו״ש.
-              </p>
+      <PageToolbar
+        context={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1 rounded-lg border bg-card p-1">
               <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  setEarmarkSheetState({ open: true, earmark: null })
-                }
+                variant="ghost"
+                size="icon-sm"
+                aria-label="חודש קודם"
+                onClick={() => setMonthKey((m) => shiftMonth(m, -1))}
               >
-                <Plus data-icon="inline-start" />
-                יצירת ייעוד ראשון
+                <ChevronRight className="size-4" />
+              </Button>
+              <span className="min-w-28 text-center text-sm font-semibold">
+                {cf.monthLabel}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="חודש הבא"
+                onClick={() => setMonthKey((m) => shiftMonth(m, 1))}
+              >
+                <ChevronLeft className="size-4" />
               </Button>
             </div>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {cf.earmarks.items.map((earmark) => {
-                const progressPct =
-                  earmark.targetAmount && earmark.targetAmount > 0
-                    ? Math.min(
-                        100,
-                        Math.max(
-                          0,
-                          Math.round(
-                            (earmark.accruedBalance / earmark.targetAmount) *
-                              100,
-                          ),
-                        ),
-                      )
-                    : null
-                const isPausedThisMonth = earmark.thisMonthContribution === 0
 
-                return (
-                  <div
-                    key={earmark.id}
-                    className="flex flex-col gap-3 rounded-xl border p-4"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-semibold text-foreground">
-                          {earmark.name}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          הפרשה החודש:{' '}
-                          <strong dir="ltr" className="tabular-nums">
-                            {formatCurrency(
-                              earmark.thisMonthContribution,
-                              'ILS',
-                            )}
-                          </strong>
-                          {earmark.isOverriddenThisMonth && ' (מותאם לחודש זה)'}
-                        </span>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          setEarmarkSheetState({ open: true, earmark })
-                        }
-                      >
-                        עריכה
-                      </Button>
-                    </div>
+            {!cf.isCurrentMonth && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setMonthKey(currentMonthKey())}
+              >
+                חזרה לחודש הנוכחי
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Settings2 data-icon="inline-start" />
+          הגדרות תזרים
+        </Button>
+      </PageToolbar>
 
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span
-                        dir="ltr"
-                        className="text-xl font-semibold text-chart-2 tabular-nums"
-                      >
-                        {formatCurrency(earmark.accruedBalance, 'ILS')}
-                      </span>
-                      {earmark.targetAmount !== null && (
-                        <span
-                          dir="ltr"
-                          className="text-xs text-muted-foreground tabular-nums"
-                        >
-                          מתוך {formatCurrency(earmark.targetAmount, 'ILS')}
-                        </span>
-                      )}
-                    </div>
-
-                    {progressPct !== null && (
-                      <Progress value={progressPct} className="h-1.5" />
-                    )}
-
-                    <div className="flex items-center justify-between gap-2 border-t pt-2.5 text-xs">
-                      <span className="text-muted-foreground">
-                        {earmark.spentThisMonth > 0
-                          ? `שוחרר החודש: ${formatCurrency(earmark.spentThisMonth, 'ILS')}`
-                          : earmark.targetDate
-                            ? `יעד: ${earmark.targetDate}`
-                            : `החל מ־${earmark.startMonth}`}
-                      </span>
-
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-xs"
-                        disabled={setEarmarkOverride.isPending}
-                        onClick={() => {
-                          void setEarmarkOverride.mutateAsync({
-                            earmarkId: earmark.id,
-                            monthKey,
-                            amount: isPausedThisMonth ? null : 0,
-                          })
-                        }}
-                      >
-                        {isPausedThisMonth ? (
-                          <>
-                            <Play className="size-3" data-icon="inline-start" />
-                            חדש החודש
-                          </>
-                        ) : (
-                          <>
-                            <Pause className="size-3" data-icon="inline-start" />
-                            השהה החודש
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Excluded / Neutral Transparency Strip */}
-      {cf.excluded.count > 0 && (
-        <Collapsible open={excludedOpen} onOpenChange={setExcludedOpen}>
-          <Card className="bg-muted/30">
-            <CardContent className="p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-semibold text-foreground">
-                    לא נספר בהוצאות (למניעת ספירה כפולה):
+      {cf.untranslatedCurrencies.length > 0 && (
+        <p role="alert" className="text-sm text-destructive">
+          סכומים חלקיים · חסר שער המרה עבור{' '}
+          {cf.untranslatedCurrencies.join(', ')}
+        </p>
+      )}
+      {!accounts.length && (
+        <Link to="/sources" className="text-sm underline">
+          הוסיפו מקור כדי לראות הכנסות והוצאות
+        </Link>
+      )}
+      <div
+        className={cn(
+          'grid overflow-hidden rounded-xl border bg-card',
+          cf.isCurrentMonth && '@2xl/page:grid-cols-2',
+        )}
+      >
+        <section className="flex min-w-0 flex-col gap-2 p-5">
+          <h2 className="text-sm text-muted-foreground">
+            {cf.isPastMonth
+              ? 'יתרה חודשית'
+              : cf.isCurrentMonth
+                ? 'נותר להוצאות לפי הצפי'
+                : 'יתרה צפויה'}
+          </h2>
+          <bdi
+            dir="ltr"
+            className={cn(
+              'w-fit text-3xl font-semibold tracking-tight',
+              remaining < 0 && 'text-destructive',
+            )}
+          >
+            {formatWholeCurrency(accounts.length ? remaining : undefined)}
+          </bdi>
+          {cf.isCurrentMonth &&
+            remaining > 0 &&
+            cf.daysInMonth - cf.dayOfMonth >= 7 && (
+              <p className="text-sm text-muted-foreground">
+                <bdi dir="ltr">
+                  {formatWholeCurrency(cf.spending.remainingPerWeek)}
+                </bdi>{' '}
+                לשבוע
+              </p>
+            )}
+          <Disclosure compact title="חישוב היתרה">
+            <AmountRow
+              label={cf.isPastMonth ? 'הכנסות בפועל' : 'הכנסות צפויות'}
+              amount={cf.isPastMonth ? cf.income.actual : cf.income.expected}
+            />
+            <AmountRow label="הוצאות שוטפות" amount={cf.spending.operating} />
+            <AmountRow
+              label="חיסכון מתוכנן ומעטפות"
+              amount={cf.savings.totalCommittedThisMonth}
+            />
+            <AmountRow label="יתרה" amount={remaining} />
+            <Separator />
+            {!cf.isPastMonth && (
+              <AmountRow label="הכנסות בפועל" amount={cf.income.actual} />
+            )}
+            {!cf.isPastMonth && (
+              <p>
+                הצפי מבוסס על{' '}
+                {cf.income.source === 'override'
+                  ? 'הסכום שהגדרתם'
+                  : cf.income.source === 'actual'
+                    ? 'ההכנסות שנרשמו'
+                    : 'ממוצע ההכנסות או ההכנסות בפועל, הגבוה מביניהם'}
+                .
+              </p>
+            )}
+            <AmountRow label="חיסכון מתוכנן" amount={cf.savings.planned} />
+            <AmountRow
+              label="מעטפות"
+              amount={cf.savings.earmarkContributionsThisMonth}
+            />
+            <AmountRow
+              label="חיסכון והשקעות בפועל (בנפרד)"
+              amount={cf.savings.actual}
+            />
+            <p className="text-muted-foreground">
+              ההוצאות נרשמות לפי תאריך העסקה. תשלומים נפרסים לפי חודש. הוצאות
+              ממעטפות אינן מופחתות שוב.
+            </p>
+          </Disclosure>
+        </section>
+        {cf.isCurrentMonth && (
+          <section className="flex min-w-0 flex-col gap-2 border-t bg-muted/35 p-5 @2xl/page:border-t-0 @2xl/page:border-s">
+            <h2 className="text-sm text-muted-foreground">
+              יתרה מעל סכום החירום
+            </h2>
+            <bdi
+              dir="ltr"
+              className={cn(
+                'w-fit text-2xl font-semibold',
+                hasChecking && cash.freeAboveFloor < 0 && 'text-destructive',
+              )}
+            >
+              {formatWholeCurrency(
+                hasChecking ? cash.freeAboveFloor : undefined,
+              )}
+            </bdi>
+            <p className="text-sm text-muted-foreground">
+              {!hasChecking
+                ? 'חסרה יתרת עו״ש'
+                : checking?.some((a) => a.balance === undefined)
+                  ? 'חלק מיתרות העו״ש חסרות'
+                  : 'אחרי חיובי אשראי ידועים ומעטפות'}
+            </p>
+            <Disclosure compact title="פירוט החיובים">
+              {hasChecking && (
+                <AmountRow label="יתרת עו״ש" amount={cash.checkingBalance} />
+              )}
+              <AmountRow
+                label="חיובי אשראי ידועים"
+                amount={-cash.upcomingCardDebitsTotal}
+              />
+              <AmountRow label="סכום חירום" amount={-cash.emergencyFloor} />
+              <AmountRow label="שמור במעטפות" amount={-cash.lockedEarmarks} />
+              {cash.upcomingDebits.map((d, i) => (
+                <div key={i} className="flex justify-between gap-3">
+                  <span>
+                    {formatProvider(d.provider)} ·{' '}
+                    {d.source === 'open_card_balance'
+                      ? 'לפי יתרת הכרטיס'
+                      : d.chargeDate
+                        ? formatShortDate(d.chargeDate)
+                        : 'ללא תאריך'}
                   </span>
-                  {cf.excluded.cardSettlementsTotal > 0 && (
-                    <span className="text-muted-foreground">
-                      סליקת אשראי בעו״ש:{' '}
-                      <strong dir="ltr" className="text-foreground tabular-nums">
-                        {formatCurrency(cf.excluded.cardSettlementsTotal, 'ILS')}
-                      </strong>
-                    </span>
-                  )}
-                  {cf.excluded.internalTransfersTotal > 0 && (
-                    <span className="text-muted-foreground">
-                      העברות פנימיות:{' '}
-                      <strong dir="ltr" className="text-foreground tabular-nums">
-                        {formatCurrency(
-                          cf.excluded.internalTransfersTotal,
-                          'ILS',
-                        )}
-                      </strong>
-                    </span>
-                  )}
-                  {cf.excluded.otherExcludedTotal > 0 && (
-                    <span className="text-muted-foreground">
-                      מוחרג אחר:{' '}
-                      <strong dir="ltr" className="text-foreground tabular-nums">
-                        {formatCurrency(cf.excluded.otherExcludedTotal, 'ILS')}
-                      </strong>
-                    </span>
-                  )}
+                  <bdi dir="ltr">{formatCurrency(-d.amount, d.currency)}</bdi>
                 </div>
-
-                <CollapsibleTrigger
-                  render={<Button variant="ghost" size="sm" className="h-7 text-xs" />}
+              ))}
+              <span className="text-muted-foreground">
+                משכורת צפויה ב־{formatShortDate(cash.nextSalaryDate)}
+              </span>
+            </Disclosure>
+          </section>
+        )}
+      </div>
+      <section className="flex flex-col gap-3 rounded-xl border bg-card p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-semibold">קצב ההוצאות</h2>
+          <span className="text-sm text-muted-foreground">
+            {pace === null ? (
+              'אין עדיין יעד או ממוצע'
+            ) : (
+              <>
+                {pace}% מה{baseline} ·{' '}
+                <bdi dir="ltr">{formatWholeCurrency(cf.spending.target)}</bdi>
+                {cf.isCurrentMonth && (
+                  <> · עברו {cf.monthProgressPct}% מהחודש</>
+                )}
+              </>
+            )}
+          </span>
+        </div>
+        {pace !== null && (
+          <div className="relative">
+            <Progress
+              className="[&_[data-slot=progress-indicator]]:bg-chart-3"
+              aria-label="קצב הוצאות שוטפות"
+              value={Math.min(100, pace)}
+            />
+            {cf.isCurrentMonth && (
+              <span
+                className="absolute -top-1 h-3 w-0.5 bg-foreground"
+                style={{ insetInlineStart: cf.monthProgressPct + '%' }}
+              />
+            )}
+          </div>
+        )}
+        {cf.spending.avg3mBreakdown.length > 0 && (
+          <Disclosure compact title="חודשים קודמים">
+            {cf.spending.avg3mBreakdown.map((m) => (
+              <AmountRow
+                key={m.monthKey}
+                label={m.monthLabel}
+                amount={m.amount}
+              />
+            ))}
+            <AmountRow label="ממוצע" amount={cf.spending.avg3m} />
+          </Disclosure>
+        )}
+        {cf.spending.oneOff > 0 && (
+          <Disclosure
+            compact
+            title={
+              <>
+                הוצאות חד־פעמיות ·{' '}
+                <bdi dir="ltr">{formatWholeCurrency(cf.spending.oneOff)}</bdi>
+              </>
+            }
+          >
+            {cf.categories
+              .filter((c) => c.oneOffAmount > 0)
+              .map((c) => (
+                <AmountRow
+                  key={c.category}
+                  label={c.category}
+                  amount={c.oneOffAmount}
+                />
+              ))}
+            <AmountRow label="סה״כ כולל חד־פעמיות" amount={cf.spending.total} />
+          </Disclosure>
+        )}
+        {cf.openInstallments.items.length > 0 && (
+          <Disclosure
+            compact
+            title={
+              <>
+                תשלומים עתידיים ·{' '}
+                <bdi dir="ltr">
+                  {formatWholeCurrency(cf.openInstallments.totalRemainingAhead)}
+                </bdi>
+              </>
+            }
+          >
+            {cf.openInstallments.items.map((i) => (
+              <AmountRow
+                key={i.id}
+                label={i.description}
+                amount={i.remainingTotal}
+              />
+            ))}
+          </Disclosure>
+        )}
+      </section>
+      <section className="flex flex-col gap-3 rounded-xl border bg-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">הוצאות לפי קטגוריה</h2>
+          {cf.spending.uncategorizedCount > 0 && (
+            <Link
+              to="/transactions"
+              search={{
+                category: '__uncategorized__',
+                fromCashflow: monthKey,
+              }}
+            >
+              <Badge variant="outline" className="tabular-nums">
+                {cf.spending.uncategorizedCount} ללא קטגוריה
+              </Badge>
+            </Link>
+          )}
+        </div>
+        <div className="divide-y">
+          {!cf.categories.length && (
+            <p className="text-sm text-muted-foreground">אין הוצאות בחודש זה</p>
+          )}
+          {visibleCategories.map((cat) => {
+            const reference = cat.target ?? cat.avg3m
+            return (
+              <div
+                key={cat.category}
+                className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-3 py-3 text-sm @2xl/page:grid-cols-[11rem_minmax(0,1fr)_10rem_auto] @2xl/page:gap-x-4"
+              >
+                <Link
+                  className="min-w-0 wrap-anywhere font-medium hover:underline"
+                  to="/transactions"
+                  search={{
+                    category:
+                      cat.category === 'ללא קטגוריה'
+                        ? '__uncategorized__'
+                        : cat.category,
+                    fromCashflow: monthKey,
+                  }}
                 >
-                  {excludedOpen
-                    ? 'הסתר פירוט'
-                    : `הצג ${cf.excluded.count} תנועות`}
-                </CollapsibleTrigger>
-              </div>
-
-              <CollapsibleContent className="mt-3 flex flex-col divide-y border-t pt-2">
-                {cf.excluded.items.slice(0, 12).map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 py-2 text-xs"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        dir="ltr"
-                        className="shrink-0 font-mono text-muted-foreground tabular-nums"
-                      >
-                        {formatShortDate(item.date)}
-                      </span>
-                      <span className="truncate font-medium">
-                        {item.description}
-                      </span>
-                      <Badge variant="outline" className="h-5 text-[10px]">
-                        {item.category}
-                      </Badge>
-                    </div>
-                    <span dir="ltr" className="shrink-0 font-mono tabular-nums">
-                      {formatSignedCurrency(item.amount, 'ILS')}
+                  {cat.category}
+                  {(cat.target !== null || reference > 0) && (
+                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                      {cat.target !== null ? 'יעד' : 'ממוצע'}{' '}
+                      <bdi dir="ltr">{formatWholeCurrency(reference)}</bdi>
                     </span>
-                  </div>
-                ))}
-              </CollapsibleContent>
-            </CardContent>
-          </Card>
-        </Collapsible>
+                  )}
+                  {cat.oneOffAmount > 0 && (
+                    <span className="block text-xs text-muted-foreground">
+                      חד־פעמי נוסף ·{' '}
+                      <bdi dir="ltr">
+                        {formatWholeCurrency(cat.oneOffAmount)}
+                      </bdi>
+                    </span>
+                  )}
+                </Link>
+                <CategoryComparison cat={cat} />
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="col-start-3 row-start-1 text-muted-foreground @2xl/page:col-start-4"
+                  aria-label={'יעד חודשי · ' + cat.category}
+                  title="הגדרת יעד"
+                  onClick={() =>
+                    setTargetDialogCat({
+                      category: cat.category,
+                      target: cat.target,
+                      avg3m: cat.avg3m,
+                    })
+                  }
+                >
+                  <Target />
+                </Button>
+              </div>
+            )
+          })}
+        </div>
+        {(expanded || visibleCategories.length < cf.categories.length) && (
+          <Button
+            className="self-start"
+            variant="ghost"
+            size="sm"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded
+              ? 'הצגה מצומצמת'
+              : 'כל הקטגוריות (' + cf.categories.length + ')'}
+          </Button>
+        )}
+      </section>
+      <section className="flex flex-col gap-3 rounded-xl border bg-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">מעטפות</h2>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setEarmarkSheetState({ open: true, earmark: null })}
+          >
+            <Plus data-icon="inline-start" />
+            הוספת מעטפה
+          </Button>
+        </div>
+        {!cf.earmarks.items.length && (
+          <p className="text-sm text-muted-foreground">
+            אפשר לשמור כסף בעו״ש להוצאה עתידית.
+          </p>
+        )}
+        <div className="divide-y">
+          {cf.earmarks.items.map((earmark) => {
+            const progressPct =
+              earmark.targetAmount && earmark.targetAmount > 0
+                ? Math.min(
+                    100,
+                    Math.max(
+                      0,
+                      Math.round(
+                        (earmark.accruedBalance / earmark.targetAmount) * 100,
+                      ),
+                    ),
+                  )
+                : null
+            const isPausedThisMonth =
+              earmark.isOverriddenThisMonth &&
+              earmark.thisMonthContribution === 0
+
+            return (
+              <Disclosure
+                key={earmark.id}
+                title={
+                  <span className="flex flex-col gap-2 py-1">
+                    <span className="flex flex-wrap justify-between gap-2">
+                      <span>
+                        {earmark.name}
+                        {isPausedThisMonth && ' · מושהית'}
+                      </span>
+                      <span>
+                        <bdi dir="ltr">
+                          {formatWholeCurrency(earmark.accruedBalance)}
+                        </bdi>
+                        {earmark.targetAmount !== null && (
+                          <>
+                            {' '}
+                            מתוך{' '}
+                            <bdi dir="ltr">
+                              {formatWholeCurrency(earmark.targetAmount)}
+                            </bdi>
+                          </>
+                        )}
+                      </span>
+                    </span>
+                    {progressPct !== null && (
+                      <Progress
+                        className="[&_[data-slot=progress-indicator]]:bg-chart-3"
+                        value={progressPct}
+                        aria-label={earmark.name}
+                      />
+                    )}
+                  </span>
+                }
+              >
+                <AmountRow
+                  label="הפרשה החודש"
+                  amount={earmark.thisMonthContribution}
+                />
+                <AmountRow
+                  label="שימוש החודש"
+                  amount={earmark.spentThisMonth}
+                />
+                {earmark.targetDate && <span>יעד · {earmark.targetDate}</span>}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setEarmarkSheetState({ open: true, earmark })
+                    }
+                  >
+                    עריכה
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    disabled={setEarmarkOverride.isPending}
+                    onClick={() => {
+                      void setEarmarkOverride.mutateAsync({
+                        earmarkId: earmark.id,
+                        monthKey,
+                        amount: isPausedThisMonth ? null : 0,
+                      })
+                    }}
+                  >
+                    {isPausedThisMonth ? (
+                      <>
+                        <Play className="size-3" data-icon="inline-start" />
+                        חידוש ההפרשה
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="size-3" data-icon="inline-start" />
+                        השהיה לחודש זה
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </Disclosure>
+            )
+          })}
+        </div>
+      </section>
+      {cf.excluded.count > 0 && (
+        <Disclosure
+          compact
+          title={
+            'העברות וחיובי אשראי · ' + cf.excluded.count + ' תנועות שלא נספרו'
+          }
+        >
+          <AmountRow
+            label="חיובי אשראי בעו״ש"
+            amount={cf.excluded.cardSettlementsTotal}
+          />
+          <AmountRow
+            label="העברות פנימיות"
+            amount={cf.excluded.internalTransfersTotal}
+          />
+          <AmountRow
+            label="החרגות נוספות"
+            amount={cf.excluded.otherExcludedTotal}
+          />
+
+          {cf.excluded.items.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center justify-between gap-3 py-2 text-xs"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  dir="ltr"
+                  className="shrink-0 font-mono text-muted-foreground tabular-nums"
+                >
+                  {formatShortDate(item.date)}
+                </span>
+                <span className="truncate font-medium">{item.description}</span>
+                <Badge variant="outline" className="h-5 text-[10px]">
+                  {item.category}
+                </Badge>
+              </div>
+              <span dir="ltr" className="shrink-0 font-mono tabular-nums">
+                {formatSignedCurrency(item.amount, 'ILS')}
+              </span>
+            </div>
+          ))}
+        </Disclosure>
       )}
 
       {/* Sheets & Dialogs */}

@@ -47,7 +47,8 @@ const cashflowRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/cashflow',
   validateSearch: (search: Record<string, unknown>) =>
-    typeof search.month === 'string' && /^\d{4}-\d{2}$/.test(search.month)
+    typeof search.month === 'string' &&
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(search.month)
       ? { month: search.month }
       : {},
   component: function CashflowRouteComponent() {
@@ -77,7 +78,7 @@ const transactionsRoute = createRoute({
       ? { category: search.category }
       : {}),
     ...(typeof search.fromCashflow === 'string' &&
-    /^\d{4}-\d{2}$/.test(search.fromCashflow)
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(search.fromCashflow)
       ? { fromCashflow: search.fromCashflow }
       : {}),
   }),
@@ -98,7 +99,6 @@ const transactionsRoute = createRoute({
                 })
             : undefined
         }
-        onOpenAccounts={() => void navigate({ to: '/accounts' })}
       />
     )
   },

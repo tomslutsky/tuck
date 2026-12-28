@@ -1,3 +1,4 @@
+import { Disclosure } from './Disclosure'
 import { useMemo } from 'react'
 import { CANONICAL_CATEGORIES } from '@famfin/shared'
 import { useForm } from '@tanstack/react-form'
@@ -24,7 +25,6 @@ import { Separator } from '~/components/ui/separator'
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
@@ -37,10 +37,7 @@ import {
   formatShortDate,
   formatSignedCurrency,
 } from '~/lib/format'
-import {
-  useCashflowEarmarks,
-  useUpdateTransactionHousehold,
-} from '~/lib/trpc'
+import { useCashflowEarmarks, useUpdateTransactionHousehold } from '~/lib/trpc'
 import type { AutoCategorySource } from '@famfin/shared'
 
 export interface LedgerTransaction {
@@ -104,7 +101,7 @@ export function TransactionEditSheet({
 
   const earmarkItems = useMemo(
     () => [
-      { value: NONE_EARMARK, label: 'ללא שיוך לייעוד (תזרים שוטף)' },
+      { value: NONE_EARMARK, label: 'ללא מעטפה' },
       ...(earmarks ?? []).map((e) => ({
         value: e.id,
         label: e.name,
@@ -176,38 +173,26 @@ export function TransactionEditSheet({
     <Sheet open={Boolean(transaction)} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="flex flex-col gap-0 sm:max-w-md">
         <SheetHeader className="pb-4">
-          <SheetTitle>עריכת סיווג משק הבית</SheetTitle>
-          <SheetDescription>
-            השינויים נשמרים בשכבת משק הבית בלבד ואינם נדרסים בסנכרונים עתידיים.
-          </SheetDescription>
+          <SheetTitle>עריכת תנועה</SheetTitle>
         </SheetHeader>
 
         {transaction && (
           <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
             <section className="flex flex-col gap-3 rounded-xl border bg-muted/40 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">
-                  פרטי תנועה מהספק
-                </span>
-                <div className="flex items-center gap-1.5">
+              {(transaction.installments ||
+                transaction.status === 'pending') && (
+                <div className="flex flex-wrap items-center gap-2">
                   {transaction.installments && (
-                    <Badge variant="outline" className="tabular-nums">
+                    <Badge variant="outline">
                       תשלום {transaction.installments.number}/
                       {transaction.installments.total}
                     </Badge>
                   )}
-                  <Badge
-                    variant={
-                      transaction.status === 'completed'
-                        ? 'secondary'
-                        : 'outline'
-                    }
-                  >
-                    {transaction.status === 'completed' ? 'הושלם' : 'ממתין'}
-                  </Badge>
+                  {transaction.status === 'pending' && (
+                    <Badge variant="outline">ממתין</Badge>
+                  )}
                 </div>
-              </div>
-
+              )}
               <div className="flex items-start justify-between gap-3">
                 <span className="text-sm font-semibold text-foreground">
                   {transaction.description}
@@ -284,9 +269,7 @@ export function TransactionEditSheet({
                       field.state.meta.isTouched && !field.state.meta.isValid
                     return (
                       <Field data-invalid={isInvalid || undefined}>
-                        <FieldLabel htmlFor={field.name}>
-                          קטגוריית משק בית
-                        </FieldLabel>
+                        <FieldLabel htmlFor={field.name}>קטגוריה</FieldLabel>
                         <Select
                           items={categoryItems}
                           value={field.state.value}
@@ -336,9 +319,7 @@ export function TransactionEditSheet({
                       field.state.meta.isTouched && !field.state.meta.isValid
                     return (
                       <Field data-invalid={isInvalid || undefined}>
-                        <FieldLabel htmlFor={field.name}>
-                          הערות משק בית
-                        </FieldLabel>
+                        <FieldLabel htmlFor={field.name}>הערות</FieldLabel>
                         <Textarea
                           id={field.name}
                           name={field.name}
@@ -357,93 +338,89 @@ export function TransactionEditSheet({
                   }}
                 />
 
-                <div className="flex flex-col gap-3 rounded-xl border p-3.5">
-                  <form.Field
-                    name="excluded"
-                    children={(field) => (
-                      <Field orientation="horizontal">
-                        <div className="flex flex-1 flex-col gap-0.5">
+                <div className="flex flex-col gap-3">
+                  <Disclosure keepMounted title="אופן החישוב">
+                    <form.Field
+                      name="excluded"
+                      children={(field) => (
+                        <Field orientation="horizontal">
+                          <div className="flex flex-1 flex-col gap-0.5">
+                            <FieldLabel htmlFor={field.name}>
+                              החרגה מחישובי הוצאות
+                            </FieldLabel>
+                          </div>
+                          <Switch
+                            id={field.name}
+                            checked={field.state.value}
+                            onCheckedChange={(checked) =>
+                              field.handleChange(Boolean(checked))
+                            }
+                          />
+                        </Field>
+                      )}
+                    />
+
+                    <Separator />
+
+                    <form.Field
+                      name="oneOff"
+                      children={(field) => (
+                        <Field orientation="horizontal">
+                          <div className="flex flex-1 flex-col gap-0.5">
+                            <FieldLabel htmlFor={field.name}>
+                              הוצאה חד־פעמית
+                            </FieldLabel>
+                            <FieldDescription>
+                              מוצגת בנפרד מההוצאות השוטפות.
+                            </FieldDescription>
+                          </div>
+                          <Switch
+                            id={field.name}
+                            checked={field.state.value}
+                            onCheckedChange={(checked) =>
+                              field.handleChange(Boolean(checked))
+                            }
+                          />
+                        </Field>
+                      )}
+                    />
+
+                    <Separator />
+
+                    <form.Field
+                      name="earmarkId"
+                      children={(field) => (
+                        <Field>
                           <FieldLabel htmlFor={field.name}>
-                            החרגה מחישובי הוצאות
+                            תשלום ממעטפה
                           </FieldLabel>
-                          <FieldDescription>
-                            שימושי להעברות בין חשבונות בבעלותכם או החזרים.
-                          </FieldDescription>
-                        </div>
-                        <Switch
-                          id={field.name}
-                          checked={field.state.value}
-                          onCheckedChange={(checked) =>
-                            field.handleChange(Boolean(checked))
-                          }
-                        />
-                      </Field>
-                    )}
-                  />
-
-                  <Separator />
-
-                  <form.Field
-                    name="oneOff"
-                    children={(field) => (
-                      <Field orientation="horizontal">
-                        <div className="flex flex-1 flex-col gap-0.5">
-                          <FieldLabel htmlFor={field.name}>
-                            הוצאה חד־פעמית / לא תזרימית
-                          </FieldLabel>
-                          <FieldDescription>
-                            מוציאה מהתזרים החודשי השוטף ומממוצע 3 החודשים (למשל
-                            חופשה או רכישה גדולה מחסכונות), ונשארת מוצגת בנפרד.
-                          </FieldDescription>
-                        </div>
-                        <Switch
-                          id={field.name}
-                          checked={field.state.value}
-                          onCheckedChange={(checked) =>
-                            field.handleChange(Boolean(checked))
-                          }
-                        />
-                      </Field>
-                    )}
-                  />
-
-                  <Separator />
-
-                  <form.Field
-                    name="earmarkId"
-                    children={(field) => (
-                      <Field>
-                        <FieldLabel htmlFor={field.name}>
-                          ממומן מתוך ייעוד בעו״ש (מעטפה)
-                        </FieldLabel>
-                        <Select
-                          items={earmarkItems}
-                          value={field.state.value}
-                          onValueChange={(val) =>
-                            field.handleChange(val ?? NONE_EARMARK)
-                          }
-                        >
-                          <SelectTrigger id={field.name} className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectGroup>
-                              {earmarkItems.map((item) => (
-                                <SelectItem key={item.value} value={item.value}>
-                                  {item.label}
-                                </SelectItem>
-                              ))}
-                            </SelectGroup>
-                          </SelectContent>
-                        </Select>
-                        <FieldDescription>
-                          משחרר כסף מהמעטפה שנצברה בלי לפוצץ את התזרים החודשי.
-                        </FieldDescription>
-                      </Field>
-                    )}
-                  />
-
-                  <Separator />
+                          <Select
+                            items={earmarkItems}
+                            value={field.state.value}
+                            onValueChange={(val) =>
+                              field.handleChange(val ?? NONE_EARMARK)
+                            }
+                          >
+                            <SelectTrigger id={field.name} className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                {earmarkItems.map((item) => (
+                                  <SelectItem
+                                    key={item.value}
+                                    value={item.value}
+                                  >
+                                    {item.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                      )}
+                    />
+                  </Disclosure>
 
                   <form.Field
                     name="applyToSimilar"
@@ -451,7 +428,7 @@ export function TransactionEditSheet({
                       <Field orientation="horizontal">
                         <div className="flex flex-1 flex-col gap-0.5">
                           <FieldLabel htmlFor={field.name}>
-                            החל על כל התנועות הדומות
+                            החל על תנועות דומות
                           </FieldLabel>
                           <FieldDescription>
                             שומר כלל אוטומטי לבית עסק זה עבור תנועות קודמות

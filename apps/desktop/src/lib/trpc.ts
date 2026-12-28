@@ -32,8 +32,7 @@ interface FamFinTrpcBridge {
     path: string
     input: unknown
   }) => Promise<
-    | { ok: true; data: unknown }
-    | { ok: false; code: string; message: string }
+    { ok: true; data: unknown } | { ok: false; code: string; message: string }
   >
   subscribe: (payload: { id: string; path: string; input: unknown }) => void
   unsubscribe: (id: string) => void
@@ -261,6 +260,7 @@ export function useIbkrConnection() {
 
 export function usePaginatedTransactions(
   params: {
+    month?: string
     provider?: RawIngestionProvider
     accountNumber?: string
     status?: 'completed' | 'pending'
@@ -286,7 +286,8 @@ export function usePaginatedTransactions(
   const results: Array<TransactionItemDto> =
     infinite.data?.pages.flatMap((p) => p.page) ?? []
 
-  const status: 'LoadingFirstPage' | 'CanLoadMore' | 'LoadingMore' | 'Exhausted' =
+  const status:
+    'LoadingFirstPage' | 'CanLoadMore' | 'LoadingMore' | 'Exhausted' =
     infinite.isLoading
       ? 'LoadingFirstPage'
       : infinite.isFetchingNextPage
@@ -458,9 +459,8 @@ export function useUploadMasleka() {
 
 export function useIngestFamfinBatch() {
   return useMutation({
-    mutationFn: (
-      batch: Parameters<typeof trpc.sync.ingestBatch.mutate>[0],
-    ) => trpc.sync.ingestBatch.mutate(batch),
+    mutationFn: (batch: Parameters<typeof trpc.sync.ingestBatch.mutate>[0]) =>
+      trpc.sync.ingestBatch.mutate(batch),
   })
 }
 

@@ -70,10 +70,7 @@ export function IbkrConnectionSheet({
           <SheetTitle>
             {isConnected ? 'הגדרות חיבור IBKR' : 'חיבור Interactive Brokers'}
           </SheetTitle>
-          <SheetDescription>
-            קריאה בלבד דרך Flex Web Service. FamFin מושך פעם ביום דוח של שווי
-            התיק, החזקות, מזומן ושערי המרה — ולא יכול לבצע פעולות בחשבון.
-          </SheetDescription>
+          <SheetDescription>החיבור מאפשר הורדת דוחות בלבד.</SheetDescription>
         </SheetHeader>
         {open && (
           <IbkrConnectionForm

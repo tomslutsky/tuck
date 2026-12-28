@@ -1,12 +1,9 @@
-import {  useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
-
-
-
   flexRender,
   getCoreRowModel,
   getSortedRowModel,
-  useReactTable
+  useReactTable,
 } from '@tanstack/react-table'
 import { cn } from 'cn'
 import {
@@ -45,8 +42,12 @@ import {
   TableRow,
 } from '~/components/ui/table'
 import { formatShortDate, formatSignedCurrency } from '~/lib/format'
-import type {ColumnDef, SortingState, VisibilityState} from '@tanstack/react-table';
-import type {ReactNode} from 'react';
+import type {
+  ColumnDef,
+  SortingState,
+  VisibilityState,
+} from '@tanstack/react-table'
+import type { ReactNode } from 'react'
 import type { LedgerTransaction } from '~/components/TransactionEditSheet'
 
 const COLUMN_LABELS: Record<string, string> = {
@@ -61,10 +62,7 @@ interface TransactionsDataTableProps {
   data: Array<LedgerTransaction>
   isLoading: boolean
   paginationStatus:
-    | 'LoadingFirstPage'
-    | 'CanLoadMore'
-    | 'LoadingMore'
-    | 'Exhausted'
+    'LoadingFirstPage' | 'CanLoadMore' | 'LoadingMore' | 'Exhausted'
   totalCount?: number
   toolbarStart?: ReactNode
   onLoadMore: () => void
@@ -81,7 +79,9 @@ export function TransactionsDataTable({
   onSelectTransaction,
 }: TransactionsDataTableProps) {
   const [sorting, setSorting] = useState<SortingState>([])
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({
+    status: false,
+  })
 
   const columns = useMemo<Array<ColumnDef<LedgerTransaction>>>(
     () => [
@@ -123,11 +123,15 @@ export function TransactionsDataTable({
         cell: ({ row }) => {
           const txn = row.original
           return (
-            <div className="flex flex-col gap-0.5">
+            <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-medium text-foreground">
+                <span className="font-medium whitespace-normal break-words text-foreground">
                   {txn.description}
                 </span>
+                {txn.status === 'pending' &&
+                  columnVisibility.status === false && (
+                    <Badge variant="outline">ממתין</Badge>
+                  )}
                 {txn.installments && (
                   <Badge variant="outline" className="tabular-nums">
                     תשלום {txn.installments.number}/{txn.installments.total}
@@ -135,7 +139,7 @@ export function TransactionsDataTable({
                 )}
               </div>
               {(txn.household?.notes || txn.memo) && (
-                <span className="line-clamp-1 text-xs text-muted-foreground">
+                <span className="line-clamp-1 max-w-60 whitespace-normal break-words text-xs text-muted-foreground">
                   {txn.household?.notes ?? txn.memo}
                 </span>
               )}
@@ -163,21 +167,9 @@ export function TransactionsDataTable({
 
           return (
             <div className="flex flex-wrap items-center gap-1.5">
-              {category ? (
-                <Badge
-                  variant={
-                    manualCategory
-                      ? 'default'
-                      : autoCategory
-                        ? 'secondary'
-                        : 'outline'
-                  }
-                >
-                  {category}
-                </Badge>
-              ) : (
-                <span className="text-xs text-muted-foreground">—</span>
-              )}
+              <span className="whitespace-normal wrap-anywhere">
+                {category ?? '—'}
+              </span>{' '}
               {isExcluded && <Badge variant="outline">מוחרג</Badge>}
             </div>
           )
@@ -203,7 +195,7 @@ export function TransactionsDataTable({
             <Button
               variant="ghost"
               size="sm"
-              className="-me-2"
+              className="px-1"
               onClick={() =>
                 column.toggleSorting(column.getIsSorted() === 'asc')
               }
@@ -220,7 +212,7 @@ export function TransactionsDataTable({
             <div
               dir="ltr"
               className={cn(
-                'text-end font-mono text-sm font-medium whitespace-nowrap tabular-nums',
+                'text-end text-sm font-medium whitespace-nowrap tabular-nums',
                 isInflow ? 'text-chart-4' : 'text-foreground',
               )}
             >
@@ -240,7 +232,7 @@ export function TransactionsDataTable({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="עריכת תנועה"
+            aria-label={'עריכת תנועה ' + row.original.description}
             onClick={(e) => {
               e.stopPropagation()
               onSelectTransaction(row.original)
@@ -251,7 +243,7 @@ export function TransactionsDataTable({
         ),
       },
     ],
-    [onSelectTransaction],
+    [onSelectTransaction, columnVisibility.status],
   )
 
   const table = useReactTable({
@@ -269,7 +261,7 @@ export function TransactionsDataTable({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-wrap gap-2 items-center">
         {toolbarStart}
 
         <DropdownMenu>
@@ -317,15 +309,13 @@ export function TransactionsDataTable({
               <Search />
             </EmptyMedia>
             <EmptyTitle>לא נמצאו תנועות</EmptyTitle>
-            <EmptyDescription>
-              נסו לנקות את החיפוש או המסננים, או הריצו סנכרון חדש ממסך מקורות וסנכרון.
-            </EmptyDescription>
+            <EmptyDescription>נסו לשנות את החיפוש או הסינון.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <>
-          <div className="overflow-hidden rounded-lg border">
-            <Table>
+          <div className="overflow-hidden rounded-xl border bg-card">
+            <Table className="transaction-list">
               <TableHeader>
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow
@@ -333,7 +323,7 @@ export function TransactionsDataTable({
                     className="bg-muted/40 hover:bg-muted/40"
                   >
                     {headerGroup.headers.map((header) => (
-                      <TableHead key={header.id}>
+                      <TableHead key={header.id} data-column={header.column.id}>
                         {header.isPlaceholder
                           ? null
                           : flexRender(
@@ -349,7 +339,7 @@ export function TransactionsDataTable({
                 {table.getRowModel().rows.map((row) => {
                   const isExcluded = Boolean(
                     row.original.household?.excluded ??
-                      row.original.autoExcluded,
+                    row.original.autoExcluded,
                   )
                   return (
                     <TableRow
@@ -361,7 +351,11 @@ export function TransactionsDataTable({
                       onClick={() => onSelectTransaction(row.original)}
                     >
                       {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id} className="py-3">
+                        <TableCell
+                          key={cell.id}
+                          data-column={cell.column.id}
+                          className="py-3"
+                        >
                           {flexRender(
                             cell.column.columnDef.cell,
                             cell.getContext(),
@@ -375,7 +369,7 @@ export function TransactionsDataTable({
             </Table>
           </div>
 
-          <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+          <div className="flex flex-col items-center justify-between gap-3 @md/page:flex-row">
             <p className="text-xs text-muted-foreground tabular-nums">
               {totalCount !== undefined && data.length < totalCount
                 ? `מציג ${data.length.toLocaleString('he-IL')} מתוך ${totalCount.toLocaleString('he-IL')} תנועות`

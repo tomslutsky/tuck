@@ -1,43 +1,45 @@
-import { useMemo, useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { PageToolbar } from '~/components/PageToolbar'
+import { useEffect, useMemo, useState } from 'react'
+import { useQueryClient, useQuery, useMutation } from '@tanstack/react-query'
 import {
   Activity,
   Award,
-  FileJson,
   FileUp,
-  PlugZap,
+  Plus,
   RefreshCw,
   Settings2,
   Shield,
   TrendingUp,
 } from 'lucide-react'
+import { Disclosure } from './Disclosure'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+} from './ui/dropdown-menu'
+import { useConnection } from '~/lib/hooks'
+import { useSyncActivity } from '~/lib/SyncActivityContext'
+import {
+  getBridge,
+  scheduleStatusQueryOptions,
+  companionKeys,
+} from '~/lib/collectorClient'
 import { CustomImportSheet } from '~/components/investments/CustomImportSheet'
 import { IbkrConnectionSheet } from '~/components/investments/IbkrConnectionSheet'
-import {
-  ImportExportSheet
-
-} from '~/components/investments/ImportExportSheet'
+import { ImportExportSheet } from '~/components/investments/ImportExportSheet'
 import { MaslekaImportSheet } from '~/components/investments/MaslekaImportSheet'
 import {
-  PageHeader,
-  StatusDot,
   SyncFeedbackAlert,
   describeIbkrStatus,
   useIbkrSync,
 } from '~/components/investments/shared'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '~/components/ui/card'
+import { Card } from '~/components/ui/card'
 import {
   Empty,
-  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -49,11 +51,9 @@ import {
   ItemDescription,
   ItemGroup,
   ItemMedia,
-  ItemSeparator,
   ItemTitle,
 } from '~/components/ui/item'
 import { Skeleton } from '~/components/ui/skeleton'
-import { Spinner } from '~/components/ui/spinner'
 import {
   Table,
   TableBody,
@@ -74,7 +74,7 @@ import {
   usePortfolioOverview,
 } from '~/lib/trpc'
 import { DashboardPage as LocalBankSyncSection } from '~/routes/DashboardPage'
-import type {ImportProvider} from '~/components/investments/ImportExportSheet';
+import type { ImportProvider } from '~/components/investments/ImportExportSheet'
 
 type KindFilter = 'all' | 'bank' | 'brokerage' | 'equity' | 'pension'
 
@@ -83,7 +83,7 @@ const TABLE_EDGE_PADDING =
 
 const PAYLOAD_KIND_LABELS: Record<string, string> = {
   bank: 'בנקים וכרטיסים',
-  brokerage: 'ברוקראז׳',
+  brokerage: 'השקעות',
   equity: 'מניות עובדים',
   pension: 'פנסיה וגמל',
 }
@@ -107,6 +107,28 @@ const RECONCILIATION_META: Record<
 }
 
 export function SourcesView() {
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const { configQuery } = useConnection()
+  const { isRunning } = useSyncActivity()
+  const configured = configQuery.data?.configuredProviders.length ?? 0
+  const client = useQueryClient()
+  const { data: schedule } = useQuery(scheduleStatusQueryOptions())
+  useEffect(
+    () =>
+      window.famfin?.onScheduleUpdated((status) => {
+        client.setQueryData(companionKeys.scheduleStatus(), status)
+        if (!status.state.isRunning)
+          void client.invalidateQueries({ queryKey: companionKeys.syncPlan() })
+      }),
+    [client],
+  )
+  const scheduled = useMutation({
+    mutationFn: () => getBridge().runScheduledSyncNow(),
+    onSuccess: (status) => {
+      client.setQueryData(companionKeys.scheduleStatus(), status)
+      void client.invalidateQueries({ queryKey: companionKeys.syncPlan() })
+    },
+  })
   const { data: overview } = usePortfolioOverview()
   const { data: connection } = useIbkrConnection()
   const { data: pension } = usePensionOverview()
@@ -141,236 +163,189 @@ export function SourcesView() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader
-        title="מקורות וסנכרון"
-        description="חיבורי קריאה בלבד, ייבוא דוחות והיסטוריית קליטה מאוחדת מכל החשבונות."
-        actions={
-          <Button size="sm" onClick={() => openImport('ibkr')}>
+      <PageToolbar>
+        {(configured > 0 || isConnected) && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={
+              isRunning || scheduled.isPending || schedule?.state.isRunning
+            }
+            onClick={() => scheduled.mutate()}
+          >
+            <RefreshCw data-icon="inline-start" />
+            {scheduled.isPending || schedule?.state.isRunning
+              ? 'מסנכרן…'
+              : 'סנכרון הכול'}
+          </Button>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button size="sm" />}>
+            <Plus data-icon="inline-start" />
+            הוספת מקור
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => setPickerOpen(true)}>
+                בנק או כרטיס
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setConnectionOpen(true)}>
+                Interactive Brokers
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => openImport('schwab')}>
+                Schwab
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setMaslekaOpen(true)}>
+                המסלקה הפנסיונית
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setCustomImportOpen(true)}>
+                מקור אחר
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
             <FileUp data-icon="inline-start" />
             ייבוא קובץ
-          </Button>
-        }
-      />
-
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => openImport('ibkr')}>
+                IBKR Flex
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => openImport('schwab')}>
+                Schwab
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setMaslekaOpen(true)}>
+                המסלקה הפנסיונית
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setCustomImportOpen(true)}>
+                CSV / Excel / JSON
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </PageToolbar>
+      {scheduled.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          הסנכרון לא התחיל. נסו שוב.
+        </p>
+      )}
+      {schedule?.state.lastSummary?.errors.map((e) => (
+        <p key={e.provider} className="text-sm text-destructive">
+          {formatProvider(e.provider)} — הסנכרון נכשל
+        </p>
+      ))}
+      {scheduled.isSuccess &&
+        !schedule?.state.isRunning &&
+        schedule?.state.lastSummary?.failed === 0 && (
+          <p role="status" className="text-sm">
+            הסנכרון הושלם
+          </p>
+        )}
       <SyncFeedbackAlert feedback={ibkr.feedback} onDismiss={ibkr.dismiss} />
-
-      {/* Local Israeli banks & credit cards collector */}
-      <LocalBankSyncSection />
-
-      {/* Connected investment & equity sources */}
-      <Card>
-        <CardHeader>
-          <CardTitle>מקורות השקעות ואקוויטי</CardTitle>
-          <CardDescription>
-            חיבור אוטומטי ל־IBKR Flex או העלאת קובצי יצוא מ־IBKR ומ־Schwab.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ItemGroup>
-            <Item variant="muted">
-              <ItemMedia variant="icon">
-                <TrendingUp className="text-muted-foreground" />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  <span>Interactive Brokers (Flex)</span>
-                  {connection !== undefined && (
-                    <Badge
-                      variant={
-                        ibkrStatus.tone === 'error'
-                          ? 'destructive'
-                          : isConnected
-                            ? 'secondary'
-                            : 'outline'
-                      }
+      <LocalBankSyncSection
+        pickerOpen={pickerOpen}
+        setPickerOpen={setPickerOpen}
+      />
+      {isConnected ||
+      overview?.brokerageAccounts.length ||
+      lastSchwabBatch ||
+      pension?.accounts.length ? (
+        <Card className="py-1">
+          <ItemGroup className="divide-y">
+            {(isConnected || Boolean(overview?.brokerageAccounts.length)) && (
+              <Item>
+                <ItemMedia variant="icon">
+                  <TrendingUp />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>Interactive Brokers</ItemTitle>
+                  <ItemDescription>{ibkrStatus.label}</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  {isConnected && (
+                    <Button
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => void ibkr.sync()}
                     >
-                      <StatusDot tone={ibkrStatus.tone} />
-                      {ibkrStatus.label}
-                    </Badge>
+                      סנכרון
+                    </Button>
                   )}
-                </ItemTitle>
-                <ItemDescription>
-                  {isConnected && connection ? (
-                    <>
-                      {connection.label} ·{' '}
-                      <span dir="ltr" className="font-mono text-xs">
-                        Query {connection.flexQueryId}
-                      </span>
-                      {connection.enabled
-                        ? ' · סנכרון יומי פעיל'
-                        : ' · סנכרון אוטומטי מושהה'}
-                    </>
-                  ) : (
-                    'חברו טוקן Flex לקריאה בלבד לסנכרון יומי של פוזיציות, מזומן ושערי המרה.'
-                  )}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                {isConnected && (
                   <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={() => void ibkr.sync()}
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="הגדרות IBKR"
+                    onClick={() => setConnectionOpen(true)}
                   >
-                    {isBusy ? (
-                      <Spinner data-icon="inline-start" />
-                    ) : (
-                      <RefreshCw data-icon="inline-start" />
-                    )}
-                    סנכרון
+                    <Settings2 />
                   </Button>
-                )}
-                <Button
-                  variant={isConnected ? 'ghost' : 'default'}
-                  size="sm"
-                  onClick={() => setConnectionOpen(true)}
-                >
-                  {isConnected ? (
-                    <Settings2 data-icon="inline-start" />
-                  ) : (
-                    <PlugZap data-icon="inline-start" />
-                  )}
-                  {isConnected ? 'הגדרות' : 'חיבור'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => openImport('ibkr')}
-                >
-                  <FileUp data-icon="inline-start" />
-                  ייבוא XML
-                </Button>
-              </ItemActions>
-            </Item>
-
-            <ItemSeparator />
-
-            <Item variant="muted">
-              <ItemMedia variant="icon">
-                <Award className="text-muted-foreground" />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  <span>Charles Schwab · Equity Award Center</span>
-                  {overview && overview.equityGrants.length > 0 && (
-                    <Badge variant="secondary" className="tabular-nums">
-                      {overview.equityGrants.length.toLocaleString('he-IL')}{' '}
-                      מענקים
-                    </Badge>
-                  )}
-                  {lastSchwabBatch && (
-                    <Badge variant="outline">
-                      <StatusDot tone="ok" />
-                      <span title={formatTimestamp(lastSchwabBatch.receivedAt)}>
-                        יובא {formatRelativeTime(lastSchwabBatch.receivedAt)}
-                      </span>
-                    </Badge>
-                  )}
-                </ItemTitle>
-                <ItemDescription>
-                  ייצאו את קובץ ה־Excel (.xlsx) מ־Schwab EAC (Equity Details)
-                  וגררו אותו לכאן — כולל את כל המענקים ולוחות ההבשלה העתידיים.
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Button size="sm" onClick={() => openImport('schwab')}>
-                  <FileUp data-icon="inline-start" />
-                  ייבוא מ־Schwab
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  nativeButton={false}
-                  render={<Link to="/equity" />}
-                >
-                  למענקים
-                </Button>
-              </ItemActions>
-            </Item>
-
-            <ItemSeparator />
-
-            <Item variant="muted">
-              <ItemMedia variant="icon">
-                <Shield className="text-muted-foreground" />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  <span>המסלקה הפנסיונית · SwiftNess</span>
-                  {pension && pension.accounts.length > 0 && (
-                    <Badge variant="secondary" className="tabular-nums">
-                      {pension.accounts.length.toLocaleString('he-IL')} תוכניות
-                    </Badge>
-                  )}
-                  {pension?.lastImportedAt && (
-                    <Badge variant="outline">
-                      <StatusDot tone="ok" />
-                      <span title={formatTimestamp(pension.lastImportedAt)}>
-                        יובא {formatRelativeTime(pension.lastImportedAt)}
-                      </span>
-                    </Badge>
-                  )}
-                </ItemTitle>
-                <ItemDescription>
-                  גררו את קובצי ה־XML מהתיקייה שחולצה מ־SwiftNess — פנסיה,
-                  קרנות השתלמות, גמל להשקעה, דמי ניהול ותאריכי נזילות.
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Button size="sm" onClick={() => setMaslekaOpen(true)}>
-                  <FileUp data-icon="inline-start" />
-                  ייבוא מהמסלקה
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  nativeButton={false}
-                  render={<Link to="/pension" />}
-                >
-                  לפנסיה וגמל
-                </Button>
-              </ItemActions>
-            </Item>
-
-            <ItemSeparator />
-
-            <Item variant="muted">
-              <ItemMedia variant="icon">
-                <FileJson className="text-muted-foreground" />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  <span>ייבוא מקור מותאם (JSON / CSV / Excel)</span>
-                </ItemTitle>
-                <ItemDescription>
-                  ייבוא בנקים או ברוקרים נוספים באמצעות{' '}
-                  <span dir="ltr" className="font-mono text-xs">
-                    famfin-batch.json
-                  </span>{' '}
-                  או מיפוי עמודות ל־CSV/Excel עם תבניות ניתנות לשיתוף.
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Button size="sm" onClick={() => setCustomImportOpen(true)}>
-                  <FileUp data-icon="inline-start" />
-                  ייבוא מותאם
-                </Button>
-              </ItemActions>
-            </Item>
+                </ItemActions>
+              </Item>
+            )}
+            {lastSchwabBatch && (
+              <Item>
+                <ItemMedia variant="icon">
+                  <Award />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>Schwab</ItemTitle>
+                  <ItemDescription>
+                    יובא {formatRelativeTime(lastSchwabBatch.receivedAt)}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openImport('schwab')}
+                  >
+                    ייבוא
+                  </Button>
+                </ItemActions>
+              </Item>
+            )}
+            {Boolean(pension?.accounts.length) && (
+              <Item>
+                <ItemMedia variant="icon">
+                  <Shield />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>המסלקה הפנסיונית</ItemTitle>
+                  <ItemDescription>
+                    יובא {formatRelativeTime(pension?.lastImportedAt)}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setMaslekaOpen(true)}
+                  >
+                    ייבוא
+                  </Button>
+                </ItemActions>
+              </Item>
+            )}
           </ItemGroup>
-        </CardContent>
-      </Card>
-
-      {/* Unified sync health table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>היסטוריית קליטה מאוחדת</CardTitle>
-          <CardDescription>
-            כל קליטות הנתונים האחרונות מבנקים ישראליים, כרטיסי אשראי, ברוקראז׳
-            ומענקי מניות.
-          </CardDescription>
-          <CardAction>
+        </Card>
+      ) : null}
+      {overview?.recentBatches
+        .filter(
+          (b, i, all) =>
+            b.reconciliationStatus === 'failed' &&
+            all.findIndex((x) => x.provider === b.provider) === i,
+        )
+        .map((b) => (
+          <p key={b.id} className="text-sm text-destructive">
+            הייבוא מ־{formatProvider(b.provider)} נכשל
+          </p>
+        ))}
+      {Boolean(overview?.recentBatches.length) && (
+        <Disclosure compact title="היסטוריית ייבוא">
+          <div className="overflow-x-auto">
             <ToggleGroup
               variant="outline"
               size="sm"
@@ -391,14 +366,11 @@ export function SourcesView() {
             >
               <ToggleGroupItem value="all">הכל</ToggleGroupItem>
               <ToggleGroupItem value="bank">בנקים</ToggleGroupItem>
-              <ToggleGroupItem value="brokerage">ברוקראז׳</ToggleGroupItem>
+              <ToggleGroupItem value="brokerage">השקעות</ToggleGroupItem>
               <ToggleGroupItem value="equity">מניות עובדים</ToggleGroupItem>
               <ToggleGroupItem value="pension">פנסיה וגמל</ToggleGroupItem>
             </ToggleGroup>
-          </CardAction>
-        </CardHeader>
-
-        <CardContent className="px-0">
+          </div>
           {overview === undefined ? (
             <div className="flex flex-col gap-2 px-4">
               <Skeleton className="h-10 w-full rounded-lg" />
@@ -416,10 +388,6 @@ export function SourcesView() {
                     ? 'עדיין אין קליטות נתונים'
                     : 'אין קליטות מהסוג שנבחר'}
                 </EmptyTitle>
-                <EmptyDescription>
-                  לאחר סנכרון בנקים, הפעלת IBKR Flex או ייבוא קובץ, הסטטוס
-                  וההיקף יופיעו כאן.
-                </EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -428,8 +396,12 @@ export function SourcesView() {
                 <TableRow className="hover:bg-transparent">
                   <TableHead>ספק</TableHead>
                   <TableHead>תחום</TableHead>
-                  <TableHead className="hidden sm:table-cell">ערוץ</TableHead>
-                  <TableHead className="hidden md:table-cell">היקף</TableHead>
+                  <TableHead className="hidden @lg/page:table-cell">
+                    ערוץ
+                  </TableHead>
+                  <TableHead className="hidden @2xl/page:table-cell">
+                    היקף
+                  </TableHead>
                   <TableHead>מועד</TableHead>
                   <TableHead className="text-end">סטטוס</TableHead>
                 </TableRow>
@@ -451,10 +423,10 @@ export function SourcesView() {
                         {PAYLOAD_KIND_LABELS[batch.payloadKind] ??
                           batch.payloadKind}
                       </TableCell>
-                      <TableCell className="hidden py-2.5 text-xs text-muted-foreground sm:table-cell">
+                      <TableCell className="hidden py-2.5 text-xs text-muted-foreground @lg/page:table-cell">
                         {TRANSPORT_LABELS[batch.transport] ?? batch.transport}
                       </TableCell>
-                      <TableCell className="hidden py-2.5 text-xs text-muted-foreground tabular-nums md:table-cell">
+                      <TableCell className="hidden py-2.5 text-xs text-muted-foreground tabular-nums @2xl/page:table-cell">
                         {batch.accountCount.toLocaleString('he-IL')} חשבונות ·{' '}
                         {batch.transactionCount.toLocaleString('he-IL')} רשומות
                       </TableCell>
@@ -464,7 +436,11 @@ export function SourcesView() {
                         </span>
                       </TableCell>
                       <TableCell className="py-2.5 text-end">
-                        <Badge variant={meta.variant}>{meta.label}</Badge>
+                        {batch.reconciliationStatus === 'done' ? (
+                          meta.label
+                        ) : (
+                          <Badge variant={meta.variant}>{meta.label}</Badge>
+                        )}
                       </TableCell>
                     </TableRow>
                   )
@@ -472,8 +448,8 @@ export function SourcesView() {
               </TableBody>
             </Table>
           )}
-        </CardContent>
-      </Card>
+        </Disclosure>
+      )}
 
       <IbkrConnectionSheet
         open={connectionOpen}

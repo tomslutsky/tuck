@@ -217,6 +217,91 @@ describe('Local-first FamFin Backend', () => {
     expect(accounts[0].balance).toBe(48457.95)
   })
 
+  it('uses the USD quote for dollar symbols without rewriting source amounts', async () => {
+    const { caller } = setup({
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            exchangeRates: [
+              {
+                key: 'USD',
+                currentExchangeRate: 3.6,
+                unit: 1,
+                lastUpdate: '2026-12-20T15:30:00Z',
+              },
+            ],
+          }),
+        ),
+    })
+    await caller.sync.ingestBankBatch(
+      makeBankPayload({
+        batchId: 'dollar-symbol',
+        accounts: [
+          { accountNumber: '12345', currency: '$', balance: 100, txns: [] },
+        ],
+      }),
+    )
+    const month = { month: '2026-12' }
+    expect(
+      (await caller.cashflow.getMonthlyCashFlow(month)).untranslatedCurrencies,
+    ).toContain('USD')
+    await caller.fx.syncBoiRates()
+    const cf = await caller.cashflow.getMonthlyCashFlow(month)
+    expect(cf.untranslatedCurrencies).toEqual([])
+    expect(cf.forwardCash.checkingBalance).toBe(360)
+    expect((await caller.ledger.listAccounts())[0]).toMatchObject({
+      currency: '$',
+      balance: 100,
+    })
+  })
+
+  it('keeps Jerusalem month boundaries across filtered ledger pages', async () => {
+    const { caller } = setup()
+    const dates = [
+      '2026-11-30T21:59:59Z',
+      '2026-11-30T22:00:00Z',
+      '2026-12-15',
+      '2026-12-31T22:00:00Z',
+    ]
+    await caller.sync.ingestBankBatch(
+      makeBankPayload({
+        batchId: 'month-boundaries',
+        accounts: [
+          {
+            accountNumber: '12345',
+            currency: 'ILS',
+            balance: 100,
+            txns: dates.map((date, i) => ({
+              identifier: 'edge-' + i,
+              type: 'normal' as const,
+              date,
+              processedDate: date,
+              description: 'Fixture ' + i,
+              originalAmount: -10,
+              chargedAmount: -10,
+              originalCurrency: 'ILS',
+              chargedCurrency: 'ILS',
+              status: 'completed' as const,
+            })),
+          },
+        ],
+      }),
+    )
+    const opts = { month: '2026-12', limit: 1, search: 'Fixture' }
+    const first = await caller.ledger.listTransactionsPage(opts)
+    expect(first.page.map((t) => t.description)).toEqual(['Fixture 2'])
+    expect(first.nextCursor).not.toBeNull()
+    const last = await caller.ledger.listTransactionsPage({
+      ...opts,
+      cursor: first.nextCursor,
+    })
+    expect(last.page.map((t) => t.description)).toEqual(['Fixture 1'])
+    expect(last.isDone).toBe(true)
+    await expect(
+      caller.ledger.listTransactionsPage({ month: '2026-13' }),
+    ).rejects.toThrow()
+  })
+
   it('supports keyset pagination, SQL stats, and syncPlan backfill -> incremental', async () => {
     const { caller } = setup()
 

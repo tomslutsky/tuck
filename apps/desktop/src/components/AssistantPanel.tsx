@@ -1,3 +1,4 @@
+import { useSidebar } from '~/components/ui/sidebar'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
@@ -24,22 +25,16 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu'
 import {
   Empty,
   EmptyContent,
-  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from '~/components/ui/empty'
-import {
-  Message,
-  MessageContent,
-  MessageFooter,
-} from '~/components/ui/message'
+import { Message, MessageContent, MessageFooter } from '~/components/ui/message'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -119,7 +114,7 @@ const MAX_PANEL_WIDTH = 720
 
 const TOOL_LABELS: Record<string, string> = {
   get_household_overview: 'סקירת שווי נקי ויתרות',
-  get_monthly_cashflow: 'תזרים חודשי (4 שכבות)',
+  get_monthly_cashflow: 'תזרים חודשי',
   list_accounts: 'חשבונות וכרטיסים',
   list_earmarks: 'מעטפות בעו״ש',
   get_investments_and_equity: 'השקעות ומניות עובדים',
@@ -149,28 +144,22 @@ function formatDuration(ms?: number) {
 }
 
 function getStarterPrompts(pathname: string) {
-  if (pathname.startsWith('/cashflow')) {
-    return [
-      'איך נראה התזרים החודשי שלי מול היעדים והממוצע?',
-      'אילו קטגוריות חרגו החודש ומה היו ההוצאות החד-פעמיות?',
-      'מה מצב המעטפות בעו״ש וכמה כסף פנוי באמת נשאר?',
-    ]
+  switch (pathname) {
+    case '/cashflow':
+      return ['איפה חרגנו מהיעד?', 'כמה שמור במעטפות?']
+    case '/transactions':
+      return ['איפה הוצאנו הכי הרבה החודש?', 'אילו הוצאות חזרו החודש?']
+    case '/accounts':
+      return ['מה היתרה אחרי חיובי האשראי?', 'מתי עודכן כל חשבון?']
+    case '/investments':
+      return ['מהן ההחזקות הגדולות בתיק?', 'כמה מזומן יש בכל מטבע?']
+    case '/equity':
+      return ['מה יבשיל בקרוב?', 'אילו מניות עדיין חסומות?']
+    case '/pension':
+      return ['אילו קרנות נזילות?', 'כמה אנחנו משלמים בדמי ניהול?']
+    default:
+      return ['כמה נשאר להוציא החודש?', 'מתי עודכן כל מקור?']
   }
-  if (pathname.startsWith('/investments') || pathname.startsWith('/equity')) {
-    return [
-      'מה החשיפה שלנו לדולר ולמניות עובדים שהבשילו?',
-      'סכם לי את התיק ב-IBKR ואת לוח ההבשלה הקרוב.',
-    ]
-  }
-  if (pathname.startsWith('/pension')) {
-    return ['מה חלוקת הפנסיה, קרן ההשתלמות והגמל לפי נזילות ודמי ניהול?']
-  }
-  return [
-    'מה השווי הנקי שלנו היום ומתי עודכן כל מקור?',
-    'איך נראה התזרים החודשי הנוכחי שלנו?',
-    'איפה הוצאנו הכי הרבה ב-30 הימים האחרונים?',
-    'מה מצב הפנסיה, ההשתלמות והמניות שהבשילו?',
-  ]
 }
 
 function extractFinalText(parts: Array<AssistantTurnPartDto>, fallback = '') {
@@ -245,15 +234,15 @@ function ActivityRun({
   activities: Array<ActivityPart>
   isStreaming: boolean
 }) {
-  const hasRunning = activities.some(
-    (a) =>
-      (a.kind === 'tool' && a.status === 'running') ||
-      (a.kind === 'reasoning' && !a.done),
-  )
-  const hasError = activities.some(
-    (a) => a.kind === 'tool' && a.status === 'error',
-  )
-  const toolCount = activities.filter((a) => a.kind === 'tool').length
+  const tools = activities.filter((part) => part.kind === 'tool')
+  const activeTool = tools.find((tool) => tool.status === 'running')
+  const hasError = tools.some((tool) => tool.status === 'error')
+  const activeLabel = activeTool && TOOL_LABELS[activeTool.toolName]
+  const label = isStreaming
+    ? (activeLabel ?? 'מנתח…')
+    : hasError
+      ? 'חלק מהבדיקות נכשלו'
+      : 'פרטי הבדיקה'
 
   const innerTrace = (
     <Trace>
@@ -279,24 +268,21 @@ function ActivityRun({
     </Trace>
   )
 
-  if (isStreaming || hasRunning || activities.length === 1) {
-    return innerTrace
-  }
-
-  const label =
-    toolCount > 0
-      ? toolCount === 1
-        ? 'נבדק מקור נתונים אחד'
-        : `נבדקו ${toolCount} מקורות נתונים`
-      : 'שלבי חשיבה'
-
   return (
     <Trace>
       <TraceCollapsible>
         <TraceCollapsibleTrigger>
-          <TraceLine status={hasError ? 'error' : undefined}>
+          <TraceLine
+            status={isStreaming ? 'running' : hasError ? 'error' : undefined}
+          >
             <TraceIcon>
-              <Database />
+              {isStreaming ? (
+                <Spinner />
+              ) : hasError ? (
+                <AlertCircle />
+              ) : (
+                <Database />
+              )}
             </TraceIcon>
             <TraceTitle>{label}</TraceTitle>
           </TraceLine>
@@ -305,39 +291,6 @@ function ActivityRun({
       </TraceCollapsible>
     </Trace>
   )
-}
-
-type RenderSegment =
-  | { type: 'activity'; key: string; items: Array<ActivityPart> }
-  | { type: 'message'; key: string; part: MessagePart }
-
-function groupTurnParts(
-  parts: Array<AssistantTurnPartDto>,
-): Array<RenderSegment> {
-  const segments: Array<RenderSegment> = []
-  let currentActivity: Array<ActivityPart> = []
-
-  const flushActivity = () => {
-    if (currentActivity.length > 0) {
-      segments.push({
-        type: 'activity',
-        key: `act-${currentActivity[0].itemId}`,
-        items: currentActivity,
-      })
-      currentActivity = []
-    }
-  }
-
-  for (const part of parts) {
-    if (part.kind === 'message') {
-      flushActivity()
-      segments.push({ type: 'message', key: part.itemId, part })
-    } else {
-      currentActivity.push(part)
-    }
-  }
-  flushActivity()
-  return segments
 }
 
 function CopyAnswerButton({ text }: { text: string }) {
@@ -377,34 +330,34 @@ const ChatTurnRow = memo(function ChatTurnRow({ turn }: { turn: ChatTurn }) {
     )
   }
 
-  const segments = groupTurnParts(turn.parts)
+  const activities = turn.parts.filter((part) => part.kind !== 'message')
+  const messages = turn.parts.filter((part) => part.kind === 'message')
   const isStreaming = turn.status === 'streaming'
-  const hasRunningTool = turn.parts.some(
-    (p) => p.kind === 'tool' && p.status === 'running',
-  )
   const copyText = extractFinalText(turn.parts, turn.text)
 
   return (
     <Message align="start">
       <MessageContent className="gap-3">
-        {segments.length > 0 ? (
-          segments.map((seg) =>
-            seg.type === 'activity' ? (
-              <ActivityRun
-                key={seg.key}
-                activities={seg.items}
-                isStreaming={isStreaming}
-              />
-            ) : seg.part.text ? (
+        {activities.length > 0 ? (
+          <ActivityRun activities={activities} isStreaming={isStreaming} />
+        ) : isStreaming && !messages.length ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner />
+            <span className="shimmer">מנתח…</span>
+          </div>
+        ) : null}
+        {messages.length > 0 ? (
+          messages.map((part) =>
+            part.text ? (
               <div
-                key={seg.key}
+                key={part.itemId}
                 className={cn(
                   'w-full min-w-0',
-                  seg.part.phase === 'commentary' &&
+                  part.phase === 'commentary' &&
                     'text-[13px] text-muted-foreground',
                 )}
               >
-                <AssistantMarkdown content={seg.part.text} />
+                <AssistantMarkdown content={part.text} />
               </div>
             ) : null,
           )
@@ -413,15 +366,6 @@ const ChatTurnRow = memo(function ChatTurnRow({ turn }: { turn: ChatTurn }) {
             <AssistantMarkdown content={turn.text} />
           </div>
         ) : null}
-
-        {isStreaming && !hasRunningTool && (
-          <div className="flex items-center gap-2 py-0.5 text-xs text-muted-foreground">
-            <Spinner />
-            <span className="shimmer">
-              {turn.parts.length === 0 ? 'מתחיל לנתח…' : 'ממשיך לנתח…'}
-            </span>
-          </div>
-        )}
 
         {turn.status === 'done' && copyText && (
           <MessageFooter className="gap-2 px-0 pt-0.5 opacity-80 transition-opacity hover:opacity-100">
@@ -575,9 +519,7 @@ export function AssistantPanel({
   >(undefined)
 
   const resolvedThreadId =
-    selectedThreadId === undefined
-      ? (threads[0]?.id ?? null)
-      : selectedThreadId
+    selectedThreadId === undefined ? (threads[0]?.id ?? null) : selectedThreadId
 
   const { data: activeThread } = useAssistantThread(resolvedThreadId)
   const appendTurnMutation = useAppendAssistantTurn()
@@ -593,6 +535,7 @@ export function AssistantPanel({
     resolveDefaultEffort(loadAssistantPreferences()),
   )
   const [liveOverlay, setLiveOverlay] = useState<LiveOverlay | null>(null)
+  const { open: sidebarOpen } = useSidebar()
   const [panelWidth, setPanelWidth] = useState<number>(() => loadPanelWidth())
   const [isResizing, setIsResizing] = useState(false)
 
@@ -652,9 +595,7 @@ export function AssistantPanel({
     return subscribeAssistantPreferences((nextPrefs) => {
       setPrefs(nextPrefs)
       if (!activeThread) {
-        setSelectedModel(
-          resolveDefaultModelId(status?.models ?? [], nextPrefs),
-        )
+        setSelectedModel(resolveDefaultModelId(status?.models ?? [], nextPrefs))
         setEffort(resolveDefaultEffort(nextPrefs))
       }
     })
@@ -669,7 +610,13 @@ export function AssistantPanel({
       setSelectedModel(resolveDefaultModelId(status?.models ?? [], prefs))
       setEffort(resolveDefaultEffort(prefs))
     }
-  }, [activeThread?.id, activeThread?.model, activeThread?.effort, prefs, status?.models])
+  }, [
+    activeThread?.id,
+    activeThread?.model,
+    activeThread?.effort,
+    prefs,
+    status?.models,
+  ])
 
   // Preload Codex app-server status & model catalog on mount
   useEffect(() => {
@@ -732,9 +679,9 @@ export function AssistantPanel({
     [finalizeMessageMutation],
   )
 
-  const handleAssistantEventRef = useRef<
-    (event: AssistantStreamEvent) => void
-  >(() => {})
+  const handleAssistantEventRef = useRef<(event: AssistantStreamEvent) => void>(
+    () => {},
+  )
 
   handleAssistantEventRef.current = (event: AssistantStreamEvent) => {
     const current = activeRunRef.current
@@ -783,7 +730,7 @@ export function AssistantPanel({
     e.preventDefault()
     setIsResizing(true)
     const startX = e.clientX
-    const startWidth = panelWidth
+    const startWidth = e.currentTarget.parentElement?.clientWidth ?? panelWidth
 
     function onMouseMove(moveEvent: MouseEvent) {
       const delta = moveEvent.clientX - startX
@@ -916,7 +863,10 @@ export function AssistantPanel({
   return (
     <aside
       aria-label="עוזר FamFin"
-      style={{ width: `${panelWidth}px` }}
+      style={{
+        width: `${panelWidth}px`,
+        maxWidth: `max(360px, calc(100vw - var(${sidebarOpen ? '--sidebar-width' : '--sidebar-width-icon'}) - 400px))`,
+      }}
       className={cn(
         'relative sticky top-0 flex h-svh shrink-0 flex-col border-s border-border bg-background',
         isResizing && 'select-none',
@@ -927,8 +877,27 @@ export function AssistantPanel({
         role="separator"
         aria-orientation="vertical"
         aria-label="שנה רוחב חלונית העוזר"
+        tabIndex={0}
+        aria-valuemin={MIN_PANEL_WIDTH}
+        aria-valuemax={MAX_PANEL_WIDTH}
+        aria-valuenow={panelWidth}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+          event.preventDefault()
+          const width =
+            event.currentTarget.parentElement?.clientWidth ?? panelWidth
+          const next = Math.min(
+            MAX_PANEL_WIDTH,
+            Math.max(
+              MIN_PANEL_WIDTH,
+              width + (event.key === 'ArrowRight' ? 24 : -24),
+            ),
+          )
+          setPanelWidth(next)
+          localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(next))
+        }}
         onMouseDown={startResize}
-        className="group absolute inset-y-0 -end-1 z-30 w-2 cursor-col-resize"
+        className="group absolute inset-y-0 -start-1 z-30 w-2 cursor-col-resize"
       >
         <div className="mx-auto h-full w-px bg-transparent transition-colors group-hover:bg-primary/50" />
       </div>
@@ -947,7 +916,7 @@ export function AssistantPanel({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="max-w-[220px] gap-1.5 px-2 font-medium"
+                  className="min-w-0 max-w-[220px] gap-1.5 px-2 font-medium"
                 />
               }
             >
@@ -1000,13 +969,6 @@ export function AssistantPanel({
                   ))
                 )}
               </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem onClick={handleNewThread}>
-                  <SquarePen />
-                  <span>שיחה חדשה</span>
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -1052,10 +1014,9 @@ export function AssistantPanel({
         <div className="p-3 pb-0">
           <Alert variant="destructive">
             <AlertCircle />
-            <AlertTitle>Codex CLI לא זמין</AlertTitle>
+            <AlertTitle>העוזר לא זמין</AlertTitle>
             <AlertDescription>
-              {status.error ??
-                'לא ניתן להפעיל את Codex app-server. ודא ש-Codex CLI מותקן ומחובר.'}
+              {status.error ?? 'בדקו ש־Codex מותקן ומחובר.'}
             </AlertDescription>
           </Alert>
         </div>
@@ -1064,17 +1025,13 @@ export function AssistantPanel({
       {/* Transcript */}
       <div className="flex min-h-0 flex-1 flex-col">
         {messages.length === 0 ? (
-          <div className="flex flex-1 flex-col justify-center px-5 py-6">
+          <div className="flex flex-1 flex-col overflow-y-auto px-5 py-6">
             <Empty className="border-none p-0">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <Sparkles />
                 </EmptyMedia>
-                <EmptyTitle>עוזר FamFin</EmptyTitle>
-                <EmptyDescription>
-                  ניתוח קריאה בלבד על בסיס הנתונים המקומיים שלך, דרך שרת MCP
-                  וחיבור חי ל-Codex.
-                </EmptyDescription>
+                <EmptyTitle>מה תרצו לבדוק?</EmptyTitle>
               </EmptyHeader>
               <EmptyContent className="w-full">
                 <div className="flex w-full flex-col gap-2">

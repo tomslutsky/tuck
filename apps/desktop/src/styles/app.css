@@ -138,3 +138,68 @@
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.56 0.021 213.5);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
+
+/* Keep dates and categories beneath the merchant while the assistant is docked. */
+@container page (width < 30rem) {
+  .transaction-list,
+  .transaction-list thead,
+  .transaction-list tbody {
+    display: block;
+  }
+  .transaction-list thead tr {
+    display: flex;
+    align-items: center;
+  }
+  .transaction-list
+    th:is(
+      [data-column='category'],
+      [data-column='actions'],
+      [data-column='status']
+    ) {
+    display: none;
+  }
+  .transaction-list tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    padding: 0.625rem;
+    gap: 0.2rem 0.5rem;
+  }
+  .transaction-list td {
+    padding: 0;
+    min-width: 0;
+  }
+  .transaction-list td[data-column='description'] {
+    grid-area: 1/1;
+  }
+  .transaction-list td[data-column='chargedAmount'] {
+    grid-area: 1/2;
+  }
+  .transaction-list td[data-column='actions'] {
+    grid-area: 1/3/3;
+  }
+  .transaction-list td[data-column='category'] {
+    grid-area: 2/1;
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+  }
+  .transaction-list td[data-column='date'] {
+    grid-area: 2/2;
+    text-align: end;
+  }
+  .transaction-list td[data-column='status'] {
+    grid-area: 3/1;
+  }
+  .transaction-list th[data-column='chargedAmount'] {
+    margin-inline-start: auto;
+  }
+}

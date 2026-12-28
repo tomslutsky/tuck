@@ -1,11 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import {
-  ArrowUp,
-  Cpu,
-  SlidersHorizontal,
-  Square,
-} from 'lucide-react'
-import { Badge } from '~/components/ui/badge'
+import { ArrowUp, SlidersHorizontal, Square } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,11 +15,6 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from '~/components/ui/input-group'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '~/components/ui/tooltip'
 import type {
   AssistantEffort,
   AssistantModelOption,
@@ -34,9 +23,9 @@ import type {
 } from '../../electron/ipc.ts'
 
 const EFFORT_LABELS: Record<AssistantEffort, string> = {
-  low: 'נמוך',
-  medium: 'בינוני',
-  high: 'גבוה',
+  low: 'נמוכה',
+  medium: 'בינונית',
+  high: 'גבוהה',
 }
 
 export interface AssistantComposerProps {
@@ -89,32 +78,16 @@ export const AssistantComposer = memo(function AssistantComposer({
           className="justify-between gap-2 pb-0"
         >
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <Badge variant="secondary" className="font-normal">
-              {viewContext.activeMonth
-                ? `${viewContext.pageLabel} · ${viewContext.activeMonth}`
-                : viewContext.pageLabel}
-            </Badge>
-            <Badge variant="outline" className="font-normal">
-              קריאה בלבד
-            </Badge>
+            <span>
+              {viewContext.pageLabel}
+              {viewContext.activeMonth && (
+                <>
+                  {' '}
+                  · <bdi>{viewContext.activeMonth}</bdi>
+                </>
+              )}
+            </span>
           </div>
-          {status?.available && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <span className="flex cursor-default items-center gap-1.5 text-[11px] text-muted-foreground" />
-                }
-              >
-                <span className="size-1.5 rounded-full bg-primary" />
-                <span dir="ltr">Codex</span>
-              </TooltipTrigger>
-              <TooltipContent side="top">
-                {status.accountSummary
-                  ? `מחובר: ${status.accountSummary}`
-                  : `מחובר דרך Codex app-server (${status.cliVersion ?? 'CLI'})`}
-              </TooltipContent>
-            </Tooltip>
-          )}
         </InputGroupAddon>
 
         <InputGroupTextarea
@@ -140,7 +113,8 @@ export const AssistantComposer = memo(function AssistantComposer({
               submit()
             }
           }}
-          placeholder="שאל על תזרים, הוצאות, שווי נקי, פנסיה או מניות…"
+          aria-label="שאלה לעוזר"
+          placeholder="שאלו שאלה…"
           rows={1}
           className="min-h-[44px] max-h-[180px] resize-none py-2.5 field-sizing-content"
           disabled={isDisabled}
@@ -151,23 +125,25 @@ export const AssistantComposer = memo(function AssistantComposer({
           className="justify-between gap-1.5 pt-0"
         >
           <div className="flex min-w-0 items-center gap-1">
-            {status && status.models.length > 0 && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <InputGroupButton
-                      variant="ghost"
-                      size="xs"
-                      className="max-w-[150px]"
-                    >
-                      <Cpu />
-                      <span className="truncate" dir="ltr">
-                        {activeModelMeta?.displayName ?? 'Model'}
-                      </span>
-                    </InputGroupButton>
-                  }
-                />
-                <DropdownMenuContent align="start" className="w-60">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <InputGroupButton
+                    variant="ghost"
+                    size="xs"
+                    className="max-w-56"
+                    aria-label="מודל ורמת ניתוח"
+                  >
+                    <SlidersHorizontal />
+                    <bdi className="truncate">
+                      {activeModelMeta?.displayName ?? 'Codex'}
+                    </bdi>{' '}
+                    · {EFFORT_LABELS[effort]}
+                  </InputGroupButton>
+                }
+              />
+              <DropdownMenuContent align="start" className="w-60">
+                {status && status.models.length > 0 && (
                   <DropdownMenuGroup>
                     <DropdownMenuLabel>מודל (Codex)</DropdownMenuLabel>
                     <DropdownMenuRadioGroup
@@ -186,20 +162,7 @@ export const AssistantComposer = memo(function AssistantComposer({
                       ))}
                     </DropdownMenuRadioGroup>
                   </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <InputGroupButton variant="ghost" size="xs">
-                    <SlidersHorizontal />
-                    <span>{EFFORT_LABELS[effort]}</span>
-                  </InputGroupButton>
-                }
-              />
-              <DropdownMenuContent align="start">
+                )}
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>רמת ניתוח</DropdownMenuLabel>
                   <DropdownMenuRadioGroup
@@ -209,13 +172,13 @@ export const AssistantComposer = memo(function AssistantComposer({
                     }
                   >
                     <DropdownMenuRadioItem value="low">
-                      נמוך (מומלץ · מהיר)
+                      נמוכה
                     </DropdownMenuRadioItem>
                     <DropdownMenuRadioItem value="medium">
-                      בינוני (מאוזן)
+                      בינונית
                     </DropdownMenuRadioItem>
                     <DropdownMenuRadioItem value="high">
-                      גבוה (מעמיק)
+                      גבוהה
                     </DropdownMenuRadioItem>
                   </DropdownMenuRadioGroup>
                 </DropdownMenuGroup>
@@ -224,11 +187,7 @@ export const AssistantComposer = memo(function AssistantComposer({
           </div>
 
           {isStreaming ? (
-            <InputGroupButton
-              variant="destructive"
-              size="xs"
-              onClick={onAbort}
-            >
+            <InputGroupButton variant="destructive" size="xs" onClick={onAbort}>
               <Square />
               <span>עצור</span>
             </InputGroupButton>

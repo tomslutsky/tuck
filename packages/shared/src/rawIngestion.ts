@@ -52,6 +52,16 @@ const isoDateStringSchema = z.union([
   z.iso.date(),
   z.iso.datetime({ offset: true, local: true }),
 ])
+
+// Israeli provider exports use currency symbols alongside ISO codes.
+export function normalizeProviderCurrency(raw: string | null | undefined) {
+  const code = (raw ?? '').trim().toUpperCase()
+  if (!code || code === '₪' || code === 'NIS') return 'ILS'
+  if (code === '$') return 'USD'
+  if (code === '€') return 'EUR'
+  return code
+}
+
 const currencyCodeSchema = z.string().trim().min(1).max(16)
 
 function buildRawIngestionSchemas(unknownKeys: 'strip' | 'reject') {

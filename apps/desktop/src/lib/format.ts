@@ -185,9 +185,12 @@ export function formatRelativeTime(
   const diffSeconds = Math.round((ts - now) / 1000)
   const abs = Math.abs(diffSeconds)
   if (abs < 45) return 'הרגע'
-  if (abs < 3600) return relativeFormatter.format(Math.round(diffSeconds / 60), 'minute')
-  if (abs < 86_400) return relativeFormatter.format(Math.round(diffSeconds / 3600), 'hour')
-  if (abs < 86_400 * 30) return relativeFormatter.format(Math.round(diffSeconds / 86_400), 'day')
+  if (abs < 3600)
+    return relativeFormatter.format(Math.round(diffSeconds / 60), 'minute')
+  if (abs < 86_400)
+    return relativeFormatter.format(Math.round(diffSeconds / 3600), 'hour')
+  if (abs < 86_400 * 30)
+    return relativeFormatter.format(Math.round(diffSeconds / 86_400), 'day')
   return dateFormatter.format(new Date(ts))
 }
 
@@ -227,7 +230,8 @@ export function stripIpcErrorPrefix(raw: string) {
 }
 
 export function formatFriendlyError(err: unknown, fallback: string) {
-  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  const raw =
+    err instanceof Error ? err.message : typeof err === 'string' ? err : ''
   const cleaned = stripIpcErrorPrefix(raw)
   if (!cleaned) return fallback
 
@@ -306,19 +310,33 @@ export function formatRate(rate: number | undefined) {
   }).format(rate)
 }
 
-export function formatCurrency(amount: number | undefined, currency = 'ILS') {
-  if (amount === undefined) return '—'
-  const sign = amount < 0 ? '-' : ''
-  const abs = Math.abs(amount)
-  const formattedNumber = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(abs)
+const wholeAmount = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const exactAmount = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+function formatMoney(
+  amount: number | undefined,
+  currency: string,
+  formatter: Intl.NumberFormat,
+) {
+  if (amount === undefined || !Number.isFinite(amount)) return '—'
+  const digits = formatter.format(Math.abs(amount))
+  const sign = amount < 0 && digits !== '0' && digits !== '0.00' ? '-' : ''
   const symbol = CURRENCY_SYMBOLS[currency]
-  if (symbol) {
-    return `${sign}${symbol}${formattedNumber}`
-  }
-  return `${sign}${formattedNumber} ${currency}`
+  return symbol ? `${sign}${symbol}${digits}` : `${sign}${digits} ${currency}`
+}
+
+export function formatWholeCurrency(
+  amount: number | undefined,
+  currency = 'ILS',
+) {
+  return formatMoney(amount, currency, wholeAmount)
+}
+
+export function formatCurrency(amount: number | undefined, currency = 'ILS') {
+  return formatMoney(amount, currency, exactAmount)
 }
 
 export function formatSignedCurrency(
@@ -341,6 +359,7 @@ export function formatShortDate(iso: string | undefined) {
     day: '2-digit',
     month: '2-digit',
     year: '2-digit',
+    timeZone: 'Asia/Jerusalem',
   }).format(date)
 }
 
