@@ -1,5 +1,7 @@
 {
   "name": "@famfin/desktop",
+  "description": "FamFin local-first household finance desktop application",
+  "author": "FamFin",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,6 +11,7 @@
     "build:electron": "node scripts/build-electron.mjs",
     "build:renderer": "vite build",
     "build": "npm run typecheck && npm run build:renderer && npm run build:electron",
+    "package:mac": "npm run build && electron-builder --mac dmg --arm64",
     "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "start": "electron ."
   },
@@ -27,8 +30,10 @@
     "@trpc/client": "^11.37.2",
     "@trpc/server": "^11.37.2",
     "@trpc/tanstack-react-query": "^11.37.2",
+    "better-sqlite3": "^13.2.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "israeli-bank-scrapers": "^6.13.3",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -46,7 +51,8 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "electron": "^35.1.5",
+    "electron": "35.7.5",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.25.2",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.0"
