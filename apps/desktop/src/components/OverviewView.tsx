@@ -27,6 +27,7 @@ import {
   useAccounts,
   useIbkrConnection,
   useMonthlyCashFlow,
+  useNetWealthBreakdown,
   usePensionOverview,
   usePortfolioOverview,
 } from '~/lib/trpc'
@@ -84,12 +85,16 @@ const WEALTH_THEME: Record<WealthKey, { light: string; dark: string }> = {
 function WealthSummary({
   groups,
   total,
+  netEstimate,
   accessible,
+  equityVestedNet,
   partial,
 }: {
   groups: WealthGroup[]
   total?: number
+  netEstimate?: number
   accessible?: number
+  equityVestedNet?: number
   partial: boolean
 }) {
   const [highlight, setHighlight] = useState<WealthKey | null>(null)
@@ -191,6 +196,16 @@ function WealthSummary({
                   חלוקת היתרות החיוביות
                 </span>
               )}
+              {netEstimate !== undefined &&
+                total !== undefined &&
+                Math.abs(total - netEstimate) >= 1 && (
+                  <span className="text-[11px] text-muted-foreground">
+                    נטו אחרי מס{' '}
+                    <bdi dir="ltr" className="font-medium tabular-nums">
+                      {formatWholeCurrency(netEstimate)}
+                    </bdi>
+                  </span>
+                )}
             </div>
           </>
         ) : (
@@ -204,6 +219,16 @@ function WealthSummary({
             >
               {formatted}
             </bdi>
+            {netEstimate !== undefined &&
+              total !== undefined &&
+              Math.abs(total - netEstimate) >= 1 && (
+                <span className="text-xs text-muted-foreground">
+                  הערכה אחרי מס:{' '}
+                  <bdi dir="ltr" className="font-medium tabular-nums">
+                    {formatWholeCurrency(netEstimate)}
+                  </bdi>
+                </span>
+              )}
           </>
         )}
       </div>
@@ -227,6 +252,17 @@ function WealthSummary({
                 {formatWholeCurrency(accessible)}
               </bdi>
             </div>
+          )}
+          {equityVestedNet !== undefined && equityVestedNet > 0 && (
+            <Link
+              to="/equity"
+              className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 border-b pb-2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <span>+ מניות עובדים שהבשילו (נטו משוער)</span>
+              <bdi dir="ltr" className="font-medium tabular-nums">
+                {formatWholeCurrency(equityVestedNet)}
+              </bdi>
+            </Link>
           )}
           {groups.map(({ key, label, amount, to, locked }) => {
             const hasPositiveAmount = amount !== undefined && amount > 0
@@ -286,6 +322,7 @@ export function OverviewView() {
   const broker = usePortfolioOverview()
   const funds = usePensionOverview()
   const flow = useMonthlyCashFlow()
+  const { data: netWealth } = useNetWealthBreakdown()
   const { data: connection } = useIbkrConnection()
   const accounts = bank.data
   const portfolio = broker.data
@@ -412,7 +449,15 @@ export function OverviewView() {
             <WealthSummary
               groups={groups}
               total={hasWealth ? total : undefined}
+              netEstimate={
+                hasWealth && netWealth
+                  ? total -
+                    netWealth.brokerage.estimatedTaxIls -
+                    netWealth.pension.gemelEstimatedTaxIls
+                  : undefined
+              }
               accessible={hasWealth ? accessible : undefined}
+              equityVestedNet={netWealth?.equity.totalVestedNetIls}
               partial={missing}
             />
           </div>

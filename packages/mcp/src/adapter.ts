@@ -1,6 +1,8 @@
 import {
+  compareScenarios,
   computeSyncPlan,
   getMonthlyCashFlow,
+  getNetWealthBreakdown,
   getPensionOverview,
   getPortfolioOverview,
   listAccounts,
@@ -9,11 +11,17 @@ import {
 import type {
   AccountSummaryDto,
   CashflowEarmarkDto,
+  CompareScenariosInput,
   MonthlyCashFlowDto,
+  NetWealthBreakdownDto,
+  NetWealthInput,
   PensionOverviewDto,
   PortfolioOverviewDto,
   RunQueryFn,
+  ScenarioComparisonDto,
+  ScenarioDto,
   TransactionItemDto,
+  UpsertScenarioInput,
 } from '@famfin/backend'
 import type { RawIngestionProvider } from '@famfin/shared'
 
@@ -250,8 +258,37 @@ export interface HouseholdOverviewResult {
   caveats: Array<string>
 }
 
+export interface SanitizedNetWealthDto
+  extends Omit<NetWealthBreakdownDto, 'brokerage' | 'equity' | 'pension'> {
+  brokerage: Omit<NetWealthBreakdownDto['brokerage'], 'positions'> & {
+    positions: Array<
+      Omit<
+        NetWealthBreakdownDto['brokerage']['positions'][number],
+        'id' | 'accountNumber'
+      > & { accountAlias: string }
+    >
+  }
+  equity: Omit<NetWealthBreakdownDto['equity'], 'grants'> & {
+    grants: Array<
+      Omit<NetWealthBreakdownDto['equity']['grants'][number], 'id' | 'grantId'> & {
+        grantAlias: string
+      }
+    >
+  }
+  pension: Omit<NetWealthBreakdownDto['pension'], 'accounts'> & {
+    accounts: Array<
+      Omit<
+        NetWealthBreakdownDto['pension']['accounts'][number],
+        'id' | 'accountKey'
+      > & { policyAlias: string }
+    >
+  }
+}
+
 export interface FamFinReadAdapter {
   getHouseholdOverview: () => HouseholdOverviewResult
+  getNetWealth: (input?: NetWealthInput) => SanitizedNetWealthDto
+  compareScenarios: (input?: CompareScenariosInput) => ScenarioComparisonDto
   getMonthlyCashFlow: (month?: string) => SanitizedMonthlyCashFlowDto
   listAccounts: () => Array<SanitizedAccountDto>
   listEarmarks: () => Array<SanitizedEarmarkDto>
@@ -260,6 +297,14 @@ export interface FamFinReadAdapter {
   searchTransactions: (
     filter: SearchTransactionsFilter,
   ) => SearchTransactionsResult
+}
+
+export interface FamFinScenarioWriteAdapter {
+  upsertScenario: (input: UpsertScenarioInput) => ScenarioDto
+  deleteScenario: (input: { id?: string; name?: string }) => {
+    deleted: boolean
+    id?: string
+  }
 }
 
 function buildFxLookup(portfolio: PortfolioOverviewDto) {
@@ -500,6 +545,53 @@ export function createBackendReadAdapter(
           recentBatchCount: portfolio.recentBatches.length,
         },
         caveats,
+      }
+    },
+
+    getNetWealth(input) {
+      const raw = runQuery(getNetWealthBreakdown, input ?? {})
+      const brokerageAlias = createAliasMap('brokerage')
+      const grantAlias = createAliasMap('grant')
+      const policyAlias = createAliasMap('policy')
+
+      return {
+        ...raw,
+        brokerage: {
+          ...raw.brokerage,
+          positions: raw.brokerage.positions.map(
+            ({ id: _id, accountNumber, ...pos }) => ({
+              ...pos,
+              accountAlias: brokerageAlias(`${pos.provider}:${accountNumber}`),
+            }),
+          ),
+        },
+        equity: {
+          ...raw.equity,
+          grants: raw.equity.grants.map(({ id: _id, grantId, ...g }) => ({
+            ...g,
+            grantAlias: grantAlias(grantId),
+          })),
+        },
+        pension: {
+          ...raw.pension,
+          accounts: raw.pension.accounts.map(
+            ({ id: _id, accountKey, ...acc }) => ({
+              ...acc,
+              policyAlias: policyAlias(accountKey),
+            }),
+          ),
+        },
+      }
+    },
+
+    compareScenarios(input) {
+      const result = runQuery(compareScenarios, input ?? {})
+      return {
+        ...result,
+        scenarios: result.scenarios.map((s) => ({
+          ...s,
+          notes: s.notes ? redactSensitiveText(s.notes) : null,
+        })),
       }
     },
 

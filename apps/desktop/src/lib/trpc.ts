@@ -13,10 +13,16 @@ import type {
   AccountSummaryDto,
   AppRouter,
   CategoryRuleDto,
+  CompareScenariosInput,
   IbkrConnectionDto,
   MonthlyCashFlowDto,
   MonthlySpendingSummaryDto,
+  NetWealthBreakdownDto,
+  NetWealthInput,
   PensionOverviewDto,
+  PlanningProfileDto,
+  ScenarioComparisonDto,
+  ScenarioDto,
   TransactionItemDto,
   TransactionPageCursor,
 } from '@famfin/backend'
@@ -164,6 +170,12 @@ export const backendKeys = {
   monthlyCashFlow: (month?: string) =>
     ['backend', 'monthlyCashFlow', month ?? 'current'] as const,
   cashflowEarmarks: ['backend', 'cashflowEarmarks'] as const,
+  planningProfile: ['backend', 'planningProfile'] as const,
+  netWealth: (params?: NetWealthInput) =>
+    ['backend', 'netWealth', params ?? {}] as const,
+  scenarios: ['backend', 'scenarios'] as const,
+  scenarioComparison: (params?: CompareScenariosInput) =>
+    ['backend', 'scenarioComparison', params ?? {}] as const,
   assistantThreads: ['backend', 'assistantThreads'] as const,
   assistantThread: (threadId: string) =>
     ['backend', 'assistantThread', threadId] as const,
@@ -336,6 +348,62 @@ export function useCashflowEarmarks() {
     queryKey: backendKeys.cashflowEarmarks,
     queryFn: () => trpc.cashflow.listEarmarks.query(),
     staleTime: Infinity,
+  })
+}
+
+export function usePlanningProfile() {
+  return useQuery<PlanningProfileDto>({
+    queryKey: backendKeys.planningProfile,
+    queryFn: () => trpc.planning.getProfile.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useUpdatePlanningProfile() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.planning.updateProfile.mutate>[0],
+    ) => trpc.planning.updateProfile.mutate(input),
+  })
+}
+
+export function useNetWealthBreakdown(params?: NetWealthInput) {
+  return useQuery<NetWealthBreakdownDto>({
+    queryKey: backendKeys.netWealth(params),
+    queryFn: () => trpc.planning.getNetWealth.query(params),
+    staleTime: Infinity,
+  })
+}
+
+export function useScenarios() {
+  return useQuery<Array<ScenarioDto>>({
+    queryKey: backendKeys.scenarios,
+    queryFn: () => trpc.planning.listScenarios.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useScenarioComparison(params?: CompareScenariosInput) {
+  return useQuery<ScenarioComparisonDto>({
+    queryKey: backendKeys.scenarioComparison(params),
+    queryFn: () => trpc.planning.compareScenarios.query(params),
+    staleTime: Infinity,
+  })
+}
+
+export function useUpsertScenario() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.planning.upsertScenario.mutate>[0],
+    ) => trpc.planning.upsertScenario.mutate(input),
+  })
+}
+
+export function useDeleteScenario() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.planning.deleteScenario.mutate>[0],
+    ) => trpc.planning.deleteScenario.mutate(input),
   })
 }
 

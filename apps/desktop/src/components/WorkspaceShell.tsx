@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
   ArrowLeftRight,
@@ -7,6 +7,7 @@ import {
   Landmark,
   LayoutDashboard,
   RefreshCw,
+  Scale,
   Settings,
   Shield,
   Sparkles,
@@ -92,6 +93,7 @@ const groups = [
       { to: '/investments', label: 'השקעות', icon: TrendingUp },
       { to: '/equity', label: 'מניות עובדים', icon: Award },
       { to: '/pension', label: 'פנסיה וגמל', icon: Shield },
+      { to: '/scenarios', label: 'השוואות', icon: Scale },
     ],
   },
   {
@@ -127,6 +129,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       .find(({ to }) => to === current)?.label ?? 'FamFin'
   const reserveTrafficLights = useMacTrafficLightsInset()
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const handleCloseAssistant = useCallback(() => setAssistantOpen(false), [])
+  const viewContext = useMemo(
+    () => ({ pathname, pageLabel, activeMonth }),
+    [pathname, pageLabel, activeMonth],
+  )
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -244,13 +251,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
       <AssistantPanel
         open={assistantOpen}
-        onClose={() => setAssistantOpen(false)}
+        onClose={handleCloseAssistant}
         reserveTrafficLights={reserveTrafficLights}
-        viewContext={{
-          pathname,
-          pageLabel,
-          activeMonth,
-        }}
+        viewContext={viewContext}
       />
     </SidebarProvider>
   )

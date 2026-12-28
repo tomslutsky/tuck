@@ -726,6 +726,7 @@ function persistEquityBatchImpl(
             grant.section102LockupDate ?? existingGrant.section102LockupDate,
           trusteeName: grant.trusteeName ?? existingGrant.trusteeName,
           notes: grant.notes ?? existingGrant.notes,
+          // Preserve user-supplied Section 102 grantPriceMinor / grantPriceCurrency on re-import.
           lastBatchId: batchRowId,
           updatedAt: now,
         })
@@ -1063,6 +1064,8 @@ export const upsertEquityGrant = defineMutation(
     ctx,
     input: EquityGrantInput & {
       provider?: 'schwab' | 'trustee'
+      grantPrice?: number | null
+      grantPriceCurrency?: string | null
       tranches?: Array<EquityVestingTrancheInput>
     },
   ) => {
@@ -1078,6 +1081,19 @@ export const upsertEquityGrant = defineMutation(
       )
       .get()
 
+    const nextGrantPriceMinor =
+      input.grantPrice === undefined
+        ? (existing?.grantPriceMinor ?? null)
+        : input.grantPrice === null
+          ? null
+          : toMinorUnits(input.grantPrice)
+    const nextGrantPriceCurrency =
+      input.grantPriceCurrency === undefined
+        ? (existing?.grantPriceCurrency ?? null)
+        : input.grantPriceCurrency === null
+          ? null
+          : input.grantPriceCurrency.trim().toUpperCase() || null
+
     let grantRowId: string
     if (existing) {
       ctx.db
@@ -1090,6 +1106,8 @@ export const upsertEquityGrant = defineMutation(
           vestedShares: input.vestedShares,
           unvestedShares: input.unvestedShares,
           soldShares: input.soldShares,
+          grantPriceMinor: nextGrantPriceMinor,
+          grantPriceCurrency: nextGrantPriceCurrency,
           section102LockupDate:
             input.section102LockupDate ?? existing.section102LockupDate,
           trusteeName: input.trusteeName ?? existing.trusteeName,
@@ -1115,6 +1133,8 @@ export const upsertEquityGrant = defineMutation(
           vestedShares: input.vestedShares,
           unvestedShares: input.unvestedShares,
           soldShares: input.soldShares,
+          grantPriceMinor: nextGrantPriceMinor,
+          grantPriceCurrency: nextGrantPriceCurrency,
           section102LockupDate: input.section102LockupDate ?? null,
           trusteeName: input.trusteeName ?? null,
           notes: input.notes ?? null,
@@ -1396,13 +1416,19 @@ export const getPortfolioOverview = defineQuery((ctx) => {
     .select()
     .from(fxRateSnapshots)
     .where(eq(fxRateSnapshots.householdId, ctx.householdId))
+    .orderBy(desc(fxRateSnapshots.reportDate), desc(fxRateSnapshots.updatedAt))
     .all()
   const globalFx = ctx.db
     .select()
     .from(fxRateSnapshots)
     .where(isNull(fxRateSnapshots.householdId))
+    .orderBy(desc(fxRateSnapshots.reportDate), desc(fxRateSnapshots.updatedAt))
     .all()
-  const allFx = [...householdFx, ...globalFx]
+  const allFx = [...householdFx, ...globalFx].sort((a, b) => {
+    const byDate = b.reportDate.localeCompare(a.reportDate)
+    if (byDate !== 0) return byDate
+    return b.updatedAt - a.updatedAt
+  })
   const fxRates = allFx
     .filter((fx) => fx.provider !== 'yahoo')
     .map((fx) => ({
@@ -1472,6 +1498,8 @@ export const getPortfolioOverview = defineQuery((ctx) => {
       vestedShares: g.vestedShares,
       unvestedShares: g.unvestedShares,
       soldShares: g.soldShares,
+      grantPrice: fromOptionalMinorUnits(g.grantPriceMinor),
+      grantPriceCurrency: g.grantPriceCurrency ?? undefined,
       section102LockupDate: g.section102LockupDate ?? undefined,
       trusteeName: g.trusteeName ?? undefined,
       notes: g.notes ?? undefined,

@@ -1,7 +1,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createLocalBackend, createReadOnlyBackend } from '@famfin/backend'
+import {
+  createLocalBackend,
+  createReadOnlyBackend,
+  createScenarioScopedBackend,
+} from '@famfin/backend'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -130,9 +134,11 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       const { tools } = await client.listTools()
       const toolNames = tools.map((t) => t.name).sort()
       expect(toolNames).toEqual([
+        'compare_scenarios',
         'get_household_overview',
         'get_investments_and_equity',
         'get_monthly_cashflow',
+        'get_net_wealth',
         'get_pension_overview',
         'list_accounts',
         'list_earmarks',
@@ -163,6 +169,8 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
           startDate: '2026-11-01',
           endDate: '2026-11-30',
         }),
+        callJson('get_net_wealth', { asOfDate: '2026-11-15' }),
+        callJson('compare_scenarios', { asOfDate: '2026-11-15' }),
       ])
 
       const combinedOutput = allCalls.map((c) => c.raw).join('\n')
@@ -197,6 +205,71 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       await client.close()
       await server.close()
       readOnly.close()
+    }
+  })
+
+  it('exposes scoped scenario write tools only when scenarioWriter is provided', async () => {
+    const dbPath = await createSeededTempDb()
+    const scoped = createScenarioScopedBackend({ dbPath })
+    const adapter = createBackendReadAdapter(scoped.runQuery)
+    const server = createFamFinMcpServer(adapter, {
+      scenarioWriter: {
+        upsertScenario: scoped.upsertScenario,
+        deleteScenario: scoped.deleteScenario,
+      },
+    })
+
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test-client-rw', version: '1.0.0' })
+
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ])
+
+    try {
+      const { tools } = await client.listTools()
+      const names = tools.map((t) => t.name)
+      expect(names).toContain('upsert_scenario')
+      expect(names).toContain('delete_scenario')
+
+      const upsertedRes = await client.callTool({
+        name: 'upsert_scenario',
+        arguments: {
+          name: 'דירה לדוגמה',
+          kind: 'rental',
+          params: { version: 1, monthlyRentDeltaIls: 1300, oneOffMoveCostIls: 6000 },
+        },
+      })
+      const upserted = JSON.parse(
+        (upsertedRes.content as Array<{ text: string }>)[0].text,
+      )
+      expect(upserted.name).toBe('דירה לדוגמה')
+      expect(upserted.createdBy).toBe('assistant')
+
+      const cmpRes = await client.callTool({
+        name: 'compare_scenarios',
+        arguments: { asOfDate: '2026-11-15' },
+      })
+      const cmp = JSON.parse(
+        (cmpRes.content as Array<{ text: string }>)[0].text,
+      )
+      expect(cmp.scenarios).toHaveLength(1)
+      expect(cmp.scenarios[0].name).toBe('דירה לדוגמה')
+
+      const delRes = await client.callTool({
+        name: 'delete_scenario',
+        arguments: { id: upserted.id },
+      })
+      const del = JSON.parse(
+        (delRes.content as Array<{ text: string }>)[0].text,
+      )
+      expect(del.deleted).toBe(true)
+    } finally {
+      await client.close()
+      await server.close()
+      scoped.close()
     }
   })
 })

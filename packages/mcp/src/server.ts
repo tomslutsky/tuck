@@ -1,7 +1,11 @@
+import { scenarioParamsSchema } from '@famfin/backend'
 import { rawIngestionProviderSchema } from '@famfin/shared'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import type { FamFinReadAdapter } from './adapter.ts'
+import type {
+  FamFinReadAdapter,
+  FamFinScenarioWriteAdapter,
+} from './adapter.ts'
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -21,7 +25,15 @@ function jsonResult(data: unknown) {
   }
 }
 
-export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
+export interface CreateFamFinMcpServerOptions {
+  /** Optional scoped writer for trial scenarios ONLY (enabled only for local desktop assistant). */
+  scenarioWriter?: FamFinScenarioWriteAdapter
+}
+
+export function createFamFinMcpServer(
+  adapter: FamFinReadAdapter,
+  options: CreateFamFinMcpServerOptions = {},
+) {
   const server = new McpServer(
     {
       name: 'famfin',
@@ -44,6 +56,71 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async () => jsonResult(adapter.getHouseholdOverview()),
+  )
+
+  server.registerTool(
+    'get_net_wealth',
+    {
+      title: 'Net-of-Tax Wealth & Liquidity Breakdown',
+      description:
+        'Returns deterministic after-tax ILS wealth breakdown applying Israeli tax rules (Section 102 RSU grant-price marginal/capital-gains split, already-withheld RSU check, IBKR 25% capital gains with portfolio loss offsetting, tax-free Keren Hishtalmut at 6-year liquidity date, and Gemel LeHashkaa effective tax) plus optional USD/ILS or employer-stock stress shocks.',
+      inputSchema: {
+        asOfDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format')
+          .optional()
+          .describe('Optional reference date (YYYY-MM-DD, Asia/Jerusalem).'),
+        usdIlsShockPct: z
+          .number()
+          .min(-90)
+          .max(200)
+          .optional()
+          .describe('Optional % shock to USD/ILS rate (e.g. -10 for -10%).'),
+        employerStockShockPct: z
+          .number()
+          .min(-95)
+          .max(300)
+          .optional()
+          .describe('Optional % shock to employer stock price (e.g. -30 for -30%).'),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => jsonResult(adapter.getNetWealth(args)),
+  )
+
+  server.registerTool(
+    'compare_scenarios',
+    {
+      title: 'Compare Financial Scenarios & Projections',
+      description:
+        'Runs the deterministic projection engine comparing Baseline ("להישאר") against all saved trial scenarios (plus an optional ad-hoc scenario without saving). Returns 90-day dated cash-floor checks, 1y/3y/5y net-of-tax liquid wealth, optional ad-hoc targetAmountIls milestone, max-rent guidance, and optional FX/stock stress shocks.',
+      inputSchema: {
+        asOfDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
+        horizonMonths: z.number().int().min(12).max(84).optional(),
+        annualRealReturnPct: z.number().min(-10).max(20).optional(),
+        usdIlsShockPct: z.number().min(-90).max(200).optional(),
+        employerStockShockPct: z.number().min(-95).max(300).optional(),
+        includeFutureRsuVesting: z.boolean().optional(),
+        targetAmountIls: z
+          .number()
+          .min(0)
+          .optional()
+          .describe('Optional ad-hoc liquid wealth target in ILS (e.g. 600000).'),
+        adHocScenario: z
+          .object({
+            name: z.string().min(1).max(100),
+            kind: z.enum(['rental', 'custom']).optional(),
+            params: scenarioParamsSchema,
+          })
+          .optional()
+          .describe('Optional unsaved trial scenario to evaluate alongside Baseline.'),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => jsonResult(adapter.compareScenarios(args)),
   )
 
   server.registerTool(
@@ -176,6 +253,64 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
     },
     async (args) => jsonResult(adapter.searchTransactions(args)),
   )
+
+  if (options.scenarioWriter) {
+    const writer = options.scenarioWriter
+
+    server.registerTool(
+      'upsert_scenario',
+      {
+        title: 'Create or Update Trial Scenario',
+        description:
+          'Creates or updates a saved trial scenario in FamFin (e.g. a rental apartment option or temporary investment pause) so it appears side-by-side in the Comparisons screen. Matches by `id` or exact `name`. Never modifies real accounts, transactions, or settings.',
+        inputSchema: {
+          id: z.string().min(1).optional(),
+          name: z
+            .string()
+            .trim()
+            .min(1)
+            .max(100)
+            .describe('Clear Hebrew or English name, e.g. "דירה ברמת גן — 8,500 ₪".'),
+          kind: z.enum(['rental', 'custom']).optional(),
+          notes: z.string().max(500).nullable().optional(),
+          params: scenarioParamsSchema,
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async (args) =>
+        jsonResult(
+          writer.upsertScenario({
+            ...args,
+            createdBy: 'assistant',
+          }),
+        ),
+    )
+
+    server.registerTool(
+      'delete_scenario',
+      {
+        title: 'Delete Trial Scenario',
+        description:
+          'Deletes a saved trial scenario by `id` or exact `name`. Never affects real household financial data.',
+        inputSchema: {
+          id: z.string().min(1).optional(),
+          name: z.string().trim().min(1).max(100).optional(),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async (args) => jsonResult(writer.deleteScenario(args)),
+    )
+  }
 
   return server
 }

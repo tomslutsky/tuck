@@ -64,10 +64,22 @@ import {
   persistPensionPayload,
   uploadMaslekaXmls,
 } from './pension.ts'
+import {
+  compareScenarios,
+  deleteScenario,
+  listScenarios,
+  scenarioParamsSchema,
+  upsertScenario,
+} from './projections.ts'
 import { ingestRawBankPayload } from './reconciliation.ts'
 import { parseXlsxTable } from './schwabXlsx.ts'
 import { endpoint, revisionSubscription, router } from './server.ts'
 import { computeSyncPlan } from './syncPlan.ts'
+import {
+  getNetWealthBreakdown,
+  getPlanningProfile,
+  updatePlanningProfile,
+} from './wealthTax.ts'
 import type { FamfinBatchKind } from '@famfin/shared'
 import type { BackendContext, EndpointContext } from './server.ts'
 
@@ -434,6 +446,8 @@ export const appRouter = router({
           vestedShares: z.number(),
           unvestedShares: z.number(),
           soldShares: z.number(),
+          grantPrice: z.number().min(0).nullable().optional(),
+          grantPriceCurrency: z.string().max(8).nullable().optional(),
           section102LockupDate: z.string().optional(),
           trusteeName: z.string().optional(),
           notes: z.string().optional(),
@@ -496,6 +510,85 @@ export const appRouter = router({
         }),
       )
       .mutation(({ ctx, input }) => ctx.runMutation(uploadMaslekaXmls, input)),
+  }),
+
+  planning: router({
+    getProfile: endpoint.query(({ ctx }) => ctx.runQuery(getPlanningProfile)),
+
+    updateProfile: endpoint
+      .input(
+        z.object({
+          marginalTaxRatePct: z.number().min(0).max(70).optional(),
+          includeSurtax: z.boolean().optional(),
+          capitalGainsTaxRatePct: z.number().min(0).max(60).optional(),
+          gemelEffectiveTaxRatePct: z.number().min(0).max(50).optional(),
+          currentMonthlyRent: z.number().min(0).nullable().optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(updatePlanningProfile, input),
+      ),
+
+    getNetWealth: endpoint
+      .input(
+        z
+          .object({
+            asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            usdIlsShockPct: z.number().min(-90).max(200).optional(),
+            employerStockShockPct: z.number().min(-95).max(300).optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) =>
+        ctx.runQuery(getNetWealthBreakdown, input ?? {}),
+      ),
+
+    listScenarios: endpoint.query(({ ctx }) => ctx.runQuery(listScenarios)),
+
+    upsertScenario: endpoint
+      .input(
+        z.object({
+          id: z.string().min(1).optional(),
+          name: z.string().trim().min(1).max(100),
+          kind: z.enum(['rental', 'custom']).optional(),
+          notes: z.string().max(500).nullable().optional(),
+          params: scenarioParamsSchema,
+          createdBy: z.enum(['user', 'assistant']).optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(upsertScenario, input)),
+
+    deleteScenario: endpoint
+      .input(
+        z.object({
+          id: z.string().min(1).optional(),
+          name: z.string().trim().min(1).max(100).optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(deleteScenario, input)),
+
+    compareScenarios: endpoint
+      .input(
+        z
+          .object({
+            asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            horizonMonths: z.number().int().min(12).max(84).optional(),
+            annualRealReturnPct: z.number().min(-10).max(20).optional(),
+            usdIlsShockPct: z.number().min(-90).max(200).optional(),
+            employerStockShockPct: z.number().min(-95).max(300).optional(),
+            includeFutureRsuVesting: z.boolean().optional(),
+            targetAmountIls: z.number().min(0).optional(),
+            adHocScenario: z
+              .object({
+                name: z.string().min(1).max(100),
+                kind: z.enum(['rental', 'custom']).optional(),
+                params: scenarioParamsSchema,
+              })
+              .optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) => ctx.runQuery(compareScenarios, input ?? {})),
   }),
 
   sync: router({

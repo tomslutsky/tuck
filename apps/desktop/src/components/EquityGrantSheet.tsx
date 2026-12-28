@@ -61,6 +61,8 @@ export interface EditableEquityGrant {
   vestedShares: number
   unvestedShares: number
   soldShares: number
+  grantPrice?: number
+  grantPriceCurrency?: string
   section102LockupDate?: string
   trusteeName?: string
   notes?: string
@@ -133,6 +135,15 @@ const equityGrantFormSchema = z.object({
   vestedShares: nonNegativeNumberString,
   unvestedShares: nonNegativeNumberString,
   soldShares: nonNegativeNumberString,
+  grantPrice: z
+    .string()
+    .trim()
+    .refine((val) => {
+      if (val === '') return true
+      const num = Number(val)
+      return Number.isFinite(num) && num >= 0
+    }, 'יש להזין מחיר חיובי או להשאיר ריק'),
+  grantPriceCurrency: z.string().trim().max(8, 'עד 8 תווים'),
   section102LockupDate: optionalIsoDate,
   trusteeName: z.string().trim().max(120, 'עד 120 תווים'),
   notes: z.string().trim().max(500, 'עד 500 תווים'),
@@ -200,6 +211,9 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
       vestedShares: grant ? String(grant.vestedShares) : '0',
       unvestedShares: grant ? String(grant.unvestedShares) : '0',
       soldShares: grant ? String(grant.soldShares) : '0',
+      grantPrice:
+        grant?.grantPrice !== undefined ? String(grant.grantPrice) : '',
+      grantPriceCurrency: grant?.grantPriceCurrency ?? 'USD',
       section102LockupDate: grant?.section102LockupDate ?? '',
       trusteeName: grant?.trusteeName ?? '',
       notes: grant?.notes ?? '',
@@ -260,6 +274,12 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
           vestedShares: Number(value.vestedShares),
           unvestedShares: Number(value.unvestedShares),
           soldShares: Number(value.soldShares),
+          grantPrice:
+            value.grantPrice.trim() === '' ? null : Number(value.grantPrice),
+          grantPriceCurrency:
+            value.grantPrice.trim() === ''
+              ? null
+              : value.grantPriceCurrency.trim().toUpperCase() || 'USD',
           section102LockupDate: value.section102LockupDate.trim() || undefined,
           trusteeName: value.trusteeName.trim() || undefined,
           notes: value.notes.trim() || undefined,
@@ -462,6 +482,59 @@ function EquityGrantForm({ grant, onSaved }: EquityGrantFormProps) {
                 )
               }}
             />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <form.Field
+                name="grantPrice"
+                children={(field) => {
+                  const isInvalid =
+                    field.state.meta.isTouched && !field.state.meta.isValid
+                  return (
+                    <Field data-invalid={isInvalid || undefined}>
+                      <FieldLabel htmlFor={field.name}>
+                        מחיר הענקה למניה (סעיף 102)
+                      </FieldLabel>
+                      <Input
+                        id={field.name}
+                        type="number"
+                        step="any"
+                        min="0"
+                        dir="ltr"
+                        className="tabular-nums"
+                        placeholder="ממוצע 30 יום בהענקה"
+                        value={field.state.value}
+                        onBlur={field.handleBlur}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                        aria-invalid={isInvalid || undefined}
+                      />
+                      <FieldDescription>
+                        אופציונלי — לחישוב מס פירותי מול רווח הון (25%).
+                      </FieldDescription>
+                      {isInvalid && (
+                        <FieldError errors={field.state.meta.errors} />
+                      )}
+                    </Field>
+                  )
+                }}
+              />
+
+              <form.Field
+                name="grantPriceCurrency"
+                children={(field) => (
+                  <Field>
+                    <FieldLabel htmlFor={field.name}>מטבע מחיר הענקה</FieldLabel>
+                    <Input
+                      id={field.name}
+                      dir="ltr"
+                      placeholder="USD"
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                    />
+                  </Field>
+                )}
+              />
+            </div>
 
             <Separator />
 

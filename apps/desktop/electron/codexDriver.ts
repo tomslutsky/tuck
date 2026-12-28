@@ -20,13 +20,14 @@ export type { LocalAgentDriver }
 const execFileAsync = promisify(execFile)
 
 export const FAMFIN_DEVELOPER_INSTRUCTIONS = [
-  'You are FamFin Assistant, a read-only personal household finance analyst embedded inside the FamFin desktop app.',
+  'You are FamFin Assistant, a personal household finance analyst embedded inside the FamFin desktop app.',
   'Rules:',
   '- Always query real household data via the `famfin` MCP tools before answering financial questions; never fabricate numbers.',
+  '- Use `get_net_wealth` for after-tax wealth & liquidity questions and `compare_scenarios` for deterministic projections (90-day cash floor, 5-year liquid wealth, stress tests, and max-rent guidance). Never do mental math when a deterministic tool exists.',
   '- Reply in concise, well-structured Hebrew (using clean Markdown headings, bullet lists, and tables when comparing numbers) unless the user writes in English.',
   '- Keep ILS/USD amounts, dates, and signs unambiguous.',
   '- Respect FamFin financial rules: exclude unvested RSUs from current wealth, separate transfers/settlements and one-offs from operating monthly spending, and cite data freshness or caveats when relevant.',
-  '- You are strictly read-only. Never claim to modify accounts, transactions, or settings, and never attempt shell or filesystem operations.',
+  '- Real financial records (accounts, transactions, investments, pension, settings) are strictly read-only. You may ONLY create, update, or delete hypothetical trial scenarios via `upsert_scenario` and `delete_scenario` when the user explores options or asks to compare alternatives. Never attempt shell or filesystem operations.',
 ].join('\n')
 
 function tomlString(value: string) {
@@ -141,7 +142,6 @@ export function mapAppServerNotification(
         : typeof item.text === 'string'
           ? item.text
           : ''
-      if (!summary && !isDone) return null
       return {
         type: 'reasoning',
         runId,
@@ -485,7 +485,12 @@ export function createCodexCliDriver(
 
       const cwd = ensureSandboxDir()
       const mcpCommand = options.useElectronAsNode ? process.execPath : 'node'
-      const mcpArgs = [options.mcpEntrypoint, '--db', options.dbPath]
+      const mcpArgs = [
+        options.mcpEntrypoint,
+        '--db',
+        options.dbPath,
+        '--allow-scenario-writes',
+      ]
       const mcpArgsToml = `[${mcpArgs.map(tomlString).join(', ')}]`
 
       const args: Array<string> = [
@@ -774,6 +779,7 @@ export function createCodexCliDriver(
           approvalPolicy: 'never',
           model: input.model ?? null,
           effort: input.effort ?? null,
+          summary: 'auto',
         })
           .then((res) => {
             if (res?.turn?.id) {

@@ -371,6 +371,9 @@ export const equityGrants = sqliteTable(
     vestedShares: real('vested_shares').notNull(),
     unvestedShares: real('unvested_shares').notNull(),
     soldShares: real('sold_shares').notNull(),
+    /** Optional 30-day avg FMV / grant price per share in minor units (Israeli Section 102 ordinary income basis). */
+    grantPriceMinor: integer('grant_price_minor'),
+    grantPriceCurrency: text('grant_price_currency'),
     section102LockupDate: text('section102_lockup_date'),
     trusteeName: text('trustee_name'),
     notes: text('notes'),
@@ -514,6 +517,55 @@ export const cashflowSettings = sqliteTable('cashflow_settings', {
   categoryTargetsJson: text('category_targets_json').notNull().default('{}'),
   updatedAt: integer('updated_at').notNull(),
 })
+
+export const planningProfile = sqliteTable('planning_profile', {
+  householdId: text('household_id')
+    .primaryKey()
+    .references(() => households.id, { onDelete: 'cascade' }),
+  /** Marginal income tax rate (%) for Section 102 ordinary portion & early-sale RSUs. */
+  marginalTaxRatePct: real('marginal_tax_rate_pct').notNull().default(47),
+  /** Whether to include Israeli surtax (מס יסף: +3% ordinary / +5% capital gains per 2025 Amendment 277). */
+  includeSurtax: integer('include_surtax', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  /** Capital gains tax rate (%) for Section 102 gains & IBKR unrealized gains. */
+  capitalGainsTaxRatePct: real('capital_gains_tax_rate_pct')
+    .notNull()
+    .default(25),
+  /** Effective tax rate (%) applied to Gemel LeHashkaa balances (Masleka XML omits cost basis). */
+  gemelEffectiveTaxRatePct: real('gemel_effective_tax_rate_pct')
+    .notNull()
+    .default(10),
+  /** Optional baseline monthly rent (minor units) for absolute-rent rental comparisons. */
+  currentMonthlyRentMinor: integer('current_monthly_rent_minor'),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+export const scenarios = sqliteTable(
+  'scenarios',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** 'rental' | 'custom' */
+    kind: text('kind').notNull().default('rental'),
+    notes: text('notes'),
+    /** Strict Zod v1 JSON payload describing only diffs from the household baseline. */
+    paramsJson: text('params_json').notNull(),
+    /** 'user' | 'assistant' */
+    createdBy: text('created_by').notNull().default('user'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_scenarios_household_updated').on(
+      table.householdId,
+      table.updatedAt,
+    ),
+  ],
+)
 
 export const cashflowEarmarks = sqliteTable(
   'cashflow_earmarks',

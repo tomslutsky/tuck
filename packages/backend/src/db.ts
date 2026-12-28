@@ -21,6 +21,8 @@ export interface BackendDatabase {
    * listeners when the outermost transaction commits. Rollbacks never notify.
    */
   writeTransaction: <T>(fn: (db: BackendDrizzleDb) => T) => T
+  /** Notifies in-process listeners when an external process (e.g. local MCP) commits a write. */
+  notifyExternalCommit: () => void
   onCommit: (listener: CommitListener) => () => void
   close: () => void
 }
@@ -49,6 +51,8 @@ export function createBackendDb(
     : new Database(options.dbPath)
 
   // Standard durability & concurrency pragmas for a local desktop SQLite DB.
+  // Always set busy_timeout BEFORE journal_mode so concurrent WAL openers wait instead of throwing SQLITE_BUSY.
+  sqlite.pragma('busy_timeout = 5000')
   if (!isReadOnly && options.dbPath !== ':memory:') {
     sqlite.pragma('journal_mode = WAL')
     try {
@@ -57,7 +61,6 @@ export function createBackendDb(
       // Best-effort permission tightening on non-POSIX filesystems.
     }
   }
-  sqlite.pragma('busy_timeout = 5000')
   if (!isReadOnly) {
     sqlite.pragma('foreign_keys = ON')
     sqlite.pragma('synchronous = NORMAL')
@@ -75,6 +78,18 @@ export function createBackendDb(
 
   const runInTransaction = sqlite.transaction((fn: () => unknown) => fn())
 
+  function notifyListeners() {
+    revision += 1
+    const currentRev = revision
+    for (const listener of listeners) {
+      try {
+        listener(currentRev)
+      } catch {
+        // Isolate listener errors from committed writes.
+      }
+    }
+  }
+
   function writeTransaction<T>(fn: (txDb: BackendDrizzleDb) => T) {
     if (isReadOnly) {
       throw new Error('Cannot execute writeTransaction on a read-only database')
@@ -82,21 +97,17 @@ export function createBackendDb(
     txDepth += 1
     let committed = false
     try {
-      const result = runInTransaction(() => fn(db)) as T
+      const result = (
+        txDepth === 1
+          ? runInTransaction.immediate(() => fn(db))
+          : runInTransaction(() => fn(db))
+      ) as T
       committed = true
       return result
     } finally {
       txDepth -= 1
       if (committed && txDepth === 0) {
-        revision += 1
-        const currentRev = revision
-        for (const listener of listeners) {
-          try {
-            listener(currentRev)
-          } catch {
-            // Isolate listener errors from committed writes.
-          }
-        }
+        notifyListeners()
       }
     }
   }
@@ -106,6 +117,7 @@ export function createBackendDb(
     db,
     getRevision: () => revision,
     writeTransaction,
+    notifyExternalCommit: notifyListeners,
     onCommit(listener: CommitListener) {
       listeners.add(listener)
       return () => {

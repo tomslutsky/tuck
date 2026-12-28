@@ -274,7 +274,12 @@ describe('claudeDriver', () => {
         mcpServers: {
           famfin: {
             command: process.execPath,
-            args: ['/app/famfin-mcp.mjs', '--db', '/tmp/test-famfin.db'],
+            args: [
+              '/app/famfin-mcp.mjs',
+              '--db',
+              '/tmp/test-famfin.db',
+              '--allow-scenario-writes',
+            ],
             env: { ELECTRON_RUN_AS_NODE: '1' },
           },
         },

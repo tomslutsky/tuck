@@ -5,6 +5,7 @@ import {
   parseMaslekaXml,
 } from '@famfin/shared'
 import { and, desc, eq } from 'drizzle-orm'
+import { toIsraelDateKey } from './cashflow.ts'
 import {
   fromMinorUnits,
   fromOptionalMinorUnits,
@@ -295,7 +296,7 @@ export const uploadMaslekaXmls = defineMutation(
 )
 
 export const getPensionOverview = defineQuery((ctx) => {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = toIsraelDateKey(new Date().toISOString())
 
   const rows = ctx.db
     .select()

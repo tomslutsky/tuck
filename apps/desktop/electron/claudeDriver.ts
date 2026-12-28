@@ -157,7 +157,12 @@ export function buildClaudeMcpConfig(
   options: CreateClaudeCliDriverOptions,
 ): ClaudeMcpConfigFile {
   const command = options.useElectronAsNode ? process.execPath : 'node'
-  const args = [options.mcpEntrypoint, '--db', options.dbPath]
+  const args = [
+    options.mcpEntrypoint,
+    '--db',
+    options.dbPath,
+    '--allow-scenario-writes',
+  ]
   return {
     mcpServers: {
       famfin: {

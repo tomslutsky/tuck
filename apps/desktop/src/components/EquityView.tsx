@@ -35,9 +35,11 @@ import {
   formatCurrency,
   formatShares,
   formatShortDate,
+  formatWholeCurrency,
   todayIso,
 } from '~/lib/format'
-import { usePortfolioOverview } from '~/lib/trpc'
+import { useNetWealthBreakdown, usePortfolioOverview } from '~/lib/trpc'
+import type { EquityGrantTaxDto } from '@famfin/backend'
 import type { EditableEquityGrant } from '~/components/EquityGrantSheet'
 import type { OverviewGrant } from '~/components/investments/shared'
 
@@ -56,6 +58,8 @@ function toEditableGrant(grant: OverviewGrant) {
     vestedShares: grant.vestedShares,
     unvestedShares: grant.unvestedShares,
     soldShares: grant.soldShares,
+    grantPrice: grant.grantPrice,
+    grantPriceCurrency: grant.grantPriceCurrency,
     section102LockupDate: grant.section102LockupDate,
     trusteeName: grant.trusteeName,
     notes: grant.notes,
@@ -75,6 +79,7 @@ function toEditableGrant(grant: OverviewGrant) {
 
 export function EquityView() {
   const { data: overview } = usePortfolioOverview()
+  const { data: netWealth } = useNetWealthBreakdown()
   const [grantSheetOpen, setGrantSheetOpen] = useState(false)
   const [editingGrant, setEditingGrant] = useState<EditableEquityGrant | null>(
     null,
@@ -190,6 +195,33 @@ export function EquityView() {
               size="lg"
               value={formatShares(equityMetrics.unvested)}
             />
+            {netWealth && netWealth.equity.totalVestedGrossIls > 0 && (
+              <Stat
+                size="lg"
+                label="שווי מניות שהבשילו (נטו משוער)"
+                value={formatWholeCurrency(netWealth.equity.totalVestedNetIls)}
+                hint={
+                  <>
+                    ברוטו{' '}
+                    <bdi dir="ltr">
+                      {formatWholeCurrency(netWealth.equity.totalVestedGrossIls)}
+                    </bdi>
+                    {netWealth.equity.vestedLocked102GrossIls > 0 && (
+                      <>
+                        {' · '}
+                        מכירה מוקדמת:{' '}
+                        <bdi dir="ltr">
+                          {formatWholeCurrency(
+                            netWealth.equity.vestedReleasedNetIls +
+                              netWealth.equity.vestedLocked102EarlySaleNetIls,
+                          )}
+                        </bdi>
+                      </>
+                    )}
+                  </>
+                }
+              />
+            )}
             {equityMetrics.nextVest && (
               <Stat
                 label="ההבשלה הבאה"
@@ -209,6 +241,7 @@ export function EquityView() {
               <GrantCard
                 key={grant.id}
                 grant={grant}
+                taxInfo={netWealth?.equity.grants.find((g) => g.id === grant.id)}
                 today={today}
                 onEdit={() => handleEditGrant(grant)}
               />
@@ -233,10 +266,12 @@ export function EquityView() {
 
 function GrantCard({
   grant,
+  taxInfo,
   today,
   onEdit,
 }: {
   grant: OverviewGrant
+  taxInfo?: EquityGrantTaxDto
   today: string
   onEdit: () => void
 }) {
@@ -294,7 +329,38 @@ function GrantCard({
           {grant.section102LockupDate
             ? formatShortDate(grant.section102LockupDate)
             : 'לא ידוע'}
+          {grant.grantPrice !== undefined && (
+            <>
+              {' · '}מחיר הענקה{' '}
+              <Num>
+                {formatCurrency(
+                  grant.grantPrice,
+                  grant.grantPriceCurrency ?? 'USD',
+                )}
+              </Num>
+            </>
+          )}
         </p>
+        {taxInfo && taxInfo.grossIls !== null && (
+          <p className="text-xs text-muted-foreground">
+            שווי נוכחי ברוטו{' '}
+            <Num>{formatWholeCurrency(taxInfo.grossIls)}</Num>
+            {taxInfo.netIls !== null && (
+              <>
+                {' · '}נטו משוער (אחרי 102){' '}
+                <Num className="font-medium text-foreground">
+                  {formatWholeCurrency(taxInfo.netIls)}
+                </Num>
+              </>
+            )}
+            {taxInfo.earlySaleNetIls !== null && (
+              <>
+                {' · '}במכירה מוקדמת{' '}
+                <Num>{formatWholeCurrency(taxInfo.earlySaleNetIls)}</Num>
+              </>
+            )}
+          </p>
+        )}
         {grant.notes && <p>{grant.notes}</p>}
         {sortedTranches.length > 0 && (
           <Table className={TABLE_EDGE_PADDING}>

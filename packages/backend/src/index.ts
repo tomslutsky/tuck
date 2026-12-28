@@ -68,6 +68,15 @@ import {
   uploadMaslekaXmls,
 } from './pension.ts'
 import {
+  compareScenarios,
+  deleteScenario,
+  listScenarios,
+  scenarioMonthlyAdjustmentSchema,
+  scenarioOneOffEventSchema,
+  scenarioParamsSchema,
+  upsertScenario,
+} from './projections.ts'
+import {
   RECONCILER_VERSION,
   computeDedupKey,
   computeRawPayloadHash,
@@ -86,6 +95,12 @@ import {
   router,
 } from './server.ts'
 import { computeSyncPlan } from './syncPlan.ts'
+import {
+  DEFAULT_PLANNING_PROFILE,
+  getNetWealthBreakdown,
+  getPlanningProfile,
+  updatePlanningProfile,
+} from './wealthTax.ts'
 import type {
   AppendAssistantTurnInput,
   AssistantMessageDto,
@@ -149,6 +164,17 @@ import type {
   UploadMaslekaResult,
 } from './pension.ts'
 import type {
+  CashFloorProjectionDto,
+  CompareScenariosInput,
+  ProjectionMonthPointDto,
+  ScenarioComparisonDto,
+  ScenarioDto,
+  ScenarioParams,
+  ScenarioParamsInput,
+  ScenarioProjectionResultDto,
+  UpsertScenarioInput,
+} from './projections.ts'
+import type {
   DedupKeyInput,
   IngestRawBankPayloadInput,
   IngestRawBankResult,
@@ -173,10 +199,21 @@ import type {
   RunQueryFn,
 } from './server.ts'
 import type { ComputeSyncPlanInput } from './syncPlan.ts'
+import type {
+  BrokeragePositionTaxDto,
+  EquityGrantTaxDto,
+  EquityGrantTaxMethod,
+  NetWealthBreakdownDto,
+  NetWealthInput,
+  PensionAccountTaxDto,
+  PlanningProfileDto,
+  UpdatePlanningProfileInput,
+} from './wealthTax.ts'
 
 export {
   appendAssistantTurn,
   appRouter,
+  compareScenarios,
   computeDedupKey,
   computeRawPayloadHash,
   computeSyncPlan,
@@ -187,9 +224,11 @@ export {
   defineAction,
   defineMutation,
   defineQuery,
+  DEFAULT_PLANNING_PROFILE,
   deleteAssistantThread,
   deleteCategoryRule,
   deleteCashflowEarmark,
+  deleteScenario,
   endpoint,
   ensureLocalHousehold,
   fetchBoiRates,
@@ -205,7 +244,9 @@ export {
   getLocalHousehold,
   getMonthlyCashFlow,
   getMonthlySpendingSummary,
+  getNetWealthBreakdown,
   getPensionOverview,
+  getPlanningProfile,
   getPortfolioOverview,
   getTransactionStats,
   IBKR_FLEX_TOKEN_SECRET_KEY,
@@ -216,6 +257,7 @@ export {
   listAssistantThreads,
   listCashflowEarmarks,
   listCategoryRules,
+  listScenarios,
   listTrackedSymbols,
   listTransactions,
   listTransactionsPage,
@@ -231,6 +273,9 @@ export {
   router,
   saveIbkrConnectionRow,
   saveSecret,
+  scenarioMonthlyAdjustmentSchema,
+  scenarioOneOffEventSchema,
+  scenarioParamsSchema,
   setCategoryTarget,
   setEarmarkMonthOverride,
   storeGlobalBoiRates,
@@ -239,11 +284,13 @@ export {
   toOptionalMinorUnits,
   updateCashflowSettings,
   updateIbkrSyncState,
+  updatePlanningProfile,
   updateTransactionHousehold,
   uploadInvestmentExport,
   uploadMaslekaXmls,
   upsertCashflowEarmark,
   upsertEquityGrant,
+  upsertScenario,
 }
 
 export type {
@@ -264,14 +311,19 @@ export type {
   BackendSecretStore,
   BlobStore,
   BoiRateQuote,
+  BrokeragePositionTaxDto,
   CashflowCategoryBreakdownDto,
   CashflowEarmarkDto,
   CashflowSettingsDto,
+  CashFloorProjectionDto,
   CategoryRuleDto,
+  CompareScenariosInput,
   ComputeSyncPlanInput,
   CreateBackendDbOptions,
   DedupKeyInput,
   EndpointContext,
+  EquityGrantTaxDto,
+  EquityGrantTaxMethod,
   ExcludedItemSummaryDto,
   FetchIbkrFlexXmlResult,
   FinalizeAssistantMessageInput,
@@ -289,15 +341,20 @@ export type {
   MonthlySpendingSummaryDto,
   MutationCtx,
   MutationDef,
+  NetWealthBreakdownDto,
+  NetWealthInput,
   OpenInstallmentDto,
   PensionAccountDto,
+  PensionAccountTaxDto,
   PensionOverviewDto,
   PersistBrokerageBatchInput,
   PersistEquityBatchInput,
   PersistInvestmentResult,
   PersistPensionPayloadInput,
   PersistPensionResult,
+  PlanningProfileDto,
   PortfolioOverviewDto,
+  ProjectionMonthPointDto,
   QueryCtx,
   QueryDef,
   ReadOnlyDrizzleDb,
@@ -305,6 +362,11 @@ export type {
   RunActionFn,
   RunMutationFn,
   RunQueryFn,
+  ScenarioComparisonDto,
+  ScenarioDto,
+  ScenarioParams,
+  ScenarioParamsInput,
+  ScenarioProjectionResultDto,
   SymbolPriceQuote,
   SyncBoiRatesResult,
   SyncIbkrResult,
@@ -315,9 +377,11 @@ export type {
   TransactionStatsInput,
   UpcomingDebitDto,
   UpdateCashflowSettingsInput,
+  UpdatePlanningProfileInput,
   UpdateTransactionHouseholdInput,
   UploadMaslekaResult,
   UpsertCashflowEarmarkInput,
+  UpsertScenarioInput,
 }
 
 export type AppRouterCaller = ReturnType<AppRouter['createCaller']>
@@ -348,6 +412,62 @@ export interface ReadOnlyBackend {
   readonly runQuery: RunQueryFn
   readonly householdId: string | null
   close: () => void
+}
+
+export interface ScenarioScopedBackend {
+  readonly runQuery: RunQueryFn
+  readonly householdId: string
+  upsertScenario: (input: UpsertScenarioInput) => ScenarioDto
+  deleteScenario: (input: { id?: string; name?: string }) => {
+    deleted: boolean
+    id?: string
+  }
+  close: () => void
+}
+
+/**
+ * Opens the local SQLite database for the embedded desktop assistant MCP server:
+ * - Does NOT run migrations (assumes Electron main has already booted & migrated).
+ * - Exposes read queries + ONLY `upsertScenario` and `deleteScenario` mutations
+ *   (structurally incapable of mutating accounts, transactions, settings, or sync data).
+ */
+export function createScenarioScopedBackend(options: {
+  dbPath: string
+}): ScenarioScopedBackend {
+  const backendDb = createBackendDb({
+    dbPath: options.dbPath,
+    readonly: false,
+  })
+
+  let householdId = ''
+  const runner = createBackendRunner({
+    backendDb,
+    blobs: createInMemoryBlobStore(),
+    secrets: new InMemoryBackendSecretStore(),
+    fetch,
+    getHouseholdId: () => householdId,
+  })
+
+  const localHousehold = runner.runQuery(findLocalHousehold)
+  if (!localHousehold) {
+    backendDb.close()
+    throw new Error('FamFin household not initialized in database')
+  }
+  householdId = localHousehold.id
+
+  return {
+    runQuery: runner.runQuery,
+    householdId,
+    upsertScenario: (input) =>
+      runner.runMutation(upsertScenario, {
+        ...input,
+        createdBy: input.createdBy ?? 'assistant',
+      }),
+    deleteScenario: (input) => runner.runMutation(deleteScenario, input),
+    close() {
+      backendDb.close()
+    },
+  }
 }
 
 export function createReadOnlyBackend(options: { dbPath: string }): ReadOnlyBackend {

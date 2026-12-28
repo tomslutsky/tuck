@@ -715,9 +715,17 @@ function registerIpcHandlers() {
     IPC_CHANNELS.assistantSendMessage,
     async (event, input: AssistantSendInput) => {
       assertAuthorizedSender(event)
-      getLocalBackend()
+      const backend = getLocalBackend()
 
       const emit = (assistantEvent: Parameters<LocalAgentDriver['runTurn']>[1] extends (e: infer E) => void ? E : never) => {
+        if (
+          assistantEvent.type === 'tool_call' &&
+          assistantEvent.status === 'completed' &&
+          (assistantEvent.toolName === 'upsert_scenario' ||
+            assistantEvent.toolName === 'delete_scenario')
+        ) {
+          backend.backendDb.notifyExternalCommit()
+        }
         if (!event.sender.isDestroyed()) {
           event.sender.send(IPC_CHANNELS.assistantEvent, assistantEvent)
         }
