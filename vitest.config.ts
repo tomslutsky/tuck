@@ -22,6 +22,14 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          name: 'mcp',
+          include: ['packages/mcp/src/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: 'collector',
           include: ['packages/collector/src/**/*.test.ts'],
           environment: 'node',

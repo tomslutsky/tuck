@@ -1,5 +1,13 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  appendAssistantTurn,
+  deleteAssistantThread,
+  finalizeAssistantMessage,
+  getAssistantThread,
+  listAssistantThreads,
+  renameAssistantThread,
+} from './assistant.ts'
 import { createFileBlobStore, createInMemoryBlobStore } from './blobStore.ts'
 import {
   deleteCashflowEarmark,
@@ -78,6 +86,14 @@ import {
   router,
 } from './server.ts'
 import { computeSyncPlan } from './syncPlan.ts'
+import type {
+  AppendAssistantTurnInput,
+  AssistantMessageDto,
+  AssistantThreadDetailDto,
+  AssistantThreadSummaryDto,
+  AssistantTurnPartDto,
+  FinalizeAssistantMessageInput,
+} from './assistant.ts'
 import type { BlobStore } from './blobStore.ts'
 import type {
   CashflowCategoryBreakdownDto,
@@ -159,6 +175,7 @@ import type {
 import type { ComputeSyncPlanInput } from './syncPlan.ts'
 
 export {
+  appendAssistantTurn,
   appRouter,
   computeDedupKey,
   computeRawPayloadHash,
@@ -170,6 +187,7 @@ export {
   defineAction,
   defineMutation,
   defineQuery,
+  deleteAssistantThread,
   deleteCategoryRule,
   deleteCashflowEarmark,
   endpoint,
@@ -177,9 +195,11 @@ export {
   fetchBoiRates,
   fetchIbkrFlexXml,
   fetchYahooSymbolPrices,
+  finalizeAssistantMessage,
   findLocalHousehold,
   fromMinorUnits,
   fromOptionalMinorUnits,
+  getAssistantThread,
   getIbkrConnection,
   getIbkrConnectionRecord,
   getLocalHousehold,
@@ -193,6 +213,7 @@ export {
   ingestSchwabCollection,
   InMemoryBackendSecretStore,
   listAccounts,
+  listAssistantThreads,
   listCashflowEarmarks,
   listCategoryRules,
   listTrackedSymbols,
@@ -205,6 +226,7 @@ export {
   readSecret,
   reclassifyHouseholdTransactions,
   RECONCILER_VERSION,
+  renameAssistantThread,
   revisionSubscription,
   router,
   saveIbkrConnectionRow,
@@ -228,7 +250,12 @@ export type {
   AccountSummaryDto,
   ActionCtx,
   ActionDef,
+  AppendAssistantTurnInput,
   AppRouter,
+  AssistantMessageDto,
+  AssistantThreadDetailDto,
+  AssistantThreadSummaryDto,
+  AssistantTurnPartDto,
   BackendContext,
   BackendDatabase,
   BackendDrizzleDb,
@@ -247,6 +274,7 @@ export type {
   EndpointContext,
   ExcludedItemSummaryDto,
   FetchIbkrFlexXmlResult,
+  FinalizeAssistantMessageInput,
   HouseholdAnnotationDto,
   IbkrConnectionDto,
   IbkrConnectionRecord,
@@ -314,6 +342,40 @@ export interface CreateLocalBackendOptions {
   migrationsFolder?: string
   secretStore?: BackendSecretStore
   fetchFn?: typeof fetch
+}
+
+export interface ReadOnlyBackend {
+  readonly runQuery: RunQueryFn
+  readonly householdId: string | null
+  close: () => void
+}
+
+export function createReadOnlyBackend(options: { dbPath: string }): ReadOnlyBackend {
+  const backendDb = createBackendDb({
+    dbPath: options.dbPath,
+    readonly: true,
+  })
+
+  let householdId = ''
+
+  const runner = createBackendRunner({
+    backendDb,
+    blobs: createInMemoryBlobStore(),
+    secrets: new InMemoryBackendSecretStore(),
+    fetch,
+    getHouseholdId: () => householdId,
+  })
+
+  const localHousehold = runner.runQuery(findLocalHousehold)
+  householdId = localHousehold?.id ?? ''
+
+  return {
+    runQuery: runner.runQuery,
+    householdId: localHousehold?.id ?? null,
+    close() {
+      backendDb.close()
+    },
+  }
 }
 
 export function createLocalBackend(

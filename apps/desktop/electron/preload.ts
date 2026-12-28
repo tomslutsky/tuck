@@ -12,7 +12,10 @@ import type {
   SyncProgressEvent,
 } from '@famfin/collector'
 import type {
+  AssistantSendInput,
+  AssistantStreamEvent,
   FamFinBridge,
+  NativeThemeMode,
   RendererRunSyncOptions,
   ScheduleConfig,
   ScheduleStatus,
@@ -77,6 +80,42 @@ const famfinBridge: FamFinBridge = {
     ipcRenderer.on(IPC_CHANNELS.scheduleUpdated, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.scheduleUpdated, listener)
+    }
+  },
+  setNativeTheme: (theme: NativeThemeMode) =>
+    ipcRenderer.invoke(IPC_CHANNELS.setNativeTheme, theme),
+  getWindowChromeState: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.getWindowChromeState),
+  onFullScreenChanged: (cb: (isFullScreen: boolean) => void) => {
+    const listener = (
+      _ipcEvent: IpcRendererEvent,
+      isFullScreen: boolean,
+    ) => {
+      cb(isFullScreen)
+    }
+    ipcRenderer.on(IPC_CHANNELS.fullScreenChanged, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.fullScreenChanged, listener)
+    }
+  },
+  assistantGetStatus: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantGetStatus),
+  assistantSendMessage: (input: AssistantSendInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantSendMessage, input),
+  assistantAbort: (runId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantAbort, runId),
+  assistantDeleteSession: (sessionId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantDeleteSession, sessionId),
+  onAssistantEvent: (cb: (event: AssistantStreamEvent) => void) => {
+    const listener = (
+      _ipcEvent: IpcRendererEvent,
+      assistantEvent: AssistantStreamEvent,
+    ) => {
+      cb(assistantEvent)
+    }
+    ipcRenderer.on(IPC_CHANNELS.assistantEvent, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.assistantEvent, listener)
     }
   },
 }

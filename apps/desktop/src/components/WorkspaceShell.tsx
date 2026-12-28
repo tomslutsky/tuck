@@ -13,11 +13,13 @@ import {
   RefreshCw,
   Settings,
   Shield,
+  Sparkles,
   Sun,
   Tags,
   TrendingUp,
   WalletCards,
 } from 'lucide-react'
+import { AssistantPanel } from '~/components/AssistantPanel'
 import { SyncStatus } from '~/components/SyncStatus'
 import { Badge } from '~/components/ui/badge'
 import {
@@ -108,9 +110,35 @@ function getPageLabel(pathname: string) {
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { theme, setTheme } = useTheme()
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const { pathname, activeMonth } = useRouterState({
+    select: (s) => {
+      const search = s.location.search as Record<string, unknown> | undefined
+      const rawMonth =
+        s.location.pathname.startsWith('/cashflow') &&
+        typeof search?.month === 'string' &&
+        /^\d{4}-\d{2}$/.test(search.month)
+          ? search.month
+          : undefined
+      return {
+        pathname: s.location.pathname,
+        activeMonth: rawMonth,
+      }
+    },
+  })
   const { data: rules } = useCategoryRules()
   const reserveTrafficLights = useMacTrafficLightsInset()
+  const [assistantOpen, setAssistantOpen] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault()
+        setAssistantOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   return (
     <SidebarProvider>
@@ -331,7 +359,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <header
             className={cn(
               'app-drag sticky top-0 z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 bg-background/95 pr-4 backdrop-blur-md transition-[padding] duration-150 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border/60',
-              reserveTrafficLights ? 'pl-[88px]' : 'pl-4',
+              reserveTrafficLights && !assistantOpen ? 'pl-[88px]' : 'pl-4',
             )}
           >
             <div className="app-no-drag flex items-center gap-2">
@@ -358,6 +386,25 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="app-no-drag flex items-center gap-1">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant={assistantOpen ? 'secondary' : 'ghost'}
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => setAssistantOpen((prev) => !prev)}
+                    />
+                  }
+                >
+                  <Sparkles data-icon="inline-start" />
+                  <span>עוזר AI</span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  עוזר FamFin (⌘J)
+                </TooltipContent>
+              </Tooltip>
+
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -402,6 +449,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             {children}
           </div>
         </SidebarInset>
+
+        <AssistantPanel
+          open={assistantOpen}
+          onClose={() => setAssistantOpen(false)}
+          reserveTrafficLights={reserveTrafficLights}
+          viewContext={{
+            pathname,
+            pageLabel: getPageLabel(pathname),
+            activeMonth,
+          }}
+        />
     </SidebarProvider>
   )
 }

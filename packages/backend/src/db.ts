@@ -30,20 +30,26 @@ export interface CreateBackendDbOptions {
   dbPath: string
   /** Optional path to Drizzle SQL migrations folder. */
   migrationsFolder?: string
+  /** Open SQLite strictly read-only (enforced at the file handle level). */
+  readonly?: boolean
 }
 
 export function createBackendDb(
   options: CreateBackendDbOptions,
 ) {
-  if (options.dbPath !== ':memory:') {
+  const isReadOnly = Boolean(options.readonly)
+
+  if (!isReadOnly && options.dbPath !== ':memory:') {
     const dir = path.dirname(options.dbPath)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   }
 
-  const sqlite = new Database(options.dbPath)
+  const sqlite = isReadOnly
+    ? new Database(options.dbPath, { readonly: true, fileMustExist: true })
+    : new Database(options.dbPath)
 
   // Standard durability & concurrency pragmas for a local desktop SQLite DB.
-  if (options.dbPath !== ':memory:') {
+  if (!isReadOnly && options.dbPath !== ':memory:') {
     sqlite.pragma('journal_mode = WAL')
     try {
       fs.chmodSync(options.dbPath, 0o600)
@@ -51,13 +57,15 @@ export function createBackendDb(
       // Best-effort permission tightening on non-POSIX filesystems.
     }
   }
-  sqlite.pragma('foreign_keys = ON')
   sqlite.pragma('busy_timeout = 5000')
-  sqlite.pragma('synchronous = NORMAL')
+  if (!isReadOnly) {
+    sqlite.pragma('foreign_keys = ON')
+    sqlite.pragma('synchronous = NORMAL')
+  }
 
   const db = drizzle(sqlite, { schema })
 
-  if (options.migrationsFolder) {
+  if (!isReadOnly && options.migrationsFolder) {
     migrate(db, { migrationsFolder: options.migrationsFolder })
   }
 
@@ -68,6 +76,9 @@ export function createBackendDb(
   const runInTransaction = sqlite.transaction((fn: () => unknown) => fn())
 
   function writeTransaction<T>(fn: (txDb: BackendDrizzleDb) => T) {
+    if (isReadOnly) {
+      throw new Error('Cannot execute writeTransaction on a read-only database')
+    }
     txDepth += 1
     let committed = false
     try {

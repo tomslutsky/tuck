@@ -92,6 +92,7 @@ let viteProc = null
 let electronProc = null
 let mainCtx = null
 let preloadCtx = null
+let mcpCtx = null
 let shuttingDown = false
 let electronReadyToLaunch = false
 let restartingElectron = false
@@ -105,6 +106,7 @@ async function shutdown(exitCode = 0) {
   await Promise.allSettled([
     mainCtx?.dispose(),
     preloadCtx?.dispose(),
+    mcpCtx?.dispose(),
     stopChild(electronProc),
     stopChild(viteProc),
   ])
@@ -202,8 +204,9 @@ try {
   copyMigrations(companionDir)
   const mainWatch = createWatchPlugin('main')
   const preloadWatch = createWatchPlugin('preload')
+  const mcpWatch = createWatchPlugin('mcp')
 
-  ;[mainCtx, preloadCtx] = await Promise.all([
+  ;[mainCtx, preloadCtx, mcpCtx] = await Promise.all([
     esbuildContext({
       ...configs.main,
       plugins: [mainWatch.plugin],
@@ -212,13 +215,18 @@ try {
       ...configs.preload,
       plugins: [preloadWatch.plugin],
     }),
+    esbuildContext({
+      ...configs.mcp,
+      plugins: [mcpWatch.plugin],
+    }),
   ])
 
   // Start watching (esbuild runs the initial build immediately) and wait for Vite simultaneously
-  await Promise.all([mainCtx.watch(), preloadCtx.watch()])
+  await Promise.all([mainCtx.watch(), preloadCtx.watch(), mcpCtx.watch()])
   await Promise.all([
     mainWatch.initialBuildPromise,
     preloadWatch.initialBuildPromise,
+    mcpWatch.initialBuildPromise,
     waitForServer(rendererUrl),
   ])
 

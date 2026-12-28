@@ -25,6 +25,7 @@ function applyThemeToDocument(mode: ThemeMode) {
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
   const isDark = mode === 'dark' || (mode === 'system' && prefersDark)
   document.documentElement.classList.toggle('dark', isDark)
+  void window.famfin?.setNativeTheme(mode)
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

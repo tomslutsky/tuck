@@ -35,6 +35,18 @@ export function getElectronBuildConfigs(rootDir = defaultRootDir) {
       external: ['electron'],
       sourcemap: true,
     },
+    mcp: {
+      entryPoints: [
+        path.resolve(rootDir, '../../packages/mcp/src/stdio.ts'),
+      ],
+      outfile: path.join(rootDir, 'dist/electron/famfin-mcp.mjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: 'node22',
+      external: ['better-sqlite3', 'zod'],
+      sourcemap: true,
+    },
   }
 }
 
@@ -52,7 +64,11 @@ const isDirectRun =
 
 if (isDirectRun) {
   const configs = getElectronBuildConfigs()
-  await Promise.all([build(configs.main), build(configs.preload)])
+  await Promise.all([
+    build(configs.main),
+    build(configs.preload),
+    build(configs.mcp),
+  ])
   copyMigrations()
-  console.log('Built Electron main and preload bundles.')
+  console.log('Built Electron main, preload, and MCP bundles.')
 }

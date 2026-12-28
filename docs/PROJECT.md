@@ -1,12 +1,12 @@
 # FamFin · Project status
 
-**27 December 2026 · Local-first Electron architecture (SQLite + Drizzle + tRPC IPC + live queries)**
+**28 December 2026 · Local-first Electron architecture (SQLite + Drizzle + stateless query/mutation/action backend + tRPC IPC)**
 
 [Domain model](DOMAIN_MODEL.md) · [Architecture options](ARCHITECTURE_OPTIONS.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
 ## Where we are
 
-FamFin has been refactored from Convex + separate web/companion apps into a single standalone, local-first Electron desktop application (`apps/desktop`) backed by an Electron-independent TypeScript backend (`packages/backend`) using native SQLite (`better-sqlite3`), Drizzle ORM with programmatic migrations, integer minor units for monetary amounts, content-addressed local blob storage, macOS Keychain secret storage, tRPC v11 over sandboxed Electron IPC, and a lightweight backend-driven live query engine (`LiveQueryRegistry`). All financial data, bank credentials, IBKR Flex tokens, and browser sessions stay strictly on the user's computer.
+FamFin is a standalone, local-first Electron desktop application (`apps/desktop`) backed by an Electron-independent TypeScript backend (`packages/backend`) using native SQLite (`better-sqlite3`), Drizzle ORM with programmatic migrations, integer minor units for monetary amounts, content-addressed local blob storage, macOS Keychain secret storage, stateless `defineQuery` / `defineMutation` / `defineAction` primitives composed by tRPC v11 orchestrator endpoints over sandboxed Electron IPC, and a single global DB revision stream invalidating TanStack Query. All financial data, bank credentials, IBKR Flex tokens, and browser sessions stay strictly on the user's computer.
 
 **Working direction** — [A financial workspace with help in context](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The household can work directly or through conversation. The assistant notices consequential changes and brings them into the relevant comparison. The default opening screen is provisional.
 
@@ -18,13 +18,14 @@ FamFin has been refactored from Convex + separate web/companion apps into a sing
 | --- | --- | --- | --- |
 | Desktop migration | Coordinator | Electron and SQLite | Run the desktop build and verify local storage, account links and reconciliation. |
 | Bank and card ingestion | Coordinator | Live imports checked locally | Preserve separate movements with repeated bank references. Verify completeness against statements before treating totals as reliable. |
-| First month review | Tom and coordinator | In progress | Separate credit card settlements, transfers and savings from spending. Review uncategorized movements and confirm which sources are missing. |
+| First month review & Monthly Cash Flow | Tom and coordinator | V1 implemented (`ed07f4d`) | Live `/cashflow` (`תזרים חודשי`) with 4-layer model (operating spending, checking earmarks, one-offs, transfers/settlements), `Asia/Jerusalem` bucketing, refund netting, and ledger drill-down. |
 | Ordinary month and an open choice | Coordinator | [Worked example](ux/ORDINARY_MONTH.md#when-a-statement-changes-a-saved-decision) | Separate the reserve breach in a trial from the adopted plan. |
 | Private and shared comparisons | Coordinator | [Worked example](ux/PARTNER_REVIEW.md) | Vary private pay without changing shared answers or suggestions. |
 | Six months off work | Coordinator | [Worked example](ux/TIME_OFF.md) | Verify the limiting date and the minimum recurring income. |
 | Model and architecture | Coordinator | [Options compared](ARCHITECTURE_OPTIONS.md) | Preserve original conclusions, explain corrections and constrain the audience of every result. |
 | Evidence removal | Tom and coordinator | Open | Clarify how removing a source affects derived facts and saved work. |
 | Connector extensibility | Coordinator | Implemented ([Roadmap](ROADMAP.md#connector-extensibility-planned-no-managed-plugin-host)) | Versioned `famfin.batch/v1` contracts (`bank/v1`..`market/v1`), JSON Schema export, `sync.ingestBatch`, `famfin ingest` / `famfin schema` CLI, and desktop `famfin-batch.json` + CSV/Excel preset mapper UI. |
+| Agent & MCP integration | Tom and coordinator | Phase 1 implemented ([D20](DECISIONS.md#d20--embedded-local-agent-assistant-over-a-shared-read-only-mcp-tool-layer)) | Read-only privacy-hardened `packages/mcp` server (7 tools, opaque aliases, PII redaction), persistent `codex app-server` JSON-RPC streaming driver with startup preloading, SQLite-backed `assistant_threads`/`assistant_messages`, docked Hebrew RTL shadcn panel (`⌘J`), and `/settings` default model/effort prefs. Phase 2 (`apps/mcp-relay` for 24/7 ChatGPT mobile) deferred. |
 
 Earlier work includes the [two opening experiences](ux/BRIEF.md), [ways to begin](ux/FIRST_USE.md) and the [working direction](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The walkthroughs exercise behavior before visual design. They cannot establish that the product meets its usability targets.
 

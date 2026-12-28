@@ -1,0 +1,28 @@
+{
+  "name": "@famfin/mcp",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./stdio": "./src/stdio.ts"
+  },
+  "bin": {
+    "famfin-mcp": "./src/stdio.ts"
+  },
+  "scripts": {
+    "start": "node ./src/stdio.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@famfin/backend": "*",
+    "@famfin/shared": "*",
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0"
+  },
+  "engines": {
+    "node": ">=22.22.2"
+  }
+}

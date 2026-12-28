@@ -9,11 +9,14 @@ import {
   app,
   ipcMain,
   nativeImage,
+  nativeTheme,
   session,
 } from 'electron'
+import { createCodexCliDriver } from './codexDriver.ts'
 import { IPC_CHANNELS } from './ipc.ts'
 import { createCompanionScheduler } from './scheduler.ts'
 import { registerTrpcIpcHandler } from './trpcIpc.ts'
+import type { LocalAgentDriver } from './codexDriver.ts'
 import type { LocalBackend } from '@famfin/backend'
 import type {
   CollectorApi,
@@ -21,7 +24,12 @@ import type {
   SyncProgressEvent,
 } from '@famfin/collector'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import type { RendererRunSyncOptions, ScheduleConfig } from './ipc.ts'
+import type {
+  AssistantSendInput,
+  NativeThemeMode,
+  RendererRunSyncOptions,
+  ScheduleConfig,
+} from './ipc.ts'
 import type { CompanionScheduler } from './scheduler.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -32,9 +40,26 @@ const isDev = Boolean(RENDERER_DEV_URL)
 const TRAY_ICON_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAO0lEQVR4nGNgGKzgPw5MtkaiDcKniKABxNiAVw02CWLFsErg8jf9DCDbC2QHIiEFJKcDshISIYMGIQAAhdVTrTSpkR8AAAAASUVORK5CYII='
 
+const WINDOW_BG_LIGHT = '#ffffff'
+const WINDOW_BG_DARK = '#0d1012'
+
+function getWindowBackgroundColor() {
+  return nativeTheme.shouldUseDarkColors ? WINDOW_BG_DARK : WINDOW_BG_LIGHT
+}
+
+function syncWindowBackgroundColors() {
+  const bg = getWindowBackgroundColor()
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.setBackgroundColor(bg)
+    }
+  }
+}
+
 let collectorInstance: CollectorApi | null = null
 let schedulerInstance: CompanionScheduler | null = null
 let localBackendInstance: LocalBackend | null = null
+let agentDriverInstance: LocalAgentDriver | null = null
 let disposeTrpcIpc: (() => void) | null = null
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -65,6 +90,19 @@ function assertAuthorizedSender(event: IpcMainInvokeEvent) {
   if (!isAuthorizedSender(event)) {
     throw new Error('Unauthorized IPC sender')
   }
+}
+
+function getAgentDriver() {
+  if (!agentDriverInstance) {
+    const dbPath = path.join(app.getPath('userData'), 'famfin.db')
+    const mcpEntrypoint = path.join(__dirname, 'famfin-mcp.mjs')
+    agentDriverInstance = createCodexCliDriver({
+      dbPath,
+      mcpEntrypoint,
+      useElectronAsNode: true,
+    })
+  }
+  return agentDriverInstance
 }
 
 function getLocalBackend() {
@@ -285,6 +323,57 @@ function registerIpcHandlers() {
     assertAuthorizedSender(event)
     return await getScheduler().runNow()
   })
+
+  ipcMain.handle(
+    IPC_CHANNELS.setNativeTheme,
+    (event, theme: NativeThemeMode) => {
+      assertAuthorizedSender(event)
+      if (theme === 'system' || theme === 'light' || theme === 'dark') {
+        nativeTheme.themeSource = theme
+        syncWindowBackgroundColors()
+      }
+    },
+  )
+
+  ipcMain.handle(IPC_CHANNELS.getWindowChromeState, (event) => {
+    assertAuthorizedSender(event)
+    const win = BrowserWindow.fromWebContents(event.sender)
+    return {
+      platform: process.platform,
+      isFullScreen: win ? win.isFullScreen() : false,
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.assistantGetStatus, async (event) => {
+    assertAuthorizedSender(event)
+    return await getAgentDriver().checkStatus()
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.assistantSendMessage,
+    async (event, input: AssistantSendInput) => {
+      assertAuthorizedSender(event)
+      getLocalBackend()
+      await getAgentDriver().runTurn(input, (assistantEvent) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send(IPC_CHANNELS.assistantEvent, assistantEvent)
+        }
+      })
+    },
+  )
+
+  ipcMain.handle(IPC_CHANNELS.assistantAbort, (event, runId: string) => {
+    assertAuthorizedSender(event)
+    getAgentDriver().abort(runId)
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.assistantDeleteSession,
+    async (event, sessionId: string) => {
+      assertAuthorizedSender(event)
+      await getAgentDriver().deleteSession(sessionId)
+    },
+  )
 }
 
 function configureContentSecurityPolicy() {
@@ -303,13 +392,20 @@ function configureContentSecurityPolicy() {
 }
 
 function createMainWindow() {
+  const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 960,
     minHeight: 640,
     title: 'FamFin · ניהול משק בית',
-    backgroundColor: '#ffffff',
+    backgroundColor: getWindowBackgroundColor(),
+    ...(isMac
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: { x: 18, y: 18 },
+        }
+      : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -318,6 +414,18 @@ function createMainWindow() {
       webSecurity: true,
       allowRunningInsecureContent: false,
     },
+  })
+
+  win.on('enter-full-screen', () => {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.fullScreenChanged, true)
+    }
+  })
+
+  win.on('leave-full-screen', () => {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.fullScreenChanged, false)
+    }
   })
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -355,6 +463,8 @@ function createMainWindow() {
 
 app.on('before-quit', () => {
   isQuitting = true
+  agentDriverInstance?.dispose()
+  agentDriverInstance = null
   schedulerInstance?.stop()
   disposeTrpcIpc?.()
   disposeTrpcIpc = null
@@ -363,6 +473,9 @@ app.on('before-quit', () => {
 })
 
 app.whenReady().then(async () => {
+  nativeTheme.on('updated', () => {
+    syncWindowBackgroundColors()
+  })
   configureContentSecurityPolicy()
   const backend = getLocalBackend()
   registerIpcHandlers()
@@ -370,11 +483,12 @@ app.whenReady().then(async () => {
   createTray()
   createMainWindow()
 
-  // Best-effort startup BOI FX & stock quote refresh so ILS net worth & RSUs are up to date.
+  // Best-effort startup BOI FX, stock quote, and Codex app-server warm-up.
   const caller = backend.createCaller()
   void Promise.allSettled([
     caller.fx.syncBoiRates(),
     caller.fx.syncSymbolPrices(),
+    getAgentDriver().checkStatus(),
   ])
 
   app.on('activate', () => {

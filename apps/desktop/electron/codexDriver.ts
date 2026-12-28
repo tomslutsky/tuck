@@ -1,0 +1,811 @@
+import { execFile, spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import readline from 'node:readline'
+import { promisify } from 'node:util'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import type {
+  AssistantEffort,
+  AssistantModelOption,
+  AssistantSendInput,
+  AssistantStatus,
+  AssistantStreamEvent,
+  AssistantViewContext,
+} from './agentTypes.ts'
+
+const execFileAsync = promisify(execFile)
+
+export interface LocalAgentDriver {
+  checkStatus: () => Promise<AssistantStatus>
+  runTurn: (
+    input: AssistantSendInput,
+    emit: (event: AssistantStreamEvent) => void,
+  ) => Promise<void>
+  abort: (runId: string) => void
+  deleteSession: (sessionId: string) => Promise<void>
+  dispose: () => void
+}
+
+const FAMFIN_DEVELOPER_INSTRUCTIONS = [
+  'You are FamFin Assistant, a read-only personal household finance analyst embedded inside the FamFin desktop app.',
+  'Rules:',
+  '- Always query real household data via the `famfin` MCP tools before answering financial questions; never fabricate numbers.',
+  '- Reply in concise, well-structured Hebrew (using clean Markdown headings, bullet lists, and tables when comparing numbers) unless the user writes in English.',
+  '- Keep ILS/USD amounts, dates, and signs unambiguous.',
+  '- Respect FamFin financial rules: exclude unvested RSUs from current wealth, separate transfers/settlements and one-offs from operating monthly spending, and cite data freshness or caveats when relevant.',
+  '- You are strictly read-only. Never claim to modify accounts, transactions, or settings, and never attempt shell or filesystem operations.',
+].join('\n')
+
+function tomlString(value: string) {
+  return JSON.stringify(value)
+}
+
+function summarizeJson(value: unknown, maxLen = 600) {
+  if (value === undefined || value === null) return undefined
+  const raw =
+    typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+  if (raw.length <= maxLen) return raw
+  return `${raw.slice(0, maxLen)}\n…`
+}
+
+function extractMcpToolOutputText(result: unknown): string | undefined {
+  if (!result || typeof result !== 'object') return summarizeJson(result)
+  const record = result as Record<string, unknown>
+  if (Array.isArray(record.content)) {
+    const texts = record.content
+      .map((part) => {
+        if (
+          part &&
+          typeof part === 'object' &&
+          'text' in part &&
+          typeof (part as { text?: unknown }).text === 'string'
+        ) {
+          return (part as { text: string }).text
+        }
+        return null
+      })
+      .filter((t): t is string => t !== null)
+    if (texts.length > 0) {
+      return summarizeJson(texts.join('\n'), 1200)
+    }
+  }
+  return summarizeJson(result, 1200)
+}
+
+export function buildTurnPromptText(
+  prompt: string,
+  viewContext: AssistantViewContext | undefined,
+) {
+  if (!viewContext) return prompt
+  const ctxBits = [
+    `Active screen: ${viewContext.pageLabel} (${viewContext.pathname})`,
+  ]
+  if (viewContext.activeMonth) {
+    ctxBits.push(`Selected cashflow month: ${viewContext.activeMonth}`)
+  }
+  return `[App Context: ${ctxBits.join(' | ')}]\n\n${prompt}`
+}
+
+export function mapAppServerNotification(
+  method: string,
+  params: Record<string, unknown> | undefined,
+  runId: string,
+): AssistantStreamEvent | null {
+  if (!params) return null
+
+  if (
+    method === 'item/agentMessage/delta' &&
+    typeof params.itemId === 'string' &&
+    typeof params.delta === 'string'
+  ) {
+    return {
+      type: 'message_delta',
+      runId,
+      itemId: params.itemId,
+      delta: params.delta,
+    }
+  }
+
+  if (
+    (method === 'item/reasoning/summaryTextDelta' ||
+      method === 'item/reasoning/textDelta') &&
+    typeof params.itemId === 'string' &&
+    typeof params.delta === 'string'
+  ) {
+    return {
+      type: 'reasoning_delta',
+      runId,
+      itemId: params.itemId,
+      delta: params.delta,
+    }
+  }
+
+  if (
+    (method === 'item/started' || method === 'item/completed') &&
+    params.item &&
+    typeof params.item === 'object'
+  ) {
+    const item = params.item as Record<string, unknown>
+    const itemType = typeof item.type === 'string' ? item.type : ''
+    const itemId =
+      typeof item.id === 'string' ? item.id : `item-${Date.now()}`
+    const isDone = method === 'item/completed'
+
+    if (itemType === 'agentMessage' && typeof item.text === 'string') {
+      return {
+        type: 'message',
+        runId,
+        itemId,
+        text: item.text,
+        phase: typeof item.phase === 'string' ? item.phase : undefined,
+        done: isDone,
+      }
+    }
+
+    if (itemType === 'reasoning') {
+      const summary = Array.isArray(item.summary)
+        ? item.summary.filter((s): s is string => typeof s === 'string').join('\n')
+        : typeof item.text === 'string'
+          ? item.text
+          : ''
+      if (!summary && !isDone) return null
+      return {
+        type: 'reasoning',
+        runId,
+        itemId,
+        text: summary,
+        done: isDone,
+      }
+    }
+
+    if (itemType === 'mcpToolCall') {
+      const server =
+        typeof item.server === 'string' ? item.server : 'famfin'
+      const toolName =
+        typeof item.tool === 'string' ? item.tool : 'tool'
+      const rawStatus = typeof item.status === 'string' ? item.status : ''
+      const errorMsg =
+        typeof item.error === 'string'
+          ? item.error
+          : item.error &&
+              typeof item.error === 'object' &&
+              'message' in item.error &&
+              typeof (item.error as { message?: unknown }).message === 'string'
+            ? (item.error as { message: string }).message
+            : undefined
+
+      const status: 'running' | 'completed' | 'error' =
+        errorMsg || rawStatus === 'failed'
+          ? 'error'
+          : isDone || rawStatus === 'completed'
+            ? 'completed'
+            : 'running'
+
+      return {
+        type: 'tool_call',
+        runId,
+        itemId,
+        server,
+        toolName,
+        status,
+        argsSummary: summarizeJson(item.arguments, 400),
+        outputSummary: extractMcpToolOutputText(item.result),
+        error: errorMsg,
+      }
+    }
+  }
+
+  if (
+    method === 'turn/completed' &&
+    params.turn &&
+    typeof params.turn === 'object'
+  ) {
+    const turn = params.turn as Record<string, unknown>
+    const turnStatus = typeof turn.status === 'string' ? turn.status : 'completed'
+    if (turnStatus === 'interrupted') {
+      return { type: 'turn_aborted', runId }
+    }
+    if (turnStatus === 'failed') {
+      const err = turn.error
+      const message =
+        typeof err === 'string'
+          ? err
+          : err &&
+              typeof err === 'object' &&
+              'message' in err &&
+              typeof (err as { message?: unknown }).message === 'string'
+            ? (err as { message: string }).message
+            : 'Codex turn failed'
+      return { type: 'turn_failed', runId, error: message }
+    }
+    return {
+      type: 'turn_completed',
+      runId,
+      sessionId:
+        typeof params.threadId === 'string' ? params.threadId : undefined,
+    }
+  }
+
+  return null
+}
+
+function normalizeEffort(value: unknown): AssistantEffort | undefined {
+  if (value === 'low' || value === 'medium' || value === 'high') return value
+  return undefined
+}
+
+function findCodexBinary(): string | null {
+  const envOverride = process.env.FAMFIN_CODEX_PATH
+  if (envOverride && fs.existsSync(envOverride)) {
+    return envOverride
+  }
+
+  const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
+  const extraDirs = [
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    path.join(os.homedir(), '.local/bin'),
+  ]
+
+  const nvmVersionsDir = path.join(os.homedir(), '.nvm/versions/node')
+  if (fs.existsSync(nvmVersionsDir)) {
+    try {
+      const versions = fs.readdirSync(nvmVersionsDir).sort().reverse()
+      for (const ver of versions) {
+        extraDirs.push(path.join(nvmVersionsDir, ver, 'bin'))
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  for (const dir of [...pathDirs, ...extraDirs]) {
+    const candidate = path.join(dir, 'codex')
+    if (fs.existsSync(candidate)) {
+      return candidate
+    }
+  }
+
+  return null
+}
+
+interface PendingRpc {
+  resolve: (result: unknown) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+interface ActiveTurnContext {
+  runId: string
+  threadId: string
+  turnId?: string
+  emit: (event: AssistantStreamEvent) => void
+  finish: () => void
+  settled: boolean
+}
+
+export interface CreateCodexCliDriverOptions {
+  dbPath: string
+  mcpEntrypoint: string
+  useElectronAsNode?: boolean
+}
+
+export function createCodexCliDriver(
+  options: CreateCodexCliDriverOptions,
+): LocalAgentDriver {
+  const sandboxDir = path.join(os.tmpdir(), 'famfin-agent-sandbox')
+
+  let child: ChildProcessWithoutNullStreams | null = null
+  let rl: readline.Interface | null = null
+  let startPromise: Promise<void> | null = null
+  let nextRequestId = 1
+  const pendingRpc = new Map<number, PendingRpc>()
+  const loadedThreadIds = new Set<string>()
+  const activeTurnsByThread = new Map<string, ActiveTurnContext>()
+  const activeTurnsByRunId = new Map<string, ActiveTurnContext>()
+  let cachedCliVersion: string | undefined
+  let cachedStatus: AssistantStatus | null = null
+  let statusInFlight: Promise<AssistantStatus> | null = null
+
+  function ensureSandboxDir() {
+    fs.mkdirSync(sandboxDir, { recursive: true, mode: 0o700 })
+    return sandboxDir
+  }
+
+  function cleanupProcess(reason?: string) {
+    rl?.close()
+    rl = null
+    child = null
+    startPromise = null
+    cachedStatus = null
+    statusInFlight = null
+    loadedThreadIds.clear()
+
+    const err = new Error(reason ?? 'Codex app-server disconnected')
+    for (const [id, pending] of pendingRpc.entries()) {
+      clearTimeout(pending.timer)
+      pending.reject(err)
+      pendingRpc.delete(id)
+    }
+
+    for (const ctx of activeTurnsByRunId.values()) {
+      if (!ctx.settled) {
+        ctx.settled = true
+        ctx.emit({ type: 'turn_failed', runId: ctx.runId, error: err.message })
+        ctx.finish()
+      }
+    }
+    activeTurnsByThread.clear()
+    activeTurnsByRunId.clear()
+  }
+
+  function writeJsonRpc(payload: Record<string, unknown>) {
+    if (!child || !child.stdin.writable) {
+      throw new Error('Codex app-server is not running')
+    }
+    child.stdin.write(`${JSON.stringify(payload)}\n`)
+  }
+
+  function sendRequest<T = unknown>(
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs = 30_000,
+  ): Promise<T> {
+    const id = nextRequestId++
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingRpc.delete(id)
+        reject(new Error(`Codex RPC timeout for ${method}`))
+      }, timeoutMs)
+      pendingRpc.set(id, {
+        resolve: resolve as (val: unknown) => void,
+        reject,
+        timer,
+      })
+      try {
+        writeJsonRpc({ jsonrpc: '2.0', id, method, params })
+      } catch (err) {
+        clearTimeout(timer)
+        pendingRpc.delete(id)
+        reject(err instanceof Error ? err : new Error(String(err)))
+      }
+    })
+  }
+
+  function sendNotification(method: string, params: Record<string, unknown>) {
+    writeJsonRpc({ jsonrpc: '2.0', method, params })
+  }
+
+  function handleStdoutLine(line: string) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('{')) return
+
+    let msg: Record<string, unknown>
+    try {
+      msg = JSON.parse(trimmed) as Record<string, unknown>
+    } catch {
+      return
+    }
+
+    // JSON-RPC response to one of our requests
+    if (typeof msg.id === 'number' && !('method' in msg)) {
+      const pending = pendingRpc.get(msg.id)
+      if (!pending) return
+      pendingRpc.delete(msg.id)
+      clearTimeout(pending.timer)
+      if (msg.error && typeof msg.error === 'object') {
+        const errMsg =
+          typeof (msg.error as { message?: unknown }).message === 'string'
+            ? (msg.error as { message: string }).message
+            : 'Codex app-server RPC error'
+        pending.reject(new Error(errMsg))
+      } else {
+        pending.resolve(msg.result)
+      }
+      return
+    }
+
+    // Server-initiated request (e.g., approval request) — decline non-read-only approvals safely
+    if (
+      (typeof msg.id === 'number' || typeof msg.id === 'string') &&
+      typeof msg.method === 'string'
+    ) {
+      try {
+        writeJsonRpc({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: { decision: 'decline' },
+        })
+      } catch {
+        // ignore
+      }
+      return
+    }
+
+    // JSON-RPC notification
+    if (typeof msg.method === 'string') {
+      const params =
+        msg.params && typeof msg.params === 'object'
+          ? (msg.params as Record<string, unknown>)
+          : undefined
+      const threadId =
+        params && typeof params.threadId === 'string'
+          ? params.threadId
+          : undefined
+      if (!threadId) return
+      const active = activeTurnsByThread.get(threadId)
+      if (!active || active.settled) return
+
+      const event = mapAppServerNotification(msg.method, params, active.runId)
+      if (!event) return
+
+      if (
+        event.type === 'turn_completed' ||
+        event.type === 'turn_failed' ||
+        event.type === 'turn_aborted'
+      ) {
+        active.settled = true
+        activeTurnsByThread.delete(threadId)
+        activeTurnsByRunId.delete(active.runId)
+        active.emit(event)
+        active.finish()
+        return
+      }
+
+      active.emit(event)
+    }
+  }
+
+  async function ensureStarted() {
+    if (child && !startPromise) return
+    if (startPromise) return await startPromise
+
+    startPromise = (async () => {
+      const cliPath = findCodexBinary()
+      if (!cliPath) {
+        throw new Error(
+          'Codex CLI לא נמצא במחשב. התקן את Codex CLI והתחבר עם חשבון ChatGPT שלך.',
+        )
+      }
+
+      const cwd = ensureSandboxDir()
+      const mcpCommand = options.useElectronAsNode ? process.execPath : 'node'
+      const mcpArgs = [options.mcpEntrypoint, '--db', options.dbPath]
+      const mcpArgsToml = `[${mcpArgs.map(tomlString).join(', ')}]`
+
+      const args: Array<string> = [
+        'app-server',
+        '--stdio',
+        '-c',
+        'approval_policy="never"',
+        '-c',
+        'sandbox_mode="read-only"',
+        '-c',
+        `mcp_servers.famfin.command=${tomlString(mcpCommand)}`,
+        '-c',
+        `mcp_servers.famfin.args=${mcpArgsToml}`,
+      ]
+
+      if (options.useElectronAsNode) {
+        args.push('-c', 'mcp_servers.famfin.env={ELECTRON_RUN_AS_NODE="1"}')
+      }
+
+      const cliDir = path.dirname(cliPath)
+      const currentPath = process.env.PATH ?? ''
+      const ALLOWED_ENV_KEYS = [
+        'HOME',
+        'USER',
+        'LOGNAME',
+        'LANG',
+        'LC_ALL',
+        'TMPDIR',
+        'CODEX_HOME',
+        'XDG_CONFIG_HOME',
+        'XDG_DATA_HOME',
+        'XDG_CACHE_HOME',
+      ] as const
+      const childEnv: Record<string, string> = {
+        PATH: currentPath.includes(cliDir)
+          ? currentPath
+          : `${cliDir}${path.delimiter}${currentPath}`,
+      }
+      for (const key of ALLOWED_ENV_KEYS) {
+        const val = process.env[key]
+        if (val !== undefined) childEnv[key] = val
+      }
+
+      const proc = spawn(cliPath, args, {
+        cwd,
+        env: childEnv,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
+      child = proc
+
+      const stderrTail: Array<string> = []
+      proc.stderr.on('data', (chunk: Buffer) => {
+        stderrTail.push(chunk.toString('utf8'))
+        if (stderrTail.length > 20) stderrTail.shift()
+      })
+
+      rl = readline.createInterface({
+        input: proc.stdout,
+        crlfDelay: Infinity,
+      })
+      rl.on('line', handleStdoutLine)
+
+      proc.on('error', (err) => {
+        if (child === proc) cleanupProcess(err.message)
+      })
+      proc.on('exit', (code) => {
+        if (child === proc) {
+          const detail = stderrTail.join('').trim()
+          cleanupProcess(
+            detail || `Codex app-server exited (code ${code ?? 'unknown'})`,
+          )
+        }
+      })
+
+      await sendRequest('initialize', {
+        clientInfo: {
+          name: 'famfin',
+          title: 'FamFin Desktop',
+          version: '0.1.0',
+        },
+        capabilities: {
+          experimentalApi: false,
+        },
+      })
+      sendNotification('initialized', {})
+      startPromise = null
+    })().catch((err) => {
+      cleanupProcess(err instanceof Error ? err.message : String(err))
+      throw err
+    })
+
+    await startPromise
+  }
+
+  return {
+    async checkStatus() {
+      if (cachedStatus?.available && child) {
+        return cachedStatus
+      }
+      if (statusInFlight) {
+        return await statusInFlight
+      }
+
+      statusInFlight = (async (): Promise<AssistantStatus> => {
+        const cliPath = findCodexBinary()
+        if (!cliPath) {
+          return {
+            available: false,
+            driver: 'codex',
+            transport: 'app-server',
+            models: [],
+            error:
+              'Codex CLI לא נמצא במחשב. התקן את Codex CLI והתחבר עם חשבון ChatGPT שלך.',
+          }
+        }
+
+        try {
+          if (!cachedCliVersion) {
+            const { stdout } = await execFileAsync(cliPath, ['--version'], {
+              timeout: 5000,
+            })
+            cachedCliVersion = stdout.trim()
+          }
+
+          await ensureStarted()
+
+          const [accountRes, modelRes] = await Promise.all([
+            sendRequest<{
+              account?: { type?: string; email?: string; planType?: string } | null
+            }>('account/read', { refreshToken: false }).catch(() => null),
+            sendRequest<{
+              data?: Array<{
+                id: string
+                model: string
+                displayName: string
+                description?: string
+                defaultReasoningEffort?: string
+                isDefault?: boolean
+                hidden?: boolean
+              }>
+            }>('model/list', { includeHidden: false }).catch(() => null),
+          ])
+
+          const models: Array<AssistantModelOption> = (modelRes?.data ?? [])
+            .filter((m) => !m.hidden)
+            .map((m) => ({
+              id: m.model || m.id,
+              displayName: m.displayName || m.model || m.id,
+              description: m.description,
+              defaultEffort: normalizeEffort(m.defaultReasoningEffort),
+              isDefault: Boolean(m.isDefault),
+            }))
+
+          let accountSummary: string | undefined
+          if (accountRes?.account) {
+            const acc = accountRes.account
+            accountSummary = acc.email
+              ? `${acc.email}${acc.planType ? ` (${acc.planType})` : ''}`
+              : acc.type === 'chatgpt'
+                ? 'ChatGPT Subscription'
+                : acc.type
+          }
+
+          const ready: AssistantStatus = {
+            available: true,
+            driver: 'codex',
+            transport: 'app-server',
+            cliPath,
+            cliVersion: cachedCliVersion,
+            accountSummary,
+            models,
+          }
+          cachedStatus = ready
+          return ready
+        } catch (err) {
+          return {
+            available: false,
+            driver: 'codex',
+            transport: 'app-server',
+            cliPath,
+            cliVersion: cachedCliVersion,
+            models: [],
+            error: err instanceof Error ? err.message : String(err),
+          }
+        } finally {
+          statusInFlight = null
+        }
+      })()
+
+      return await statusInFlight
+    },
+
+    async runTurn(input, emit) {
+      try {
+        await ensureStarted()
+      } catch (err) {
+        emit({
+          type: 'turn_failed',
+          runId: input.runId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+        return
+      }
+
+      const cwd = ensureSandboxDir()
+      let threadId = input.sessionId
+
+      try {
+        if (!threadId) {
+          const started = await sendRequest<{ thread: { id: string } }>(
+            'thread/start',
+            {
+              cwd,
+              approvalPolicy: 'never',
+              sandbox: 'read-only',
+              model: input.model ?? null,
+              developerInstructions: FAMFIN_DEVELOPER_INSTRUCTIONS,
+            },
+          )
+          threadId = started.thread.id
+          loadedThreadIds.add(threadId)
+          emit({
+            type: 'session_started',
+            runId: input.runId,
+            sessionId: threadId,
+          })
+        } else if (!loadedThreadIds.has(threadId)) {
+          await sendRequest('thread/resume', {
+            threadId,
+            cwd,
+            approvalPolicy: 'never',
+            sandbox: 'read-only',
+            model: input.model ?? null,
+            developerInstructions: FAMFIN_DEVELOPER_INSTRUCTIONS,
+          })
+          loadedThreadIds.add(threadId)
+        }
+      } catch (err) {
+        emit({
+          type: 'turn_failed',
+          runId: input.runId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+        return
+      }
+
+      const promptText = buildTurnPromptText(input.prompt, input.viewContext)
+      const resolvedThreadId = threadId
+
+      await new Promise<void>((resolve) => {
+        const ctx: ActiveTurnContext = {
+          runId: input.runId,
+          threadId: resolvedThreadId,
+          emit,
+          finish: resolve,
+          settled: false,
+        }
+        activeTurnsByThread.set(resolvedThreadId, ctx)
+        activeTurnsByRunId.set(input.runId, ctx)
+
+        void sendRequest<{ turn?: { id?: string } }>('turn/start', {
+          threadId: resolvedThreadId,
+          input: [{ type: 'text', text: promptText }],
+          cwd,
+          approvalPolicy: 'never',
+          model: input.model ?? null,
+          effort: input.effort ?? null,
+        })
+          .then((res) => {
+            if (res?.turn?.id) {
+              ctx.turnId = res.turn.id
+            }
+          })
+          .catch((err: unknown) => {
+            if (!ctx.settled) {
+              ctx.settled = true
+              activeTurnsByThread.delete(resolvedThreadId)
+              activeTurnsByRunId.delete(input.runId)
+              emit({
+                type: 'turn_failed',
+                runId: input.runId,
+                error: err instanceof Error ? err.message : String(err),
+              })
+              resolve()
+            }
+          })
+      })
+    },
+
+    abort(runId) {
+      const ctx = activeTurnsByRunId.get(runId)
+      if (!ctx || ctx.settled) return
+      if (ctx.turnId) {
+        void sendRequest('turn/interrupt', {
+          threadId: ctx.threadId,
+          turnId: ctx.turnId,
+        }).catch(() => {
+          // If interrupt RPC fails, settle locally
+          if (!ctx.settled) {
+            ctx.settled = true
+            activeTurnsByThread.delete(ctx.threadId)
+            activeTurnsByRunId.delete(ctx.runId)
+            ctx.emit({ type: 'turn_aborted', runId: ctx.runId })
+            ctx.finish()
+          }
+        })
+      } else {
+        ctx.settled = true
+        activeTurnsByThread.delete(ctx.threadId)
+        activeTurnsByRunId.delete(ctx.runId)
+        ctx.emit({ type: 'turn_aborted', runId: ctx.runId })
+        ctx.finish()
+      }
+    },
+
+    async deleteSession(sessionId) {
+      loadedThreadIds.delete(sessionId)
+      if (!child) return
+      try {
+        await sendRequest('thread/delete', { threadId: sessionId }, 10_000)
+      } catch {
+        // Best-effort cleanup in Codex store; local SQLite delete already succeeded.
+      }
+    },
+
+    dispose() {
+      if (child) {
+        try {
+          child.kill('SIGTERM')
+        } catch {
+          // ignore
+        }
+      }
+      cleanupProcess('Disposed')
+    },
+  }
+}

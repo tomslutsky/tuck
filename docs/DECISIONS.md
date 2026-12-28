@@ -95,3 +95,25 @@ This extends [D07](#d07--compare-the-experience-before-choosing-technology). We 
 - **Transport & reactivity:** Expose the backend to the React renderer via tRPC v11 over sandboxed Electron IPC (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`) paired with TanStack Query and live-query subscriptions for immediate UI updates after local writes and syncs.
 - **Storage & privacy:** Keep all financial records, normalized accounts/transactions, investments, equity grants, FX rates, and household annotations in a local SQLite file under Electron `userData`, with bank and IBKR credentials stored in macOS Keychain—no remote backend server or cloud ingestion API key required.
 - **Collection & scheduling:** Run `@famfin/collector` (Israeli bank scrapers) directly against the local backend (`localSyncTarget`), alongside scheduled BOI FX, Yahoo quote, and IBKR Flex refreshes and local Schwab EAC export imports. Retain the React, TanStack Router/Form, Zod, and shadcn on Base UI (Hebrew RTL, Nova preset) UI foundation.
+
+---
+
+### D19 · Monthly Cash Flow (`תזרים חודשי`) 4-layer model
+
+- **Transaction-date real-time cash flow only:** Monthly cash flow buckets movements by transaction date in `Asia/Jerusalem` (avoiding UTC midnight month-boundary drift); forward bank/card settlement timing is handled separately by the Forward Cash Floor card rather than a billing-date toggle.
+- **Clean 4-layer operating model (no fragile fixed/variable split):**
+  1. **Operating monthly spending** by category with optional monthly targets or 3-month rolling average baselines; positive credit-card / spending-category refunds net against their category instead of inflating income.
+  2. **Checking earmarks / sinking funds (`מעטפות בעו״ש`):** Deterministic start-of-month auto-accrual (no cron), deducted from spendable cash and released when a transaction links via `household_earmark_id`.
+  3. **Below-the-line non-cashflow / one-off (`household_one_off`):** Excluded from operating cash flow and rolling baselines, surfaced separately via toggle.
+  4. **Balance-sheet transfers & settlements:** Excluded from spending and shown in a collapsible transparency strip.
+- **Storage:** `cashflow_settings` and `cashflow_earmarks` tables with versioned (`version: 1`) Zod-validated JSON codecs, plus `household_one_off` and `household_earmark_id` overlays on `normalized_transactions`.
+
+## 28 December 2026
+
+### D20 · Embedded local-agent assistant over a shared read-only MCP tool layer
+
+**Household direction.** Make FamFin's desktop app the primary way to ask financial questions while reusing Tom's existing ChatGPT subscription (via local **Codex CLI**), keeping all tool definitions natively MCP-first so they work inside FamFin, in external desktop clients, and in a future 24/7 ChatGPT mobile relay.
+
+- **Shared read-only MCP layer (`packages/mcp`):** Built with `@modelcontextprotocol/sdk` + Zod v4 over `packages/backend`'s `defineQuery` primitives (`get_household_overview`, `get_monthly_cashflow`, `list_accounts`, `list_earmarks`, `get_investments_and_equity`, `get_pension_overview`, `search_transactions`), with explicit currency, valuation dates, sync-freshness metadata, and `readOnlyHint: true`. Local SQLite is opened `{ readonly: true }`.
+- **Phase 1 — Embedded desktop assistant + local MCP (`packages/mcp` + `apps/desktop`):** Add a Hebrew RTL assistant drawer in `apps/desktop` that passes active view context (route, selected month, filters) over sandboxed tRPC IPC to Electron main. Electron main runs a `LocalAgentDriver` (starting with **Codex CLI**, strictly sandboxed to an empty working directory with only `famfin` MCP tools enabled) and streams text + tool-call progress back to the UI. `packages/mcp` is also directly usable as a standalone local stdio MCP server.
+- **Phase 2 — Durable cloud read-only snapshot relay (`apps/mcp-relay`, host deferred):** For 24/7 ChatGPT mobile access when the Mac is asleep, local FamFin remains the sole source of truth and publishes a scoped, read-only snapshot (masked account summaries, precomputed cashflow/overview/investment/pension payloads, and normalized transactions) over HTTPS to a Hono + `StreamableHTTPServerTransport` MCP server with OAuth 2.1. Credentials, raw bank payloads/blobs, full account numbers, and excluded/private records never leave the Mac. Cloud host selection is deferred until Phase 2.

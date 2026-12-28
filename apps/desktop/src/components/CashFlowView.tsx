@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { cn } from 'cn'
 import { useForm } from '@tanstack/react-form'
 import { Link } from '@tanstack/react-router'
 import {
@@ -778,6 +780,54 @@ function CategoryTargetDialog({
   )
 }
 
+function KpiCard({
+  label,
+  value,
+  tone = 'default',
+  footer,
+}: {
+  label: string
+  value: string
+  tone?: 'default' | 'positive' | 'negative'
+  footer: ReactNode
+}) {
+  return (
+    <Card className="gap-3">
+      <CardHeader className="gap-1.5">
+        <CardDescription className="truncate" title={label}>
+          {label}
+        </CardDescription>
+        <CardTitle
+          className={cn(
+            'text-2xl font-semibold tracking-tight tabular-nums',
+            tone === 'default' && 'text-foreground',
+            tone === 'positive' && 'text-chart-4',
+            tone === 'negative' && 'text-destructive',
+          )}
+        >
+          <span dir="ltr" className="inline-block">
+            {value}
+          </span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-relaxed text-muted-foreground">
+        {footer}
+      </CardContent>
+    </Card>
+  )
+}
+
+function KpiAmount({ children }: { children: string }) {
+  return (
+    <span
+      dir="ltr"
+      className="inline-block font-medium text-foreground/80 tabular-nums"
+    >
+      {children}
+    </span>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Main CashFlowView
 // ---------------------------------------------------------------------------
@@ -925,127 +975,105 @@ export function CashFlowView({
 
       {/* 4 Top-Level Buckets */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>הכנסות החודש</CardDescription>
-            <CardTitle
-              dir="ltr"
-              className="text-start text-2xl font-semibold text-chart-4 tabular-nums"
-            >
-              {formatCurrency(cf.income.actual, 'ILS')}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            צפי חודשי:{' '}
-            <span dir="ltr" className="inline-block font-medium tabular-nums">
-              {formatCurrency(cf.income.expected, 'ILS')}
-            </span>
-            {cf.income.source === 'avg3m' && ' (ממוצע 3 חוד׳)'}
-          </CardContent>
-        </Card>
+        <KpiCard
+          label="הכנסות החודש"
+          value={formatCurrency(cf.income.actual, 'ILS')}
+          footer={
+            <>
+              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                <span>צפי חודשי:</span>
+                <KpiAmount>{formatCurrency(cf.income.expected, 'ILS')}</KpiAmount>
+              </span>
+              {cf.income.source === 'avg3m' && (
+                <span className="whitespace-nowrap">(ממוצע 3 חוד׳)</span>
+              )}
+            </>
+          }
+        />
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>הוצאות שוטפות (לפי תאריך עסקה)</CardDescription>
-            <CardTitle
-              dir="ltr"
-              className="text-start text-2xl font-semibold tabular-nums"
-            >
-              {formatCurrency(cf.spending.operating, 'ILS')}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            {cf.spending.oneOff > 0 ? (
-              <>
-                בנוסף לא־תזרימי:{' '}
-                <span dir="ltr" className="ms-1 inline-block font-medium tabular-nums">
-                  {formatCurrency(cf.spending.oneOff, 'ILS')}
-                </span>
-              </>
+        <KpiCard
+          label="הוצאות שוטפות"
+          value={formatCurrency(cf.spending.operating, 'ILS')}
+          footer={
+            cf.spending.oneOff > 0 ? (
+              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                <span>בנוסף לא־תזרימי:</span>
+                <KpiAmount>{formatCurrency(cf.spending.oneOff, 'ILS')}</KpiAmount>
+              </span>
             ) : (
-              <>
-                ממוצע 3 חוד׳:{' '}
-                <span dir="ltr" className="ms-1 inline-block font-medium tabular-nums">
-                  {formatCurrency(cf.spending.avg3m, 'ILS')}
-                </span>
-              </>
-            )}
-          </CardContent>
-        </Card>
+              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                <span>ממוצע 3 חוד׳:</span>
+                <KpiAmount>{formatCurrency(cf.spending.avg3m, 'ILS')}</KpiAmount>
+              </span>
+            )
+          }
+        />
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>חיסכון, השקעות וייעודים</CardDescription>
-            <CardTitle
-              dir="ltr"
-              className="text-start text-2xl font-semibold text-chart-2 tabular-nums"
-            >
-              {formatCurrency(
-                cf.savings.actual + cf.savings.earmarkContributionsThisMonth,
-                'ILS',
-              )}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            השקעות{' '}
-            <span dir="ltr" className="ms-1 inline-block font-medium tabular-nums">
-              {formatCurrency(cf.savings.actual, 'ILS')}
-            </span>{' '}
-            · מעטפות{' '}
-            <span dir="ltr" className="ms-1 inline-block font-medium tabular-nums">
-              {formatCurrency(cf.savings.earmarkContributionsThisMonth, 'ILS')}
-            </span>
-          </CardContent>
-        </Card>
+        <KpiCard
+          label="חיסכון, השקעות וייעודים"
+          value={formatCurrency(
+            cf.savings.actual + cf.savings.earmarkContributionsThisMonth,
+            'ILS',
+          )}
+          footer={
+            <>
+              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                <span>השקעות</span>
+                <KpiAmount>{formatCurrency(cf.savings.actual, 'ILS')}</KpiAmount>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                <span>מעטפות</span>
+                <KpiAmount>
+                  {formatCurrency(
+                    cf.savings.earmarkContributionsThisMonth,
+                    'ILS',
+                  )}
+                </KpiAmount>
+              </span>
+            </>
+          }
+        />
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>
-              {cf.isCurrentMonth ? 'נשאר להוציא החודש' : 'יתרה חודשית'}
-            </CardDescription>
-            <CardTitle
-              dir="ltr"
-              className={
-                (cf.isCurrentMonth
-                  ? cf.spending.remainingToSpend
-                  : cf.net.actualRemaining) >= 0
-                  ? 'text-start text-2xl font-semibold text-chart-4 tabular-nums'
-                  : 'text-start text-2xl font-semibold text-destructive tabular-nums'
-              }
-            >
-              {formatSignedCurrency(
-                cf.isCurrentMonth
-                  ? cf.spending.remainingToSpend
-                  : cf.net.actualRemaining,
-                'ILS',
-              )}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            {cf.isCurrentMonth ? (
+        <KpiCard
+          label={cf.isCurrentMonth ? 'נשאר להוציא החודש' : 'יתרה חודשית'}
+          value={formatSignedCurrency(
+            cf.isCurrentMonth
+              ? cf.spending.remainingToSpend
+              : cf.net.actualRemaining,
+            'ILS',
+          )}
+          tone={
+            (cf.isCurrentMonth
+              ? cf.spending.remainingToSpend
+              : cf.net.actualRemaining) >= 0
+              ? 'positive'
+              : 'negative'
+          }
+          footer={
+            cf.isCurrentMonth ? (
               cf.daysInMonth - cf.dayOfMonth + 1 <= 7 ? (
-                <>
+                <span className="whitespace-nowrap">
                   נותרו {cf.daysInMonth - cf.dayOfMonth + 1} ימים לסיום החודש
-                </>
+                </span>
               ) : (
-                <>
-                  ממוצע שבועי שנותר:{' '}
-                  <span
-                    dir="ltr"
-                    className="ms-1 inline-block font-medium text-foreground tabular-nums"
-                  >
+                <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                  <span>ממוצע שבועי שנותר:</span>
+                  <KpiAmount>
                     {formatCurrency(
                       Math.max(0, cf.spending.remainingPerWeek),
                       'ILS',
                     )}
-                  </span>
-                </>
+                  </KpiAmount>
+                </span>
               )
             ) : (
-              <>שיעור חיסכון: {cf.net.savingsRatePct}% מההכנסות</>
-            )}
-          </CardContent>
-        </Card>
+              <span className="whitespace-nowrap">
+                שיעור חיסכון: {cf.net.savingsRatePct}% מההכנסות
+              </span>
+            )
+          }
+        />
       </div>
 
       {/* Allocation Bar + Variable Pace Card */}
@@ -1054,8 +1082,8 @@ export function CashFlowView({
           <div className="flex flex-col gap-0.5">
             <CardTitle className="text-base">חלוקת החודש וקצב הוצאות</CardTitle>
             <CardDescription>
-              תשלומים פרוסים חודשית · הוצאות ממומנות ממעטפות אינן מנפחות את
-              החודש
+              לפי תאריך עסקה · תשלומים פרוסים חודשית · הוצאות ממומנות ממעטפות
+              אינן מנפחות את החודש
             </CardDescription>
           </div>
           {cf.spending.oneOff > 0 && (

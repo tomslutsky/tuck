@@ -550,3 +550,57 @@ export const cashflowEarmarks = sqliteTable(
     ),
   ],
 )
+
+export const assistantThreads = sqliteTable(
+  'assistant_threads',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    /** Provider identifier, e.g. 'codex'. */
+    provider: text('provider').notNull().default('codex'),
+    /** External provider thread/session id (e.g. Codex app-server threadId). */
+    providerSessionId: text('provider_session_id'),
+    model: text('model'),
+    effort: text('effort'),
+    pinned: integer('pinned').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_assistant_threads_household_updated').on(
+      table.householdId,
+      table.updatedAt,
+    ),
+  ],
+)
+
+export const assistantMessages = sqliteTable(
+  'assistant_messages',
+  {
+    id: text('id').primaryKey(),
+    threadId: text('thread_id')
+      .notNull()
+      .references(() => assistantThreads.id, { onDelete: 'cascade' }),
+    /** 'user' | 'assistant' */
+    role: text('role').notNull(),
+    /** 'streaming' | 'done' | 'error' | 'aborted' */
+    status: text('status').notNull().default('done'),
+    text: text('text').notNull().default(''),
+    /** Versioned JSON envelope `{ version: 1, parts: [...] }` for tool/reasoning/message timeline. */
+    partsJson: text('parts_json').notNull().default('{"version":1,"parts":[]}'),
+    error: text('error'),
+    durationMs: integer('duration_ms'),
+    viewContextJson: text('view_context_json'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_assistant_messages_thread_created').on(
+      table.threadId,
+      table.createdAt,
+    ),
+  ],
+)

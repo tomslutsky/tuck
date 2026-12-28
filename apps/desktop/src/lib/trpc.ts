@@ -165,6 +165,9 @@ export const backendKeys = {
   monthlyCashFlow: (month?: string) =>
     ['backend', 'monthlyCashFlow', month ?? 'current'] as const,
   cashflowEarmarks: ['backend', 'cashflowEarmarks'] as const,
+  assistantThreads: ['backend', 'assistantThreads'] as const,
+  assistantThread: (threadId: string) =>
+    ['backend', 'assistantThread', threadId] as const,
 }
 
 /**
@@ -466,5 +469,48 @@ export function useParseXlsxTable() {
     mutationFn: (
       input: Parameters<typeof trpc.sync.parseXlsxTable.mutate>[0],
     ) => trpc.sync.parseXlsxTable.mutate(input),
+  })
+}
+
+export function useAssistantThreads() {
+  return useQuery({
+    queryKey: backendKeys.assistantThreads,
+    queryFn: () => trpc.assistant.listThreads.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useAssistantThread(threadId: string | null) {
+  return useQuery({
+    queryKey: threadId
+      ? backendKeys.assistantThread(threadId)
+      : (['backend', 'assistantThread', 'none'] as const),
+    queryFn: () =>
+      threadId ? trpc.assistant.getThread.query({ threadId }) : null,
+    enabled: Boolean(threadId),
+    staleTime: Infinity,
+  })
+}
+
+export function useAppendAssistantTurn() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.assistant.appendTurn.mutate>[0],
+    ) => trpc.assistant.appendTurn.mutate(input),
+  })
+}
+
+export function useFinalizeAssistantMessage() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.assistant.finalizeMessage.mutate>[0],
+    ) => trpc.assistant.finalizeMessage.mutate(input),
+  })
+}
+
+export function useDeleteAssistantThread() {
+  return useMutation({
+    mutationFn: (threadId: string) =>
+      trpc.assistant.deleteThread.mutate({ threadId }),
   })
 }

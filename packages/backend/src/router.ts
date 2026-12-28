@@ -8,6 +8,15 @@ import {
   rawIngestionProviderSchema,
 } from '@famfin/shared'
 import { z } from 'zod'
+import {
+  appendAssistantTurn,
+  assistantTurnPartSchema,
+  deleteAssistantThread,
+  finalizeAssistantMessage,
+  getAssistantThread,
+  listAssistantThreads,
+  renameAssistantThread,
+} from './assistant.ts'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import {
   deleteCashflowEarmark,
@@ -635,6 +644,67 @@ export const appRouter = router({
      * a write transaction commits.
      */
     onRevision: revisionSubscription,
+  }),
+
+  assistant: router({
+    listThreads: endpoint.query(({ ctx }) =>
+      ctx.runQuery(listAssistantThreads),
+    ),
+
+    getThread: endpoint
+      .input(z.object({ threadId: z.string().min(1) }))
+      .query(({ ctx, input }) => ctx.runQuery(getAssistantThread, input)),
+
+    appendTurn: endpoint
+      .input(
+        z.object({
+          threadId: z.string().min(1).optional(),
+          title: z.string().max(120).optional(),
+          userMessageId: z.string().min(1),
+          assistantMessageId: z.string().min(1),
+          prompt: z.string().min(1),
+          model: z.string().optional(),
+          effort: z.enum(['low', 'medium', 'high']).optional(),
+          viewContextJson: z.string().optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(appendAssistantTurn, input),
+      ),
+
+    finalizeMessage: endpoint
+      .input(
+        z.object({
+          threadId: z.string().min(1),
+          messageId: z.string().min(1),
+          status: z.enum(['done', 'error', 'aborted']),
+          text: z.string().optional(),
+          parts: z.array(assistantTurnPartSchema),
+          error: z.string().optional(),
+          durationMs: z.number().int().min(0).optional(),
+          providerSessionId: z.string().optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(finalizeAssistantMessage, input),
+      ),
+
+    renameThread: endpoint
+      .input(
+        z.object({
+          threadId: z.string().min(1),
+          title: z.string().trim().min(1).max(120),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(renameAssistantThread, input),
+      ),
+
+    deleteThread: endpoint
+      .input(z.object({ threadId: z.string().min(1) }))
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(deleteAssistantThread, input),
+      ),
   }),
 })
 

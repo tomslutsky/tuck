@@ -10,6 +10,14 @@ import type {
   TestCredentialsResult,
 } from '@famfin/collector'
 import type {
+  AssistantEffort,
+  AssistantModelOption,
+  AssistantSendInput,
+  AssistantStatus,
+  AssistantStreamEvent,
+  AssistantViewContext,
+} from './agentTypes.ts'
+import type {
   ScheduleConfig,
   ScheduleRunError,
   ScheduleRunSummary,
@@ -18,6 +26,12 @@ import type {
 } from './scheduleLogic.ts'
 
 export type {
+  AssistantEffort,
+  AssistantModelOption,
+  AssistantSendInput,
+  AssistantStatus,
+  AssistantStreamEvent,
+  AssistantViewContext,
   ScheduleConfig,
   ScheduleRunError,
   ScheduleRunSummary,
@@ -40,7 +54,22 @@ export const IPC_CHANNELS = {
   updateScheduleConfig: 'collector:updateScheduleConfig',
   runScheduledSyncNow: 'collector:runScheduledSyncNow',
   scheduleUpdated: 'collector:scheduleUpdated',
+  setNativeTheme: 'window:setNativeTheme',
+  getWindowChromeState: 'window:getChromeState',
+  fullScreenChanged: 'window:fullScreenChanged',
+  assistantGetStatus: 'assistant:getStatus',
+  assistantSendMessage: 'assistant:sendMessage',
+  assistantAbort: 'assistant:abort',
+  assistantDeleteSession: 'assistant:deleteSession',
+  assistantEvent: 'assistant:event',
 } as const
+
+export type NativeThemeMode = 'system' | 'light' | 'dark'
+
+export interface WindowChromeState {
+  platform: NodeJS.Platform
+  isFullScreen: boolean
+}
 
 export type RendererRunSyncOptions = Omit<RunSyncOptions, 'onProgress'>
 
@@ -69,4 +98,12 @@ export interface FamFinBridge {
   ) => Promise<ScheduleStatus>
   runScheduledSyncNow: () => Promise<ScheduleStatus>
   onScheduleUpdated: (cb: (status: ScheduleStatus) => void) => () => void
+  setNativeTheme: (theme: NativeThemeMode) => Promise<void>
+  getWindowChromeState: () => Promise<WindowChromeState>
+  onFullScreenChanged: (cb: (isFullScreen: boolean) => void) => () => void
+  assistantGetStatus: () => Promise<AssistantStatus>
+  assistantSendMessage: (input: AssistantSendInput) => Promise<void>
+  assistantAbort: (runId: string) => Promise<void>
+  assistantDeleteSession: (sessionId: string) => Promise<void>
+  onAssistantEvent: (cb: (event: AssistantStreamEvent) => void) => () => void
 }

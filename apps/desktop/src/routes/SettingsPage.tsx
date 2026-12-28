@@ -11,7 +11,9 @@ import {
   HardDrive,
   Lock,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { Alert, AlertDescription } from '~/components/ui/alert'
@@ -48,6 +50,13 @@ import {
 import { Separator } from '~/components/ui/separator'
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
+import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
+import {
+  SYSTEM_SUGGESTED_EFFORT,
+  getSystemSuggestedModel,
+  loadAssistantPreferences,
+  saveAssistantPreferences,
+} from '~/lib/assistantPrefs'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import {
   companionKeys,
@@ -66,6 +75,7 @@ import { useConnection, useProviderStates } from '~/lib/hooks'
 import { FEATURED_PROVIDER } from '~/lib/providers'
 import { cn } from '~/lib/utils'
 import type { RawIngestionProvider } from '@famfin/collector'
+import type { AssistantEffort, AssistantStatus } from '../../electron/ipc.ts'
 import type { ScheduleConfig } from '~/types/famfin.d.ts'
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({
@@ -86,6 +96,43 @@ export function SettingsPage() {
   const [devOpen, setDevOpen] = useState(false)
   const [fixtureProvider, setFixtureProvider] =
     useState<RawIngestionProvider>(FEATURED_PROVIDER)
+  const [assistantStatus, setAssistantStatus] =
+    useState<AssistantStatus | null>(null)
+  const [assistantPrefs, setAssistantPrefs] = useState(() =>
+    loadAssistantPreferences(),
+  )
+
+  useEffect(() => {
+    const bridge = window.famfin
+    if (!bridge) return
+    let active = true
+    void bridge.assistantGetStatus().then((res) => {
+      if (active) setAssistantStatus(res)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  function updateAssistantPrefs(patch: {
+    defaultModel?: string
+    defaultEffort?: AssistantEffort
+  }) {
+    const next = { ...assistantPrefs, ...patch }
+    setAssistantPrefs(next)
+    saveAssistantPreferences(next)
+  }
+
+  function resetAssistantPrefs() {
+    const next = {}
+    setAssistantPrefs(next)
+    saveAssistantPreferences(next)
+  }
+
+  const suggestedModel = getSystemSuggestedModel(assistantStatus?.models ?? [])
+  const hasCustomAssistantPrefs = Boolean(
+    assistantPrefs.defaultModel || assistantPrefs.defaultEffort,
+  )
 
   const scheduleQuery = useQuery(scheduleStatusQueryOptions())
 
@@ -432,6 +479,114 @@ export function SettingsPage() {
               </span>
             </li>
           </ul>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <CardTitle className="flex items-center gap-2">
+              <Sparkles className="size-4 text-primary" />
+              <span>עוזר AI (Codex)</span>
+              {assistantStatus?.available && (
+                <Badge variant="secondary">מחובר</Badge>
+              )}
+            </CardTitle>
+            <CardDescription>
+              ברירות מחדל למודל ולרמת הניתוח בשיחות חדשות. ניתן לשנות גם
+              בכל שיחה בנפרד.
+            </CardDescription>
+          </div>
+          {hasCustomAssistantPrefs && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={resetAssistantPrefs}
+            >
+              <RotateCcw data-icon="inline-start" />
+              המלצת המערכת
+            </Button>
+          )}
+        </CardHeader>
+
+        <CardContent>
+          <FieldGroup>
+            <Field>
+              <FieldLabel>מודל ברירת מחדל</FieldLabel>
+              <Select
+                value={assistantPrefs.defaultModel ?? '__system__'}
+                onValueChange={(val) => {
+                  if (!val) return
+                  updateAssistantPrefs({
+                    defaultModel: val === '__system__' ? undefined : val,
+                  })
+                }}
+                disabled={!assistantStatus?.available}
+              >
+                <SelectTrigger className="w-full max-w-sm">
+                  <SelectValue>
+                    {assistantPrefs.defaultModel
+                      ? (assistantStatus?.models.find(
+                          (m) => m.id === assistantPrefs.defaultModel,
+                        )?.displayName ?? assistantPrefs.defaultModel)
+                      : suggestedModel
+                        ? `המלצת המערכת (${suggestedModel.displayName})`
+                        : 'המלצת המערכת (ברירת מחדל של Codex)'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="__system__">
+                      {suggestedModel
+                        ? `המלצת המערכת (${suggestedModel.displayName})`
+                        : 'המלצת המערכת (ברירת מחדל של Codex)'}
+                    </SelectItem>
+                    {(assistantStatus?.models ?? []).map((m) => (
+                      <SelectItem key={m.id} value={m.id} dir="ltr">
+                        {m.displayName}
+                        {m.isDefault ? ' (מומלץ)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FieldDescription>
+                {assistantStatus?.accountSummary
+                  ? `מחובר דרך ${assistantStatus.accountSummary}. `
+                  : ''}
+                המלצת המערכת בוחרת אוטומטית את המודל המומלץ העדכני של Codex.
+              </FieldDescription>
+            </Field>
+
+            <Field>
+              <FieldLabel>רמת ניתוח (Effort) ברירת מחדל</FieldLabel>
+              <ToggleGroup
+                value={[
+                  assistantPrefs.defaultEffort ?? SYSTEM_SUGGESTED_EFFORT,
+                ]}
+                onValueChange={(values) => {
+                  const next = values[0] as AssistantEffort | undefined
+                  if (!next) return
+                  updateAssistantPrefs({
+                    defaultEffort:
+                      next === SYSTEM_SUGGESTED_EFFORT ? undefined : next,
+                  })
+                }}
+                variant="outline"
+                size="sm"
+              >
+                <ToggleGroupItem value="low">נמוך (מומלץ)</ToggleGroupItem>
+                <ToggleGroupItem value="medium">בינוני</ToggleGroupItem>
+                <ToggleGroupItem value="high">גבוה</ToggleGroupItem>
+              </ToggleGroup>
+              <FieldDescription>
+                <strong>נמוך (מומלץ)</strong> — מהיר ומדויק לשאלות תזרים
+                והוצאות שוטפות. <strong>בינוני / גבוה</strong> — לחישובים
+                והשוואות מעמיקות יותר (זמן תגובה ארוך יותר).
+              </FieldDescription>
+            </Field>
+          </FieldGroup>
         </CardContent>
       </Card>
 

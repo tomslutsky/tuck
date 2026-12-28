@@ -41,6 +41,14 @@ import {
   useTransactions,
 } from '~/lib/trpc'
 
+function formatWholeCurrency(amount: number, currency = 'ILS') {
+  return new Intl.NumberFormat('he-IL', {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 0,
+  }).format(Math.round(amount))
+}
+
 export function OverviewView() {
   const { data: accounts } = useAccounts()
   const { data: stats } = useTransactionStats()
@@ -221,13 +229,13 @@ export function OverviewView() {
   ])
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="@container flex flex-col gap-6">
       {/* Hero Net Worth + Household Snapshot */}
       <section className="rounded-xl border bg-card p-5">
         {cashSnapshot === null || netWorth === null ? (
           <div className="flex flex-col gap-5">
             <Skeleton className="h-12 w-56" />
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-6 @md:grid-cols-2 @4xl:grid-cols-4">
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
@@ -236,157 +244,115 @@ export function OverviewView() {
           </div>
         ) : (
           <div className="flex flex-col gap-5">
-            {/* 3-Tier Wealth Headline: Accessible | Total incl. Pension | With RSUs */}
-            <div className="flex flex-col gap-4">
-              <div className="grid gap-5 lg:grid-cols-3">
-                {/* 1. Accessible / Liquid Net Worth */}
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    שווי נגיש (נזיל · לפני מס)
+            {/* Hero Wealth Row: 1 primary accessible figure + 2 compact tier tiles */}
+            <div className="flex flex-col justify-between gap-4 @2xl:flex-row @2xl:items-end">
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-xs font-medium text-muted-foreground">
+                  שווי נגיש (נזיל · לפני מס)
+                </span>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span
+                    dir="ltr"
+                    className="text-3xl font-semibold tracking-tight text-foreground tabular-nums @3xl:text-4xl"
+                  >
+                    {formatWholeCurrency(netWorth.accessibleIls, 'ILS')}
                   </span>
-                  <div className="flex flex-wrap items-baseline gap-2">
+                  {netWorth.untranslatedBrokerage && (
                     <span
                       dir="ltr"
-                      className="text-3xl font-semibold tracking-tight text-foreground tabular-nums"
+                      className="text-base font-medium text-muted-foreground tabular-nums"
                     >
-                      {formatCurrency(netWorth.accessibleIls, 'ILS')}
+                      +{' '}
+                      {formatWholeCurrency(
+                        netWorth.untranslatedBrokerage.amount,
+                        netWorth.untranslatedBrokerage.currency,
+                      )}
                     </span>
-                    {netWorth.untranslatedBrokerage && (
-                      <span
-                        dir="ltr"
-                        className="text-base font-medium text-muted-foreground tabular-nums"
-                      >
-                        +{' '}
-                        {formatCurrency(
-                          netWorth.untranslatedBrokerage.amount,
-                          netWorth.untranslatedBrokerage.currency,
-                        )}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    עו״ש נטו
-                    {netWorth.brokerageInIls !== null && ' + תיק השקעות'}
-                    {netWorth.accessiblePensionIls > 0 && ' + גמל והשתלמות נזילה'}
-                  </p>
+                  )}
                 </div>
-
-                {/* 2. Total Net Worth incl. Pension & Locked Hishtalmut */}
-                <div className="flex flex-col gap-1 lg:border-s lg:ps-5">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    סה״כ הון (כולל פנסיה וגמל)
-                  </span>
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    <span
-                      dir="ltr"
-                      className="text-3xl font-semibold tracking-tight text-foreground tabular-nums"
-                    >
-                      {formatCurrency(netWorth.totalIls, 'ILS')}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    נגיש + פנסיה וקרנות השתלמות חסומות
-                    {netWorth.fxUsed && (
-                      <>
-                        {' '}
-                        (שער{' '}
-                        <span dir="ltr" className="inline-block tabular-nums">
-                          {netWorth.fxUsed.rate.toFixed(2)}
-                        </span>
-                        )
-                      </>
-                    )}
-                  </p>
-                </div>
-
-                {/* 3. With RSUs (vested + unvested) */}
-                <div className="flex flex-col gap-1 lg:border-s lg:ps-5">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    כולל מניות עובדים (RSU · לפני מס)
-                  </span>
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    {netWorth.withRsuIls !== null ? (
-                      <span
-                        dir="ltr"
-                        className="text-3xl font-semibold tracking-tight text-foreground tabular-nums"
-                      >
-                        {formatCurrency(netWorth.withRsuIls, 'ILS')}
+                <p className="text-xs text-muted-foreground">
+                  עו״ש נטו
+                  {netWorth.brokerageInIls !== null && ' + תיק השקעות'}
+                  {netWorth.accessiblePensionIls > 0 && ' + גמל נזיל'}
+                  {netWorth.fxUsed && (
+                    <>
+                      {' · שער '}
+                      <span dir="ltr" className="inline-block tabular-nums">
+                        {netWorth.fxUsed.rate.toFixed(2)}
                       </span>
-                    ) : netWorth.totalRsuShares > 0 ? (
-                      <span className="text-2xl font-semibold tracking-tight text-foreground">
-                        <span dir="ltr" className="inline-block tabular-nums">
-                          {formatCurrency(netWorth.totalIls, 'ILS')}
-                        </span>{' '}
-                        <span className="text-base font-medium text-muted-foreground">
-                          + {formatShares(netWorth.totalRsuShares)}
-                        </span>
-                      </span>
-                    ) : (
-                      <span
-                        dir="ltr"
-                        className="text-3xl font-semibold tracking-tight text-muted-foreground tabular-nums"
-                      >
-                        —
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {netWorth.totalRsuShares > 0 ? (
-                      <>
-                        {vestedShares > 0 && `${formatShares(vestedShares)} בשלות`}
-                        {vestedShares > 0 && unvestedShares > 0 && ' · '}
-                        {unvestedShares > 0 &&
-                          `${formatShares(unvestedShares)} עתידיות`}
-                        {netWorth.rsuEstimatedIls !== null && (
-                          <>
-                            {' '}
-                            (≈{' '}
-                            <span dir="ltr" className="inline-block tabular-nums">
-                              {formatCurrency(netWorth.rsuEstimatedIls, 'ILS')}
-                            </span>
-                            )
-                          </>
-                        )}
-                      </>
-                    ) : (
-                      'ייבאו מענקים מ־Schwab להכללת מניות עובדים'
-                    )}
-                  </p>
-                </div>
+                    </>
+                  )}
+                </p>
               </div>
 
-              {netWorth.untranslatedBrokerage && (
-                <p className="text-xs text-muted-foreground">
-                  תיק ההשקעות מוצג בנפרד עד לקליטת שער המרה לשקל
-                </p>
-              )}
+              {/* Secondary tiers: always 2-up side by side */}
+              <div className="grid grid-cols-2 gap-2.5 @2xl:shrink-0">
+                <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border bg-muted/30 px-3.5 py-2.5">
+                  <span className="truncate text-[11px] text-muted-foreground">
+                    סה״כ הון (+ פנסיה)
+                  </span>
+                  <span
+                    dir="ltr"
+                    className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
+                  >
+                    {formatWholeCurrency(netWorth.totalIls, 'ILS')}
+                  </span>
+                </div>
+
+                <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border bg-muted/30 px-3.5 py-2.5">
+                  <span className="truncate text-[11px] text-muted-foreground">
+                    כולל RSU (לפני מס)
+                  </span>
+                  {netWorth.withRsuIls !== null ? (
+                    <span
+                      dir="ltr"
+                      className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
+                    >
+                      {formatWholeCurrency(netWorth.withRsuIls, 'ILS')}
+                    </span>
+                  ) : netWorth.totalRsuShares > 0 ? (
+                    <span className="truncate text-sm font-semibold text-foreground">
+                      + {formatShares(netWorth.totalRsuShares)}
+                    </span>
+                  ) : (
+                    <span className="text-lg font-semibold text-muted-foreground">
+                      —
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
 
-            <Separator />
+            {netWorth.untranslatedBrokerage && (
+              <p className="text-xs text-muted-foreground">
+                תיק ההשקעות מוצג בנפרד עד לקליטת שער המרה לשקל
+              </p>
+            )}
 
-            {/* 5 Pillars Breakdown */}
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="flex flex-col gap-1">
+            {/* 4 Balanced Pillar Tiles (2x2 narrow, 4x1 wide — never an orphan) */}
+            <div className="grid grid-cols-2 gap-2.5 @3xl:grid-cols-4">
+              <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/25 px-3.5 py-3">
                 <span className="text-xs text-muted-foreground">
-                  מזומן בבנק (עו״ש)
+                  מזומן נטו (עו״ש)
                 </span>
                 <span
                   dir="ltr"
-                  className="text-start text-xl font-semibold tracking-tight text-foreground tabular-nums"
+                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
                 >
                   {cashSnapshot.hasChecking
-                    ? formatCurrency(cashSnapshot.checkingCash, 'ILS')
+                    ? formatWholeCurrency(cashSnapshot.netAfterCards, 'ILS')
                     : '—'}
                 </span>
-                <span className="text-xs text-muted-foreground">
+                <span className="truncate text-[11px] text-muted-foreground">
                   {cashSnapshot.hasOpenCards ? (
                     <>
-                      נטו לאחר אשראי:{' '}
-                      <span
-                        dir="ltr"
-                        className="inline-block font-medium text-chart-4 tabular-nums"
-                      >
-                        {formatCurrency(cashSnapshot.netAfterCards, 'ILS')}
+                      עו״ש{' '}
+                      <span dir="ltr" className="inline-block tabular-nums">
+                        {formatWholeCurrency(cashSnapshot.checkingCash, 'ILS')}
+                      </span>{' '}
+                      · אשראי{' '}
+                      <span dir="ltr" className="inline-block tabular-nums">
+                        {formatWholeCurrency(cashSnapshot.openCardCharges, 'ILS')}
                       </span>
                     </>
                   ) : (
@@ -395,92 +361,79 @@ export function OverviewView() {
                 </span>
               </div>
 
-              <div className="flex flex-col gap-1 sm:border-s sm:ps-5">
+              <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/25 px-3.5 py-3">
                 <span className="text-xs text-muted-foreground">
-                  חיובי אשראי פתוחים
+                  תיק השקעות (IBKR)
                 </span>
                 <span
                   dir="ltr"
-                  className="text-start text-xl font-semibold tracking-tight text-foreground tabular-nums"
+                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
                 >
-                  {cashSnapshot.hasOpenCards
-                    ? formatCurrency(cashSnapshot.openCardCharges, 'ILS')
-                    : '₪0.00'}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {cashSnapshot.activeCards.length} כרטיסים עם יתרה פתוחה
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-1 lg:border-s lg:ps-5">
-                <span className="text-xs text-muted-foreground">
-                  תיק השקעות (לפני מס)
-                </span>
-                <span
-                  dir="ltr"
-                  className="text-start text-xl font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {hasBrokerage
-                    ? formatCurrency(totalBrokerageNav, brokerageCurrency)
+                  {hasBrokerage && totalBrokerageNav !== undefined
+                    ? formatWholeCurrency(totalBrokerageNav, brokerageCurrency)
                     : '—'}
                 </span>
-                <span className="text-xs text-muted-foreground">
+                <span className="truncate text-[11px] text-muted-foreground">
                   {hasBrokerage
                     ? `כולל מזומן · ${portfolio!.positions.length} החזקות`
                     : 'טרם חובר IBKR'}
                 </span>
               </div>
 
-              <div className="flex flex-col gap-1 sm:border-s sm:ps-5">
+              <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/25 px-3.5 py-3">
                 <span className="text-xs text-muted-foreground">
-                  מניות עובדים (לפני מס)
+                  פנסיה וגמל
                 </span>
                 <span
                   dir="ltr"
-                  className="text-start text-xl font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {vestedShares > 0
-                    ? `${formatShares(vestedShares)} בשלות`
-                    : '—'}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {unvestedShares > 0
-                    ? `${formatShares(unvestedShares)} טרם הבשילו (לא בעושר)`
-                    : 'טרם נוספו מענקים'}
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-1 lg:border-s lg:ps-5">
-                <span className="text-xs text-muted-foreground">
-                  פנסיה וגמל (המסלקה)
-                </span>
-                <span
-                  dir="ltr"
-                  className="text-start text-xl font-semibold tracking-tight text-foreground tabular-nums"
+                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
                 >
                   {pension && pension.totals.total > 0
-                    ? formatCurrency(pension.totals.total, 'ILS')
+                    ? formatWholeCurrency(pension.totals.total, 'ILS')
                     : '—'}
                 </span>
-                <span className="text-xs text-muted-foreground">
+                <span className="truncate text-[11px] text-muted-foreground">
                   {pension && pension.accounts.length > 0 ? (
                     <>
-                      בינוני:{' '}
+                      בינוני{' '}
                       <span dir="ltr" className="inline-block tabular-nums">
-                        {formatCurrency(
+                        {formatWholeCurrency(
                           pension.totals.accessible +
                             pension.totals.lockedMediumTerm,
                           'ILS',
                         )}
                       </span>{' '}
-                      · פרישה:{' '}
+                      · פרישה{' '}
                       <span dir="ltr" className="inline-block tabular-nums">
-                        {formatCurrency(pension.totals.retirement, 'ILS')}
+                        {formatWholeCurrency(pension.totals.retirement, 'ILS')}
                       </span>
                     </>
                   ) : (
                     'טרם יובא דוח מסלקה'
                   )}
+                </span>
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/25 px-3.5 py-3">
+                <span className="text-xs text-muted-foreground">
+                  מניות עובדים (RSU)
+                </span>
+                <span
+                  dir="ltr"
+                  className="text-start text-lg font-semibold tracking-tight text-foreground tabular-nums"
+                >
+                  {netWorth.rsuEstimatedIls !== null
+                    ? formatWholeCurrency(netWorth.rsuEstimatedIls, 'ILS')
+                    : vestedShares > 0
+                      ? `${formatShares(vestedShares)} בשלות`
+                      : '—'}
+                </span>
+                <span className="truncate text-[11px] text-muted-foreground">
+                  {unvestedShares > 0
+                    ? `${formatShares(unvestedShares)} עתידיות (לפני מס)`
+                    : vestedShares > 0
+                      ? `${formatShares(vestedShares)} בשלות`
+                      : 'טרם נוספו מענקים'}
                 </span>
               </div>
             </div>
@@ -489,9 +442,9 @@ export function OverviewView() {
       </section>
 
       {/* Main 2-column Overview Grid */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-6 @4xl:grid-cols-12">
         {/* Primary Column: Cash Flow Snapshot + This Month Spending + Recent Transactions */}
-        <div className="flex flex-col gap-6 lg:col-span-7">
+        <div className="flex min-w-0 flex-col gap-6 @4xl:col-span-7">
           {cashflow && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
@@ -739,7 +692,7 @@ export function OverviewView() {
         </div>
 
         {/* Secondary Column: Active Accounts + Investments/Equity + Sync Status */}
-        <div className="flex flex-col gap-6 lg:col-span-5">
+        <div className="flex min-w-0 flex-col gap-6 @4xl:col-span-5">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div className="flex flex-col gap-0.5">
