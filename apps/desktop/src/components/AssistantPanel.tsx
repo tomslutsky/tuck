@@ -8,6 +8,7 @@ import {
   Copy,
   Database,
   History,
+  LogIn,
   RefreshCw,
   Sparkles,
   SquarePen,
@@ -18,6 +19,7 @@ import {
 import { AssistantComposer } from '~/components/AssistantComposer'
 import { AssistantMarkdown } from '~/components/AssistantMarkdown'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
+import { Badge } from '~/components/ui/badge'
 import { Bubble, BubbleContent } from '~/components/ui/bubble'
 import { Button } from '~/components/ui/button'
 import {
@@ -74,6 +76,7 @@ import {
   resolveActiveProvider,
   resolveDefaultEffort,
   resolveDefaultModelId,
+  saveAssistantPreferences,
   subscribeAssistantPreferences,
 } from '~/lib/assistantPrefs'
 import {
@@ -86,6 +89,7 @@ import {
 import { cn } from '~/lib/utils'
 import type { AssistantTurnPartDto } from '@famfin/backend'
 import type {
+  AgentProvider,
   AssistantEffort,
   AssistantStatus,
   AssistantStreamEvent,
@@ -304,16 +308,31 @@ function ActivityRun({
   )
 }
 
-function CopyCommandRow({
+function SetupProviderRow({
+  provider,
   title,
   subtitle,
-  command,
+  isInstalled,
+  isBusy,
+  onRunLogin,
+  onOpenInstallTerminal,
 }: {
+  provider: AgentProvider
   title: string
   subtitle: string
-  command: string
+  isInstalled: boolean
+  isBusy: boolean
+  onRunLogin: (provider: AgentProvider) => void
+  onOpenInstallTerminal: (provider: AgentProvider) => void
 }) {
   const [copied, setCopied] = useState(false)
+  const command = isInstalled
+    ? provider === 'claude'
+      ? 'claude login'
+      : 'codex login'
+    : provider === 'claude'
+      ? 'npm install -g @anthropic-ai/claude-code && claude login'
+      : 'npm install -g @openai/codex && codex login'
 
   function handleCopy() {
     void navigator.clipboard.writeText(command).then(() => {
@@ -323,13 +342,61 @@ function CopyCommandRow({
   }
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-muted/25 p-2.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-foreground">
-          <bdi dir="ltr">{title}</bdi>
-        </span>
-        <span className="text-[11px] text-muted-foreground">{subtitle}</span>
+    <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/25 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-foreground">
+              <bdi dir="ltr">{title}</bdi>
+            </span>
+            <Badge
+              variant="outline"
+              className={cn(
+                'px-1.5 py-0 text-[10px] font-normal',
+                isInstalled
+                  ? 'border-amber-500/40 text-amber-700 dark:text-amber-400'
+                  : 'text-muted-foreground',
+              )}
+            >
+              {isInstalled ? 'דרושה התחברות' : 'לא מותקן'}
+            </Badge>
+          </div>
+          <span className="text-[11px] text-muted-foreground">{subtitle}</span>
+        </div>
+
+        {isInstalled ? (
+          <Button
+            type="button"
+            variant="default"
+            size="xs"
+            disabled={isBusy}
+            onClick={() => onRunLogin(provider)}
+          >
+            {isBusy ? (
+              <Spinner data-icon="inline-start" aria-hidden />
+            ) : (
+              <LogIn data-icon="inline-start" />
+            )}
+            התחברות
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={isBusy}
+            onClick={() => onOpenInstallTerminal(provider)}
+          >
+            {isBusy ? (
+              <Spinner data-icon="inline-start" aria-hidden />
+            ) : (
+              <Terminal data-icon="inline-start" />
+            )}
+            התקנה בטרמינל
+          </Button>
+        )}
       </div>
+
       <div className="flex items-center gap-1.5 rounded-md border border-border/60 bg-background px-2.5 py-1.5">
         <code
           dir="ltr"
@@ -341,7 +408,7 @@ function CopyCommandRow({
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label={`העתק פקודת התקנה עבור ${title}`}
+          aria-label={`העתק פקודה עבור ${title}`}
           onClick={handleCopy}
         >
           {copied ? <Check className="text-emerald-600" /> : <Copy />}
@@ -352,14 +419,29 @@ function CopyCommandRow({
 }
 
 function AssistantSetupCard({
+  status,
   isRechecking,
+  busyProvider,
   onRecheck,
+  onRunLogin,
+  onOpenInstallTerminal,
   compact = false,
 }: {
+  status: AssistantStatus | null
   isRechecking: boolean
+  busyProvider: AgentProvider | null
   onRecheck: () => void
+  onRunLogin: (provider: AgentProvider) => void
+  onOpenInstallTerminal: (provider: AgentProvider) => void
   compact?: boolean
 }) {
+  const claudeInstalled = Boolean(
+    status?.providers.claude.binaryPath ?? status?.providers.claude.cliPath,
+  )
+  const codexInstalled = Boolean(
+    status?.providers.codex.binaryPath ?? status?.providers.codex.cliPath,
+  )
+
   return (
     <Card className={cn('border-border/80 bg-card shadow-none', compact && 'text-xs')}>
       <CardHeader className={cn('gap-1.5', compact ? 'p-3.5 pb-2' : 'p-4 pb-3')}>
@@ -374,15 +456,23 @@ function AssistantSetupCard({
         </CardDescription>
       </CardHeader>
       <CardContent className={cn('flex flex-col gap-2.5', compact ? 'p-3.5 pt-0' : 'p-4 pt-0')}>
-        <CopyCommandRow
+        <SetupProviderRow
+          provider="claude"
           title="Claude Code"
           subtitle="מנוי Claude Pro / Max"
-          command="curl -fsSL https://claude.ai/install.sh | bash && claude login"
+          isInstalled={claudeInstalled}
+          isBusy={busyProvider === 'claude'}
+          onRunLogin={onRunLogin}
+          onOpenInstallTerminal={onOpenInstallTerminal}
         />
-        <CopyCommandRow
+        <SetupProviderRow
+          provider="codex"
           title="Codex"
           subtitle="מנוי ChatGPT Plus / Pro"
-          command="npm i -g @openai/codex && codex login"
+          isInstalled={codexInstalled}
+          isBusy={busyProvider === 'codex'}
+          onRunLogin={onRunLogin}
+          onOpenInstallTerminal={onOpenInstallTerminal}
         />
         <div className="flex items-center justify-between gap-2 pt-1">
           <span className="text-[11px] text-muted-foreground">
@@ -643,6 +733,8 @@ export function AssistantPanel({
 
   const [status, setStatus] = useState<AssistantStatus | null>(null)
   const [isRechecking, setIsRechecking] = useState(false)
+  const [busyProvider, setBusyProvider] = useState<AgentProvider | null>(null)
+  const awaitingTerminalActionRef = useRef(false)
   const [prefs, setPrefs] = useState(() => loadAssistantPreferences())
   const [selectedModel, setSelectedModel] = useState<string>(
     () => loadAssistantPreferences().defaultModel ?? '',
@@ -790,6 +882,68 @@ export function AssistantPanel({
     void refreshAssistantStatus(false)
   }, [refreshAssistantStatus])
 
+  // Auto-recheck status when returning from Terminal login/install
+  useEffect(() => {
+    function handleWindowFocus() {
+      if (!awaitingTerminalActionRef.current) return
+      awaitingTerminalActionRef.current = false
+      void refreshAssistantStatus(true)
+    }
+    window.addEventListener('focus', handleWindowFocus)
+    return () => {
+      window.removeEventListener('focus', handleWindowFocus)
+    }
+  }, [refreshAssistantStatus])
+
+  const handleRunLogin = useCallback(async (provider: AgentProvider) => {
+    const bridge = window.famfin
+    if (!bridge) return
+    setBusyProvider(provider)
+    awaitingTerminalActionRef.current = true
+    try {
+      const next = await bridge.assistantRunLogin(provider)
+      setStatus(next)
+    } finally {
+      setBusyProvider(null)
+    }
+  }, [])
+
+  const handleOpenInstallTerminal = useCallback(
+    async (provider: AgentProvider) => {
+      const bridge = window.famfin
+      if (!bridge) return
+      setBusyProvider(provider)
+      awaitingTerminalActionRef.current = true
+      try {
+        await bridge.assistantOpenInstallTerminal(provider)
+      } finally {
+        setBusyProvider(null)
+      }
+    },
+    [],
+  )
+
+  const handleSelectProvider = useCallback(
+    (provider: AgentProvider) => {
+      const currentPrefs = loadAssistantPreferences()
+      const nextPrefs = {
+        ...currentPrefs,
+        preferredProvider: provider,
+      }
+      const nextModels = getActiveProviderModels(status, nextPrefs)
+      if (
+        nextPrefs.defaultModel &&
+        !nextModels.some((m) => m.id === nextPrefs.defaultModel)
+      ) {
+        nextPrefs.defaultModel = undefined
+      }
+      setPrefs(nextPrefs)
+      saveAssistantPreferences(nextPrefs)
+      setSelectedModel(resolveDefaultModelId(nextModels, nextPrefs))
+    },
+    [status],
+  )
+
   const finalizeRun = useCallback(
     (
       finalStatus: 'done' | 'error' | 'aborted',
@@ -922,7 +1076,12 @@ export function AssistantPanel({
     const now = Date.now()
     const runId = `run-${now}-${Math.random().toString(36).slice(2, 7)}`
     const userMessageId = `user-${runId}`
-    const existingSessionId = activeThread?.providerSessionId
+    const canReuseSession =
+      !activeThread?.model ||
+      activeProviderModels.some((m) => m.id === activeThread.model)
+    const existingSessionId = canReuseSession
+      ? activeThread?.providerSessionId
+      : undefined
 
     const { threadId } = await appendTurnMutation.mutateAsync({
       threadId: resolvedThreadId ?? undefined,
@@ -1168,8 +1327,12 @@ export function AssistantPanel({
         <div className="p-3 pb-0">
           <AssistantSetupCard
             compact
+            status={status}
             isRechecking={isRechecking}
+            busyProvider={busyProvider}
             onRecheck={() => void refreshAssistantStatus(true)}
+            onRunLogin={(p) => void handleRunLogin(p)}
+            onOpenInstallTerminal={(p) => void handleOpenInstallTerminal(p)}
           />
         </div>
       )}
@@ -1180,8 +1343,12 @@ export function AssistantPanel({
           status && !status.available ? (
             <div className="flex flex-1 flex-col overflow-y-auto px-4 py-5">
               <AssistantSetupCard
+                status={status}
                 isRechecking={isRechecking}
+                busyProvider={busyProvider}
                 onRecheck={() => void refreshAssistantStatus(true)}
+                onRunLogin={(p) => void handleRunLogin(p)}
+                onOpenInstallTerminal={(p) => void handleOpenInstallTerminal(p)}
               />
             </div>
           ) : (
@@ -1238,10 +1405,13 @@ export function AssistantPanel({
       <AssistantComposer
         viewContext={viewContext}
         status={composerStatus}
+        providers={status?.providers}
+        activeProvider={activeProvider}
         activeModelMeta={activeModelMeta}
         effort={effort}
         isStreaming={isStreaming}
         focusKey={`${open}-${resolvedThreadId ?? 'new'}`}
+        onSelectProvider={handleSelectProvider}
         onSelectModel={setSelectedModel}
         onSelectEffort={setEffort}
         onSend={handleSendFromComposer}

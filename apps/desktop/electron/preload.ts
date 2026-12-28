@@ -12,6 +12,7 @@ import type {
   SyncProgressEvent,
 } from '@famfin/collector'
 import type {
+  AgentProvider,
   AssistantSendInput,
   AssistantStatusOptions,
   AssistantStreamEvent,
@@ -106,6 +107,14 @@ const famfinBridge: FamFinBridge = {
   },
   assistantGetStatus: (options?: AssistantStatusOptions) =>
     ipcRenderer.invoke(IPC_CHANNELS.assistantGetStatus, options),
+  assistantPickBinary: (provider: AgentProvider) =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantPickBinary, provider),
+  assistantResetBinary: (provider: AgentProvider) =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantResetBinary, provider),
+  assistantRunLogin: (provider: AgentProvider) =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantRunLogin, provider),
+  assistantOpenInstallTerminal: (provider: AgentProvider) =>
+    ipcRenderer.invoke(IPC_CHANNELS.assistantOpenInstallTerminal, provider),
   assistantSendMessage: (input: AssistantSendInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.assistantSendMessage, input),
   assistantAbort: (runId: string) =>

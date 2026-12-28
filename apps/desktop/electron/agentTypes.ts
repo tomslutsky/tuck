@@ -24,6 +24,8 @@ export interface AgentProviderStatus {
   authenticated: boolean
   transport: 'app-server' | 'cli-stream'
   cliPath?: string
+  binaryPath?: string
+  isCustomBinary?: boolean
   cliVersion?: string
   accountSummary?: string
   models: Array<AssistantModelOption>

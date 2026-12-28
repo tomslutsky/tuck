@@ -227,23 +227,43 @@ function normalizeEffort(value: unknown): AssistantEffort | undefined {
   return undefined
 }
 
-function findCodexBinary(): string | null {
-  const envOverride = process.env.FAMFIN_CODEX_PATH
-  if (envOverride && fs.existsSync(envOverride)) {
+export interface FindCodexBinaryOptions {
+  customPath?: string
+  env?: NodeJS.ProcessEnv
+  homeDir?: string
+  existsSync?: (filePath: string) => boolean
+  readdirSync?: (dirPath: string) => Array<string>
+}
+
+export function findCodexBinary(
+  options: FindCodexBinaryOptions = {},
+): string | null {
+  const env = options.env ?? process.env
+  const homeDir = options.homeDir ?? os.homedir()
+  const exists = options.existsSync ?? fs.existsSync
+  const readdir = options.readdirSync ?? ((p: string) => fs.readdirSync(p))
+
+  const customOverride = options.customPath?.trim()
+  if (customOverride && exists(customOverride)) {
+    return customOverride
+  }
+
+  const envOverride = env.FAMFIN_CODEX_PATH?.trim()
+  if (envOverride && exists(envOverride)) {
     return envOverride
   }
 
-  const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
+  const pathDirs = (env.PATH ?? '').split(path.delimiter).filter(Boolean)
   const extraDirs = [
     '/opt/homebrew/bin',
     '/usr/local/bin',
-    path.join(os.homedir(), '.local/bin'),
+    path.join(homeDir, '.local/bin'),
   ]
 
-  const nvmVersionsDir = path.join(os.homedir(), '.nvm/versions/node')
-  if (fs.existsSync(nvmVersionsDir)) {
+  const nvmVersionsDir = path.join(homeDir, '.nvm/versions/node')
+  if (exists(nvmVersionsDir)) {
     try {
-      const versions = fs.readdirSync(nvmVersionsDir).sort().reverse()
+      const versions = readdir(nvmVersionsDir).sort().reverse()
       for (const ver of versions) {
         extraDirs.push(path.join(nvmVersionsDir, ver, 'bin'))
       }
@@ -254,7 +274,7 @@ function findCodexBinary(): string | null {
 
   for (const dir of [...pathDirs, ...extraDirs]) {
     const candidate = path.join(dir, 'codex')
-    if (fs.existsSync(candidate)) {
+    if (exists(candidate)) {
       return candidate
     }
   }
@@ -281,6 +301,7 @@ export interface CreateCodexCliDriverOptions {
   dbPath: string
   mcpEntrypoint: string
   useElectronAsNode?: boolean
+  getCustomBinaryPath?: () => string | undefined
 }
 
 export function createCodexCliDriver(
@@ -454,7 +475,8 @@ export function createCodexCliDriver(
     if (startPromise) return await startPromise
 
     startPromise = (async () => {
-      const cliPath = findCodexBinary()
+      const customPath = options.getCustomBinaryPath?.()?.trim() || undefined
+      const cliPath = findCodexBinary({ customPath })
       if (!cliPath) {
         throw new Error(
           'Codex CLI לא נמצא במחשב. התקן את Codex CLI והתחבר עם חשבון ChatGPT שלך.',
@@ -572,13 +594,16 @@ export function createCodexCliDriver(
       }
 
       statusInFlight = (async (): Promise<AgentProviderStatus> => {
-        const cliPath = findCodexBinary()
+        const customPath = options.getCustomBinaryPath?.()?.trim() || undefined
+        const cliPath = findCodexBinary({ customPath })
+        const isCustomBinary = Boolean(customPath && cliPath === customPath)
         if (!cliPath) {
           return {
             provider: 'codex',
             available: false,
             authenticated: false,
             transport: 'app-server',
+            isCustomBinary: false,
             models: [],
             error:
               'Codex CLI לא נמצא במחשב. התקן את Codex CLI והתחבר עם חשבון ChatGPT שלך.',
@@ -642,6 +667,8 @@ export function createCodexCliDriver(
             authenticated,
             transport: 'app-server',
             cliPath,
+            binaryPath: cliPath,
+            isCustomBinary,
             cliVersion: cachedCliVersion,
             accountSummary,
             models,
@@ -658,6 +685,8 @@ export function createCodexCliDriver(
             authenticated: false,
             transport: 'app-server',
             cliPath,
+            binaryPath: cliPath,
+            isCustomBinary,
             cliVersion: cachedCliVersion,
             models: [],
             error: err instanceof Error ? err.message : String(err),

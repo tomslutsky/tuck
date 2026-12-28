@@ -1,6 +1,6 @@
 import { useTheme } from '~/lib/theme'
 import { Disclosure } from '~/components/Disclosure'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -8,10 +8,13 @@ import {
   CheckCircle2,
   ChevronDown,
   FlaskConical,
+  FolderOpen,
   Globe,
+  LogIn,
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Terminal,
   Trash2,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
@@ -106,6 +109,9 @@ export function SettingsPage() {
   const [assistantStatus, setAssistantStatus] =
     useState<AssistantStatus | null>(null)
   const [isRecheckingAssistant, setIsRecheckingAssistant] = useState(false)
+  const [busyAgentProvider, setBusyAgentProvider] =
+    useState<AgentProvider | null>(null)
+  const awaitingTerminalRef = useRef(false)
   const [browserStatus, setBrowserStatus] = useState<BrowserStatus | null>(null)
   const [assistantPrefs, setAssistantPrefs] = useState(() =>
     loadAssistantPreferences(),
@@ -126,6 +132,28 @@ export function SettingsPage() {
     }
   }, [])
 
+  useEffect(() => {
+    function handleWindowFocus() {
+      if (!awaitingTerminalRef.current) return
+      awaitingTerminalRef.current = false
+      const bridge = window.famfin
+      if (!bridge) return
+      setIsRecheckingAssistant(true)
+      void bridge
+        .assistantGetStatus({ forceRefresh: true })
+        .then((next) => {
+          setAssistantStatus(next)
+        })
+        .finally(() => {
+          setIsRecheckingAssistant(false)
+        })
+    }
+    window.addEventListener('focus', handleWindowFocus)
+    return () => {
+      window.removeEventListener('focus', handleWindowFocus)
+    }
+  }, [])
+
   async function recheckAssistantStatus() {
     const bridge = window.famfin
     if (!bridge || isRecheckingAssistant) return
@@ -139,6 +167,55 @@ export function SettingsPage() {
       setBrowserStatus(nextBrowser)
     } finally {
       setIsRecheckingAssistant(false)
+    }
+  }
+
+  async function handlePickAgentBinary(provider: AgentProvider) {
+    const bridge = window.famfin
+    if (!bridge) return
+    setBusyAgentProvider(provider)
+    try {
+      const next = await bridge.assistantPickBinary(provider)
+      setAssistantStatus(next)
+    } finally {
+      setBusyAgentProvider(null)
+    }
+  }
+
+  async function handleResetAgentBinary(provider: AgentProvider) {
+    const bridge = window.famfin
+    if (!bridge) return
+    setBusyAgentProvider(provider)
+    try {
+      const next = await bridge.assistantResetBinary(provider)
+      setAssistantStatus(next)
+    } finally {
+      setBusyAgentProvider(null)
+    }
+  }
+
+  async function handleRunAgentLogin(provider: AgentProvider) {
+    const bridge = window.famfin
+    if (!bridge) return
+    setBusyAgentProvider(provider)
+    awaitingTerminalRef.current = true
+    try {
+      const next = await bridge.assistantRunLogin(provider)
+      setAssistantStatus(next)
+    } finally {
+      setBusyAgentProvider(null)
+    }
+  }
+
+  async function handleOpenAgentInstallTerminal(provider: AgentProvider) {
+    const bridge = window.famfin
+    if (!bridge) return
+    setBusyAgentProvider(provider)
+    awaitingTerminalRef.current = true
+    try {
+      await bridge.assistantOpenInstallTerminal(provider)
+    } finally {
+      setBusyAgentProvider(null)
     }
   }
 
@@ -508,54 +585,211 @@ export function SettingsPage() {
         </CardHeader>
 
         <CardContent className="flex flex-col gap-5">
-          {/* Provider availability status */}
-          <div className="flex flex-col gap-2">
+          {/* Provider cards (T3-Code style) */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {(['claude', 'codex'] as Array<AgentProvider>).map((providerId) => {
               const info: AgentProviderStatus | undefined =
                 assistantStatus?.providers[providerId]
               const isSelected = activeProvider === providerId
-              const statusLabel = !info
-                ? 'בודק…'
-                : info.available
-                  ? 'מחובר'
-                  : info.cliPath
-                    ? 'לא מחובר'
-                    : 'לא מותקן'
+              const binaryPath = info?.binaryPath ?? info?.cliPath
+              const isInstalled = Boolean(binaryPath)
+              const isReady = Boolean(info?.available)
+              const isBusy = busyAgentProvider === providerId
+              const providerSubtitle =
+                providerId === 'claude'
+                  ? 'מנוי Claude Pro / Max'
+                  : 'מנוי ChatGPT Plus / Pro'
+
               return (
                 <div
                   key={providerId}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-sm"
+                  className={cn(
+                    'flex flex-col justify-between gap-3 rounded-lg border p-3.5 text-sm transition-colors',
+                    isReady && isSelected
+                      ? 'border-primary/40 bg-primary/[0.03]'
+                      : 'border-border/75 bg-muted/20',
+                  )}
                 >
-                  <div className="flex flex-col gap-0.5">
-                    <div className="flex items-center gap-2 font-medium">
-                      <bdi dir="ltr">{getProviderLabel(providerId)}</bdi>
-                      {isSelected && info?.available && (
-                        <Badge variant="outline" className="text-[11px]">
-                          פעיל
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-foreground">
+                          <bdi dir="ltr">{getProviderLabel(providerId)}</bdi>
+                        </span>
+                        {isSelected && isReady && (
+                          <Badge variant="outline" className="text-[11px]">
+                            פעיל
+                          </Badge>
+                        )}
+                      </div>
+
+                      {!info ? (
+                        <Badge variant="outline" className="font-normal">
+                          בודק…
+                        </Badge>
+                      ) : isReady ? (
+                        <Badge
+                          variant="secondary"
+                          className="gap-1 bg-emerald-500/12 font-normal text-emerald-700 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="size-3" />
+                          מוכן
+                        </Badge>
+                      ) : isInstalled ? (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-500/40 font-normal text-amber-700 dark:text-amber-400"
+                        >
+                          דרושה התחברות
+                        </Badge>
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className="font-normal text-muted-foreground"
+                        >
+                          לא מותקן
                         </Badge>
                       )}
                     </div>
-                    <span className="text-xs text-muted-foreground">
-                      {!info
-                        ? 'בודק זמינות…'
-                        : info.available
-                          ? (info.accountSummary ?? info.cliVersion ?? 'מוכן לשימוש')
-                          : info.cliPath
-                            ? providerId === 'claude'
-                              ? 'הריצו claude login בטרמינל להתחברות'
-                              : 'הריצו codex login בטרמינל להתחברות'
-                            : 'לא נמצא במחשב'}
-                    </span>
+
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      <span>
+                        {isReady
+                          ? (info?.accountSummary ?? providerSubtitle)
+                          : providerSubtitle}
+                      </span>
+                      {info?.cliVersion && (
+                        <span className="font-mono text-[11px] text-muted-foreground/90">
+                          <bdi dir="ltr">{info.cliVersion}</bdi>
+                        </span>
+                      )}
+                      {binaryPath && (
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <code
+                            dir="ltr"
+                            title={binaryPath}
+                            className="min-w-0 truncate rounded bg-background/80 px-1.5 py-0.5 font-mono text-[11px] text-foreground/80"
+                          >
+                            {binaryPath}
+                          </code>
+                          {info?.isCustomBinary && (
+                            <span className="shrink-0 text-[10px] text-primary">
+                              נתיב ידני
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <Badge
-                    variant={info?.available ? 'secondary' : 'outline'}
-                    className="font-normal"
-                  >
-                    {info?.available && (
-                      <CheckCircle2 className="me-1 size-3 text-emerald-600 dark:text-emerald-400" />
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {!info ? null : !isInstalled ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="xs"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleOpenAgentInstallTerminal(providerId)
+                          }
+                        >
+                          {isBusy ? (
+                            <Spinner data-icon="inline-start" aria-hidden />
+                          ) : (
+                            <Terminal data-icon="inline-start" />
+                          )}
+                          התקנה בטרמינל
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={isBusy}
+                          onClick={() => void handlePickAgentBinary(providerId)}
+                        >
+                          <FolderOpen data-icon="inline-start" />
+                          בחירת נתיב ידני
+                        </Button>
+                      </>
+                    ) : !isReady ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="xs"
+                          disabled={isBusy}
+                          onClick={() => void handleRunAgentLogin(providerId)}
+                        >
+                          {isBusy ? (
+                            <Spinner data-icon="inline-start" aria-hidden />
+                          ) : (
+                            <LogIn data-icon="inline-start" />
+                          )}
+                          התחברות
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={isRecheckingAssistant || isBusy}
+                          onClick={() => void recheckAssistantStatus()}
+                        >
+                          <RefreshCw data-icon="inline-start" />
+                          בדיקה חוזרת
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={isBusy}
+                          onClick={() => void handlePickAgentBinary(providerId)}
+                        >
+                          שינוי נתיב
+                        </Button>
+                        {info.isCustomBinary && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleResetAgentBinary(providerId)
+                            }
+                          >
+                            איפוס נתיב
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={isBusy}
+                          onClick={() => void handlePickAgentBinary(providerId)}
+                        >
+                          <FolderOpen data-icon="inline-start" />
+                          שינוי נתיב
+                        </Button>
+                        {info.isCustomBinary && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleResetAgentBinary(providerId)
+                            }
+                          >
+                            <RotateCcw data-icon="inline-start" />
+                            איפוס נתיב
+                          </Button>
+                        )}
+                      </>
                     )}
-                    {statusLabel}
-                  </Badge>
+                  </div>
                 </div>
               )
             })}

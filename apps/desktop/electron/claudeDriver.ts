@@ -90,6 +90,7 @@ export interface CreateClaudeCliDriverOptions {
   dbPath: string
   mcpEntrypoint: string
   useElectronAsNode?: boolean
+  getCustomBinaryPath?: () => string | undefined
 }
 
 export interface ClaudeDriver extends LocalAgentDriver {
@@ -233,6 +234,7 @@ export function buildClaudeArgs(input: BuildClaudeArgsInput): Array<string> {
 }
 
 export interface FindClaudeBinaryOptions {
+  customPath?: string
   env?: NodeJS.ProcessEnv
   homeDir?: string
   existsSync?: (filePath: string) => boolean
@@ -246,6 +248,11 @@ export function findClaudeBinary(
   const homeDir = options.homeDir ?? os.homedir()
   const exists = options.existsSync ?? fs.existsSync
   const readdir = options.readdirSync ?? ((p: string) => fs.readdirSync(p))
+
+  const customOverride = options.customPath?.trim()
+  if (customOverride && exists(customOverride)) {
+    return customOverride
+  }
 
   const envOverride = env.FAMFIN_CLAUDE_PATH?.trim()
   if (envOverride && exists(envOverride)) {
@@ -762,13 +769,16 @@ export function createClaudeCliDriver(
       }
 
       statusInFlight = (async (): Promise<AgentProviderStatus> => {
-        const cliPath = findClaudeBinary()
+        const customPath = options.getCustomBinaryPath?.()?.trim() || undefined
+        const cliPath = findClaudeBinary({ customPath })
+        const isCustomBinary = Boolean(customPath && cliPath === customPath)
         if (!cliPath) {
           return {
             provider: 'claude',
             available: false,
             authenticated: false,
             transport: 'cli-stream',
+            isCustomBinary: false,
             models: [],
             error:
               'Claude Code CLI לא נמצא במחשב. התקינו את Claude Code והתחברו עם חשבון Claude שלכם.',
@@ -791,6 +801,8 @@ export function createClaudeCliDriver(
             authenticated: false,
             transport: 'cli-stream',
             cliPath,
+            binaryPath: cliPath,
+            isCustomBinary,
             models: [],
             error: err instanceof Error ? err.message : String(err),
           }
@@ -835,6 +847,8 @@ export function createClaudeCliDriver(
           authenticated,
           transport: 'cli-stream',
           cliPath,
+          binaryPath: cliPath,
+          isCustomBinary,
           cliVersion,
           accountSummary,
           models: authenticated ? CLAUDE_DEFAULT_MODELS : [],
@@ -854,7 +868,8 @@ export function createClaudeCliDriver(
     },
 
     async runTurn(input: AssistantSendInput, emit) {
-      const cliPath = findClaudeBinary()
+      const customPath = options.getCustomBinaryPath?.()?.trim() || undefined
+      const cliPath = findClaudeBinary({ customPath })
       if (!cliPath) {
         emit({
           type: 'turn_failed',

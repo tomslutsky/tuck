@@ -7,6 +7,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu'
 import {
@@ -15,7 +16,9 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from '~/components/ui/input-group'
+import { getProviderLabel } from '~/lib/assistantPrefs'
 import type {
+  AgentProvider,
   AssistantEffort,
   AssistantModelOption,
   AssistantStatus,
@@ -28,13 +31,18 @@ const EFFORT_LABELS: Record<AssistantEffort, string> = {
   high: 'גבוהה',
 }
 
+const PROVIDERS: Array<AgentProvider> = ['claude', 'codex']
+
 export interface AssistantComposerProps {
   viewContext: AssistantViewContext
   status: AssistantStatus | null
+  providers?: AssistantStatus['providers']
+  activeProvider: AgentProvider | null
   activeModelMeta: AssistantModelOption | null
   effort: AssistantEffort
   isStreaming: boolean
   focusKey: string
+  onSelectProvider: (provider: AgentProvider) => void
   onSelectModel: (modelId: string) => void
   onSelectEffort: (effort: AssistantEffort) => void
   onSend: (text: string) => void
@@ -45,10 +53,13 @@ export interface AssistantComposerProps {
 export const AssistantComposer = memo(function AssistantComposer({
   viewContext,
   status,
+  providers,
+  activeProvider,
   activeModelMeta,
   effort,
   isStreaming,
   focusKey,
+  onSelectProvider,
   onSelectModel,
   onSelectEffort,
   onSend,
@@ -58,6 +69,9 @@ export const AssistantComposer = memo(function AssistantComposer({
   const [input, setInput] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const isDisabled = status?.available === false
+  const activeProviderLabel = activeProvider
+    ? getProviderLabel(activeProvider)
+    : 'עוזר מקומי'
 
   useEffect(() => {
     requestAnimationFrame(() => textareaRef.current?.focus())
@@ -131,38 +145,90 @@ export const AssistantComposer = memo(function AssistantComposer({
                   <InputGroupButton
                     variant="ghost"
                     size="xs"
-                    className="max-w-56"
-                    aria-label="מודל ורמת ניתוח"
+                    className="max-w-64"
+                    aria-label="ספק, מודל ורמת ניתוח"
                   >
                     <SlidersHorizontal />
                     <bdi className="truncate">
-                      {activeModelMeta?.displayName ?? 'Codex'}
-                    </bdi>{' '}
-                    · {EFFORT_LABELS[effort]}
+                      {activeModelMeta
+                        ? `${activeProviderLabel} · ${activeModelMeta.displayName}`
+                        : activeProviderLabel}
+                    </bdi>
+                    <span className="shrink-0 text-muted-foreground">
+                      · {EFFORT_LABELS[effort]}
+                    </span>
                   </InputGroupButton>
                 }
               />
-              <DropdownMenuContent align="start" className="w-60">
-                {status && status.models.length > 0 && (
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>מודל (Codex)</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={activeModelMeta?.id ?? ''}
-                      onValueChange={onSelectModel}
-                    >
-                      {status.models.map((m) => (
-                        <DropdownMenuRadioItem
-                          key={m.id}
-                          value={m.id}
-                          dir="ltr"
-                        >
-                          {m.displayName}
-                          {m.isDefault ? ' · מומלץ' : ''}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuGroup>
+              <DropdownMenuContent align="start" className="w-64">
+                {providers && (
+                  <>
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>ספק מקומי</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={activeProvider ?? ''}
+                        onValueChange={(val) => {
+                          if (val === 'claude' || val === 'codex') {
+                            onSelectProvider(val)
+                          }
+                        }}
+                      >
+                        {PROVIDERS.map((providerId) => {
+                          const info = providers[providerId]
+                          const isInstalled = Boolean(
+                            info.binaryPath ?? info.cliPath,
+                          )
+                          return (
+                            <DropdownMenuRadioItem
+                              key={providerId}
+                              value={providerId}
+                              disabled={!info.available}
+                            >
+                              <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                                <bdi dir="ltr" className="truncate">
+                                  {getProviderLabel(providerId)}
+                                </bdi>
+                                {!info.available && (
+                                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                                    {isInstalled ? 'דרושה התחברות' : 'לא מותקן'}
+                                  </span>
+                                )}
+                              </div>
+                            </DropdownMenuRadioItem>
+                          )
+                        })}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                  </>
                 )}
+
+                {status && status.models.length > 0 && (
+                  <>
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>
+                        מודל (<bdi dir="ltr">{activeProviderLabel}</bdi>)
+                      </DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={activeModelMeta?.id ?? ''}
+                        onValueChange={onSelectModel}
+                      >
+                        {status.models.map((m) => (
+                          <DropdownMenuRadioItem
+                            key={m.id}
+                            value={m.id}
+                            dir="ltr"
+                          >
+                            {m.displayName}
+                            {m.isDefault ? ' · מומלץ' : ''}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
+
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>רמת ניתוח</DropdownMenuLabel>
                   <DropdownMenuRadioGroup

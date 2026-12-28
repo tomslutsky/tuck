@@ -1,6 +1,9 @@
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { createLocalBackend } from '@famfin/backend'
 import {
   MacOsKeychainStore,
@@ -18,8 +21,8 @@ import {
   nativeTheme,
   session,
 } from 'electron'
-import { createClaudeCliDriver } from './claudeDriver.ts'
-import { createCodexCliDriver } from './codexDriver.ts'
+import { createClaudeCliDriver, findClaudeBinary } from './claudeDriver.ts'
+import { createCodexCliDriver, findCodexBinary } from './codexDriver.ts'
 import { IPC_CHANNELS } from './ipc.ts'
 import { createCompanionScheduler } from './scheduler.ts'
 import { registerTrpcIpcHandler } from './trpcIpc.ts'
@@ -44,8 +47,117 @@ import type {
 import type { CompanionScheduler } from './scheduler.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const execFileAsync = promisify(execFile)
 const RENDERER_DEV_URL = process.env.ELECTRON_RENDERER_URL
 const isDev = Boolean(RENDERER_DEV_URL)
+
+const AGENT_INSTALL_COMMANDS: Record<AgentProvider, string> = {
+  claude: 'npm install -g @anthropic-ai/claude-code && claude login',
+  codex: 'npm install -g @openai/codex && codex login',
+}
+
+interface AgentConfig {
+  codexPath?: string
+  claudePath?: string
+}
+
+function assertAgentProvider(value: unknown): AgentProvider {
+  if (value === 'codex' || value === 'claude') return value
+  throw new Error('Invalid agent provider')
+}
+
+function getAgentConfigPath() {
+  return path.join(app.getPath('userData'), 'agent-config.json')
+}
+
+function loadAgentConfig(): AgentConfig {
+  try {
+    const raw = fs.readFileSync(getAgentConfigPath(), 'utf8')
+    const parsed = JSON.parse(raw) as {
+      codexPath?: unknown
+      claudePath?: unknown
+    }
+    const codexPath =
+      typeof parsed.codexPath === 'string' && parsed.codexPath.trim().length > 0
+        ? parsed.codexPath.trim()
+        : undefined
+    const claudePath =
+      typeof parsed.claudePath === 'string' &&
+      parsed.claudePath.trim().length > 0
+        ? parsed.claudePath.trim()
+        : undefined
+    return { codexPath, claudePath }
+  } catch {
+    return {}
+  }
+}
+
+function saveAgentConfig(config: AgentConfig) {
+  const configPath = getAgentConfigPath()
+  const cleaned: AgentConfig = {
+    ...(config.codexPath?.trim() ? { codexPath: config.codexPath.trim() } : {}),
+    ...(config.claudePath?.trim()
+      ? { claudePath: config.claudePath.trim() }
+      : {}),
+  }
+  if (!cleaned.codexPath && !cleaned.claudePath) {
+    try {
+      fs.rmSync(configPath, { force: true })
+    } catch {
+      // Ignore cleanup errors.
+    }
+    return
+  }
+  fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(configPath, JSON.stringify(cleaned, null, 2), {
+    mode: 0o600,
+  })
+}
+
+function setCustomAgentBinaryPath(
+  provider: AgentProvider,
+  binaryPath: string | undefined,
+) {
+  const current = loadAgentConfig()
+  const next: AgentConfig =
+    provider === 'claude'
+      ? { ...current, claudePath: binaryPath }
+      : { ...current, codexPath: binaryPath }
+  saveAgentConfig(next)
+}
+
+function resetAgentDriver(provider: AgentProvider) {
+  if (provider === 'claude') {
+    claudeDriverInstance?.dispose()
+    claudeDriverInstance = null
+  } else {
+    codexDriverInstance?.dispose()
+    codexDriverInstance = null
+  }
+}
+
+function shellQuote(arg: string) {
+  return `'${arg.replace(/'/g, "'\\''")}'`
+}
+
+async function openMacOsTerminalWithCommand(command: string) {
+  await execFileAsync('osascript', [
+    '-e',
+    'on run argv',
+    '-e',
+    'tell application "Terminal"',
+    '-e',
+    'activate',
+    '-e',
+    'do script (item 1 of argv)',
+    '-e',
+    'end tell',
+    '-e',
+    'end run',
+    '--',
+    command,
+  ])
+}
 
 // 16x16 monochrome template PNG for macOS menu bar tray
 const TRAY_ICON_DATA_URL =
@@ -115,6 +227,7 @@ function getAgentDriver(provider: AgentProvider): LocalAgentDriver {
         dbPath,
         mcpEntrypoint,
         useElectronAsNode: true,
+        getCustomBinaryPath: () => loadAgentConfig().claudePath,
       })
     }
     return claudeDriverInstance
@@ -125,6 +238,7 @@ function getAgentDriver(provider: AgentProvider): LocalAgentDriver {
       dbPath,
       mcpEntrypoint,
       useElectronAsNode: true,
+      getCustomBinaryPath: () => loadAgentConfig().codexPath,
     })
   }
   return codexDriverInstance
@@ -519,6 +633,81 @@ function registerIpcHandlers() {
     async (event, options?: AssistantStatusOptions) => {
       assertAuthorizedSender(event)
       return await getCombinedAssistantStatus(options)
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.assistantPickBinary,
+    async (event, rawProvider: AgentProvider) => {
+      assertAuthorizedSender(event)
+      const provider = assertAgentProvider(rawProvider)
+      const dialogOpts: Electron.OpenDialogOptions = {
+        title:
+          provider === 'claude'
+            ? 'בחירת קובץ הפעלה של Claude Code'
+            : 'בחירת קובץ הפעלה של Codex',
+        defaultPath: process.platform === 'darwin' ? os.homedir() : undefined,
+        properties: ['openFile', 'showHiddenFiles'],
+      }
+      const result = mainWindow
+        ? await dialog.showOpenDialog(mainWindow, dialogOpts)
+        : await dialog.showOpenDialog(dialogOpts)
+      if (!result.canceled && result.filePaths[0]) {
+        setCustomAgentBinaryPath(provider, result.filePaths[0])
+        resetAgentDriver(provider)
+        return await getCombinedAssistantStatus({ forceRefresh: true })
+      }
+      return await getCombinedAssistantStatus()
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.assistantResetBinary,
+    async (event, rawProvider: AgentProvider) => {
+      assertAuthorizedSender(event)
+      const provider = assertAgentProvider(rawProvider)
+      setCustomAgentBinaryPath(provider, undefined)
+      resetAgentDriver(provider)
+      return await getCombinedAssistantStatus({ forceRefresh: true })
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.assistantRunLogin,
+    async (event, rawProvider: AgentProvider) => {
+      assertAuthorizedSender(event)
+      const provider = assertAgentProvider(rawProvider)
+      const config = loadAgentConfig()
+      const binaryPath =
+        provider === 'claude'
+          ? findClaudeBinary({ customPath: config.claudePath })
+          : findCodexBinary({ customPath: config.codexPath })
+
+      if (binaryPath) {
+        if (process.platform === 'darwin') {
+          await openMacOsTerminalWithCommand(`${shellQuote(binaryPath)} login`)
+        } else {
+          const proc = spawn(binaryPath, ['login'], {
+            detached: true,
+            stdio: 'ignore',
+          })
+          proc.unref()
+        }
+      }
+
+      return await getCombinedAssistantStatus({ forceRefresh: true })
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.assistantOpenInstallTerminal,
+    async (event, rawProvider: AgentProvider) => {
+      assertAuthorizedSender(event)
+      const provider = assertAgentProvider(rawProvider)
+      const command = AGENT_INSTALL_COMMANDS[provider]
+      if (process.platform === 'darwin') {
+        await openMacOsTerminalWithCommand(command)
+      }
     },
   )
 

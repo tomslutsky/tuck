@@ -71,6 +71,10 @@ export const IPC_CHANNELS = {
   getWindowChromeState: 'window:getChromeState',
   fullScreenChanged: 'window:fullScreenChanged',
   assistantGetStatus: 'assistant:getStatus',
+  assistantPickBinary: 'assistant:pickBinary',
+  assistantResetBinary: 'assistant:resetBinary',
+  assistantRunLogin: 'assistant:runLogin',
+  assistantOpenInstallTerminal: 'assistant:openInstallTerminal',
   assistantSendMessage: 'assistant:sendMessage',
   assistantAbort: 'assistant:abort',
   assistantDeleteSession: 'assistant:deleteSession',
@@ -120,6 +124,10 @@ export interface FamFinBridge {
   assistantGetStatus: (
     options?: AssistantStatusOptions,
   ) => Promise<AssistantStatus>
+  assistantPickBinary: (provider: AgentProvider) => Promise<AssistantStatus>
+  assistantResetBinary: (provider: AgentProvider) => Promise<AssistantStatus>
+  assistantRunLogin: (provider: AgentProvider) => Promise<AssistantStatus>
+  assistantOpenInstallTerminal: (provider: AgentProvider) => Promise<void>
   assistantSendMessage: (input: AssistantSendInput) => Promise<void>
   assistantAbort: (runId: string) => Promise<void>
   assistantDeleteSession: (sessionId: string) => Promise<void>
