@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { providerSlugSchema } from './provider.ts'
 
 export const pensionProductTypeSchema = z.enum([
   'pension',
@@ -50,13 +51,13 @@ export const pensionAccountInputSchema = z.object({
 export type PensionAccountInput = z.infer<typeof pensionAccountInputSchema>
 
 export const maslekaIngestionPayloadSchema = z.object({
-  provider: z.literal('masleka'),
+  provider: providerSlugSchema.default('masleka'),
   asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   accounts: z.array(pensionAccountInputSchema),
 })
 export type MaslekaIngestionPayload = z.infer<typeof maslekaIngestionPayloadSchema>
 
-function decodeXmlEntities(text: string): string {
+function decodeXmlEntities(text: string) {
   return text
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
@@ -66,7 +67,7 @@ function decodeXmlEntities(text: string): string {
     .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
 }
 
-function getAllBlocks(xml: string, tag: string): Array<string> {
+function getAllBlocks(xml: string, tag: string) {
   const regex = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'g')
   const matches: Array<string> = []
   let m: RegExpExecArray | null
@@ -76,7 +77,7 @@ function getAllBlocks(xml: string, tag: string): Array<string> {
   return matches
 }
 
-function getTagText(xml: string, tag: string): string | undefined {
+function getTagText(xml: string, tag: string) {
   const regex = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`)
   const m = regex.exec(xml)
   if (!m) return undefined
@@ -84,14 +85,14 @@ function getTagText(xml: string, tag: string): string | undefined {
   return text.length > 0 ? text : undefined
 }
 
-function parseNumber(raw: string | undefined): number | undefined {
+function parseNumber(raw: string | undefined) {
   if (!raw) return undefined
   const cleaned = raw.replace(/[,\s]/g, '')
   const num = Number(cleaned)
   return Number.isFinite(num) ? num : undefined
 }
 
-function parseMimshakDate(raw: string | undefined): string | undefined {
+function parseMimshakDate(raw: string | undefined) {
   if (!raw) return undefined
   const trimmed = raw.trim()
   if (/^\d{8}$/.test(trimmed)) {
@@ -109,7 +110,7 @@ function parseMimshakDate(raw: string | undefined): string | undefined {
   return undefined
 }
 
-function addYears(isoDate: string, years: number): string {
+function addYears(isoDate: string, years: number) {
   const [y, m, d] = isoDate.split('-').map(Number)
   const targetYear = y + years
   // Clamp Feb 29 -> Feb 28 on non-leap years
@@ -118,7 +119,7 @@ function addYears(isoDate: string, years: number): string {
   return `${String(targetYear).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
-function mapProductType(sugMutzar: string | undefined): PensionProductType {
+function mapProductType(sugMutzar: string | undefined) {
   switch (sugMutzar?.trim()) {
     case '1':
       return 'managers_insurance'
@@ -139,7 +140,7 @@ export function classifyPensionWealthBucket(
   productType: PensionProductType,
   liquidityDate: string | undefined,
   referenceDate: string,
-): PensionWealthBucket {
+) {
   if (productType === 'gemel_lehashkaa') {
     return 'accessible'
   }
@@ -158,7 +159,7 @@ export function classifyPensionWealthBucket(
 export function parseMaslekaXml(
   xml: string,
   referenceDate = new Date().toISOString().slice(0, 10),
-): MaslekaIngestionPayload {
+) {
   const trimmed = xml.trim()
   if (!trimmed.includes('<Mimshak')) {
     throw new Error('הקובץ אינו קובץ XML תקני של המסלקה הפנסיונית (<Mimshak>).')

@@ -192,26 +192,26 @@ export function SyncFeedbackAlert({
 export function describeIbkrStatus(
   connection: IbkrConnection | null | undefined,
   isSyncing: boolean,
-): { label: string; tone: 'ok' | 'warn' | 'error' | 'idle' } {
+) {
   if (!connection || !connection.hasToken) {
-    return { label: 'לא מחובר', tone: 'idle' }
+    return { label: 'לא מחובר', tone: 'idle' as const }
   }
   if (isSyncing || connection.lastSyncStatus === 'running') {
-    return { label: 'מסנכרן…', tone: 'ok' }
+    return { label: 'מסנכרן…', tone: 'ok' as const }
   }
   if (connection.lastSyncStatus === 'error') {
-    return { label: 'הסנכרון האחרון נכשל', tone: 'error' }
+    return { label: 'הסנכרון האחרון נכשל', tone: 'error' as const }
   }
   if (!connection.enabled) {
-    return { label: 'סנכרון אוטומטי מושהה', tone: 'warn' }
+    return { label: 'סנכרון אוטומטי מושהה', tone: 'warn' as const }
   }
   if (connection.lastSyncAt) {
     return {
       label: `סונכרן ${formatRelativeTime(connection.lastSyncAt)}`,
-      tone: 'ok',
+      tone: 'ok' as const,
     }
   }
-  return { label: 'מחובר · ממתין לסנכרון ראשון', tone: 'warn' }
+  return { label: 'מחובר · ממתין לסנכרון ראשון', tone: 'warn' as const }
 }
 
 export function pnlTone(value: number | undefined) {

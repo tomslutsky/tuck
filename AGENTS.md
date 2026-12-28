@@ -7,3 +7,5 @@ One coordinator consolidates work and brings consequential decisions to Tom. Whe
 Use fictional examples for design exploration. Keep personal financial records out of design artifacts and coordination notes.
 
 Use npm, Electron, React, Drizzle ORM (`better-sqlite3`), tRPC v11 over sandboxed Electron IPC, and TanStack Query/Router. Keep `packages/backend` free of Electron imports. Use shadcn on Base UI with Hebrew RTL support. For forms follow [shadcn's TanStack Form guide](https://ui.shadcn.com/docs/forms/tanstack-form) with Zod validation and accessible field errors.
+
+Prefer TypeScript return-type inference; omit explicit return types unless needed for type guards, recursion, or public boundaries.

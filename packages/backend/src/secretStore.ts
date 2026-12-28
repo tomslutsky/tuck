@@ -11,15 +11,15 @@ export interface BackendSecretStore {
 export class InMemoryBackendSecretStore implements BackendSecretStore {
   private readonly store = new Map<string, string>()
 
-  async get(account: string): Promise<string | null> {
+  async get(account: string) {
     return this.store.get(account) ?? null
   }
 
-  async set(account: string, value: string): Promise<void> {
+  async set(account: string, value: string) {
     this.store.set(account, value)
   }
 
-  async delete(account: string): Promise<void> {
+  async delete(account: string) {
     this.store.delete(account)
   }
 }

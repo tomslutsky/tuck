@@ -138,7 +138,7 @@ const NON_SPENDING_CATEGORIES = new Set<string>(
 
 function mapTransactionRow(
   row: typeof normalizedTransactions.$inferSelect,
-): TransactionItemDto {
+) {
   const hasHousehold =
     row.householdCategory !== null ||
     row.householdNotes !== null ||
@@ -188,7 +188,7 @@ function mapTransactionRow(
 function matchesClientFilters(
   row: typeof normalizedTransactions.$inferSelect,
   filters: { category?: string; search?: string },
-): boolean {
+) {
   if (filters.category !== undefined) {
     const resolved =
       row.householdCategory ?? row.autoCategory ?? row.providerCategory
@@ -216,7 +216,7 @@ function matchesClientFilters(
   return true
 }
 
-export const listAccounts = defineQuery((ctx): Array<AccountSummaryDto> => {
+export const listAccounts = defineQuery((ctx) => {
   const rows = ctx.db
     .select()
     .from(normalizedAccounts)
@@ -248,7 +248,7 @@ export const listAccounts = defineQuery((ctx): Array<AccountSummaryDto> => {
 })
 
 export const listTransactions = defineQuery(
-  (ctx, input?: ListTransactionsInput): Array<TransactionItemDto> => {
+  (ctx, input?: ListTransactionsInput) => {
     const opts = input ?? {}
     const limit = Math.max(1, Math.min(opts.limit ?? 200, 500))
 
@@ -293,7 +293,7 @@ export const listTransactions = defineQuery(
 )
 
 export const listTransactionsPage = defineQuery(
-  (ctx, input?: ListTransactionsPageInput): TransactionPageResult => {
+  (ctx, input?: ListTransactionsPageInput) => {
     const opts = input ?? {}
     const pageSize = Math.max(1, Math.min(opts.limit ?? 50, 200))
 
@@ -408,7 +408,7 @@ export const listTransactionsPage = defineQuery(
 )
 
 export const getTransactionStats = defineQuery(
-  (ctx, input?: TransactionStatsInput): { totalCount: number } => {
+  (ctx, input?: TransactionStatsInput) => {
     const opts = input ?? {}
     const conditions: Array<SQL> = [
       eq(normalizedTransactions.householdId, ctx.householdId),
@@ -436,7 +436,7 @@ export const getTransactionStats = defineQuery(
 )
 
 export const getMonthlySpendingSummary = defineQuery(
-  (ctx, input?: { month?: string }): MonthlySpendingSummaryDto => {
+  (ctx, input?: { month?: string }) => {
     const now = new Date()
     const monthKey =
       input?.month ??
@@ -523,7 +523,7 @@ export const getMonthlySpendingSummary = defineQuery(
   },
 )
 
-export const listCategoryRules = defineQuery((ctx): Array<CategoryRuleDto> => {
+export const listCategoryRules = defineQuery((ctx) => {
   const rows = ctx.db
     .select()
     .from(categoryRules)
@@ -543,7 +543,7 @@ export const listCategoryRules = defineQuery((ctx): Array<CategoryRuleDto> => {
 })
 
 export const updateTransactionHousehold = defineMutation(
-  (ctx, input: UpdateTransactionHouseholdInput): null => {
+  (ctx, input: UpdateTransactionHouseholdInput) => {
     const existing = ctx.db
       .select()
       .from(normalizedTransactions)
@@ -673,7 +673,7 @@ export const updateTransactionHousehold = defineMutation(
 )
 
 export const reclassifyHouseholdTransactions = defineMutation(
-  (ctx): { updated: number } => {
+  (ctx) => {
     const rows = ctx.db
       .select()
       .from(normalizedTransactions)
@@ -746,7 +746,7 @@ export const reclassifyHouseholdTransactions = defineMutation(
 )
 
 export const deleteCategoryRule = defineMutation(
-  (ctx, input: { ruleId: string }): null => {
+  (ctx, input: { ruleId: string }) => {
     const existing = ctx.db
       .select()
       .from(categoryRules)

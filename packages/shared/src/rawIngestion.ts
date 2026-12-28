@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { providerSlugSchema } from './provider.ts'
 
 export const RAW_INGESTION_PROVIDERS = [
   'hapoalim',
@@ -21,6 +22,27 @@ export const RAW_INGESTION_PROVIDERS = [
   'pagi',
 ] as const
 
+export const RAW_INGESTION_ACCOUNT_KINDS = ['bank', 'card'] as const
+export type RawIngestionAccountKind =
+  (typeof RAW_INGESTION_ACCOUNT_KINDS)[number]
+
+export const RAW_INGESTION_DEDUP_STRATEGIES = ['reference', 'movement'] as const
+export type RawIngestionDedupStrategy =
+  (typeof RAW_INGESTION_DEDUP_STRATEGIES)[number]
+
+export const rawIngestionProviderSchema = z.union([
+  z.enum(RAW_INGESTION_PROVIDERS),
+  providerSlugSchema,
+])
+
+export function resolveDedupStrategy(
+  provider: string,
+  explicit?: RawIngestionDedupStrategy,
+) {
+  if (explicit) return explicit
+  return provider === 'hapoalim' ? 'movement' : 'reference'
+}
+
 export const MAX_REQUEST_BODY_BYTES = 4 * 1024 * 1024
 export const MAX_ACCOUNTS_PER_BATCH = 100
 export const MAX_TRANSACTIONS_PER_BATCH = 5_000
@@ -32,9 +54,7 @@ const isoDateStringSchema = z.union([
 ])
 const currencyCodeSchema = z.string().trim().min(1).max(16)
 
-// Project the scraper response onto the allowed financial fields locally.
-// Use the same shape at the HTTP boundary, rejecting any unexpected fields.
-export function ingestionSchema(unknownKeys: 'strip' | 'reject') {
+function buildRawIngestionSchemas(unknownKeys: 'strip' | 'reject') {
   const object = unknownKeys === 'strip' ? z.object : z.strictObject
   const installmentsSchema = object({
     number: z.number().int().min(1).max(1_000),
@@ -67,7 +87,20 @@ export function ingestionSchema(unknownKeys: 'strip' | 'reject') {
     cardType: z.enum(['bankIssued', 'companyIssued']).optional(),
     currency: currencyCodeSchema.optional(),
     savingsAccount: z.boolean().optional(),
+    accountKind: z.enum(RAW_INGESTION_ACCOUNT_KINDS).optional(),
+    dedupStrategy: z.enum(RAW_INGESTION_DEDUP_STRATEGIES).optional(),
     txns: z.array(rawTransactionSchema).max(MAX_TRANSACTIONS_PER_BATCH),
+  })
+
+  const rawSourceSchema = object({
+    collector: z.string().min(1),
+    collectorVersion: z.string().min(1).max(64),
+    provider: rawIngestionProviderSchema,
+    mode: z.enum(['live', 'fixture']),
+    accountKind: z.enum(RAW_INGESTION_ACCOUNT_KINDS).optional(),
+    dedupStrategy: z.enum(RAW_INGESTION_DEDUP_STRATEGIES).optional(),
+    overlapDays: z.number().int().min(0).optional(),
+    futureMonths: z.number().int().min(0).max(24).optional(),
   })
 
   const futureDebitSchema = object({
@@ -77,18 +110,13 @@ export function ingestionSchema(unknownKeys: 'strip' | 'reject') {
     bankAccountNumber: z.string().trim().min(1).max(128).optional(),
   })
 
-  return object({
+  const payloadSchema = object({
     batchId: z
       .string()
       .min(8)
       .max(128)
       .regex(/^[A-Za-z0-9._:-]+$/, 'batchId contains invalid characters'),
-    source: object({
-      collector: z.literal('israeli-bank-scrapers'),
-      collectorVersion: z.string().min(1).max(64),
-      provider: z.enum(RAW_INGESTION_PROVIDERS),
-      mode: z.enum(['live', 'fixture']),
-    }),
+    source: rawSourceSchema,
     coverage: object({
       startDate: z.iso.date(),
       scrapedAt: z.iso.datetime({ offset: true }),
@@ -113,7 +141,28 @@ export function ingestionSchema(unknownKeys: 'strip' | 'reject') {
       })
     }
   })
+
+  return {
+    rawSourceSchema,
+    rawAccountSchema,
+    payloadSchema,
+  }
 }
-export const rawIngestionPayloadSchema = ingestionSchema('reject')
-export type RawIngestionProvider = (typeof RAW_INGESTION_PROVIDERS)[number]
+
+// Project the scraper response onto the allowed financial fields locally.
+// Use the same shape at the HTTP boundary, rejecting any unexpected fields.
+export function ingestionSchema(unknownKeys: 'strip' | 'reject') {
+  return buildRawIngestionSchemas(unknownKeys).payloadSchema
+}
+
+const strictSchemas = buildRawIngestionSchemas('reject')
+export const rawIngestionSourceSchema = strictSchemas.rawSourceSchema
+export const rawIngestionAccountSchema = strictSchemas.rawAccountSchema
+export const rawIngestionPayloadSchema = strictSchemas.payloadSchema
+
+export type BuiltinRawIngestionProvider =
+  (typeof RAW_INGESTION_PROVIDERS)[number]
+export type RawIngestionProvider = z.infer<typeof rawIngestionProviderSchema>
+export type RawIngestionSource = z.infer<typeof rawIngestionSourceSchema>
+export type RawIngestionAccount = z.infer<typeof rawIngestionAccountSchema>
 export type RawIngestionPayload = z.infer<typeof rawIngestionPayloadSchema>

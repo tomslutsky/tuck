@@ -16,7 +16,7 @@ function localMs(
   hour: number,
   minute = 0,
   second = 0,
-): number {
+) {
   return new Date(year, month - 1, day, hour, minute, second, 0).getTime()
 }
 

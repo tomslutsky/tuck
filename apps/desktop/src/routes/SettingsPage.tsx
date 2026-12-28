@@ -73,7 +73,7 @@ const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({
   label: `${String(hour).padStart(2, '0')}:00`,
 }))
 
-function formatHourLabel(hour: number): string {
+function formatHourLabel(hour: number) {
   return `${String(hour).padStart(2, '0')}:00`
 }
 

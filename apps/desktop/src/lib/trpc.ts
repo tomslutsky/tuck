@@ -46,7 +46,7 @@ interface FamFinTrpcBridge {
   ) => () => void
 }
 
-function getTrpcBridge(): FamFinTrpcBridge {
+function getTrpcBridge() {
   const bridge = (window as unknown as { famfinTrpc?: FamFinTrpcBridge })
     .famfinTrpc
   if (!bridge) {
@@ -389,5 +389,21 @@ export function useUploadMasleka() {
     mutationFn: (
       input: Parameters<typeof trpc.pension.uploadMasleka.mutate>[0],
     ) => trpc.pension.uploadMasleka.mutate(input),
+  })
+}
+
+export function useIngestFamfinBatch() {
+  return useMutation({
+    mutationFn: (
+      batch: Parameters<typeof trpc.sync.ingestBatch.mutate>[0],
+    ) => trpc.sync.ingestBatch.mutate(batch),
+  })
+}
+
+export function useParseXlsxTable() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.sync.parseXlsxTable.mutate>[0],
+    ) => trpc.sync.parseXlsxTable.mutate(input),
   })
 }

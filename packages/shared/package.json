@@ -4,10 +4,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./provider": "./src/provider.ts",
     "./rawIngestion": "./src/rawIngestion.ts",
     "./syncPlan": "./src/syncPlan.ts",
     "./categories": "./src/categories.ts",
-    "./investments": "./src/investments.ts"
+    "./investments": "./src/investments.ts",
+    "./batchContract": "./src/batchContract.ts",
+    "./importPreset": "./src/importPreset.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

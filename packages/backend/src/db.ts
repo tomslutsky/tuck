@@ -34,7 +34,7 @@ export interface CreateBackendDbOptions {
 
 export function createBackendDb(
   options: CreateBackendDbOptions,
-): BackendDatabase {
+) {
   if (options.dbPath !== ':memory:') {
     const dir = path.dirname(options.dbPath)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -67,7 +67,7 @@ export function createBackendDb(
 
   const runInTransaction = sqlite.transaction((fn: () => unknown) => fn())
 
-  function writeTransaction<T>(fn: (txDb: BackendDrizzleDb) => T): T {
+  function writeTransaction<T>(fn: (txDb: BackendDrizzleDb) => T) {
     txDepth += 1
     let committed = false
     try {

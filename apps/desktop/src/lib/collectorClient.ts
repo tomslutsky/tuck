@@ -1,12 +1,11 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { RawIngestionProvider } from '@famfin/collector'
-import type { FamFinBridge } from '~/types/famfin.d.ts'
 
-export function isElectronBridgeAvailable(): boolean {
+export function isElectronBridgeAvailable() {
   return typeof window !== 'undefined' && typeof window.famfin !== 'undefined'
 }
 
-export function getBridge(): FamFinBridge {
+export function getBridge() {
   if (!isElectronBridgeAvailable() || !window.famfin) {
     throw new Error(
       'גשר ה־Electron אינו זמין. יש להפעיל את אפליקציית FamFin השולחנית.',

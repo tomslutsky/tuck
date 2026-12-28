@@ -50,7 +50,7 @@ const BANK_ACCOUNT_PROVIDERS = new Set<string>([
  * Normalizes a transaction description into a stable merchant key for
  * matching "apply to similar" household rules across syncs.
  */
-export function normalizeMerchantKey(description: string): string {
+export function normalizeMerchantKey(description: string) {
   return description
     .normalize('NFKC')
     .toLowerCase()
@@ -197,7 +197,7 @@ export function classifyTransactionHeuristic(input: {
   memo?: string
   providerCategory?: string
   chargedAmount: number
-}): AutoClassificationResult | null {
+}) {
   const combined = `${input.description} ${input.memo ?? ''}`.trim()
 
   if (
@@ -207,7 +207,7 @@ export function classifyTransactionHeuristic(input: {
   ) {
     return {
       category: 'העברות וסליקת אשראי',
-      source: 'heuristic',
+      source: 'heuristic' as const,
       excluded: true,
     }
   }
@@ -216,7 +216,7 @@ export function classifyTransactionHeuristic(input: {
     if (rule.pattern.test(combined)) {
       return {
         category: rule.category,
-        source: 'heuristic',
+        source: 'heuristic' as const,
         excluded: Boolean(rule.excluded),
       }
     }
@@ -228,14 +228,14 @@ export function classifyTransactionHeuristic(input: {
       if (entry.pattern.test(rawCat)) {
         return {
           category: entry.category,
-          source: 'provider',
+          source: 'provider' as const,
           excluded: false,
         }
       }
     }
     return {
       category: rawCat,
-      source: 'provider',
+      source: 'provider' as const,
       excluded: false,
     }
   }

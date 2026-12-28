@@ -58,7 +58,7 @@ export const DEFAULT_SCHEDULE_CONFIG: ScheduleConfig = {
 export const DEFAULT_RETRY_COOLDOWN_MS = 30 * 60 * 1000
 export const CATCH_UP_GRACE_MS = 15 * 60 * 1000
 
-function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+function clampInt(value: unknown, min: number, max: number, fallback: number) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
   const rounded = Math.trunc(value)
   if (rounded < min) return min
@@ -68,7 +68,7 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 
 export function normalizeScheduleConfig(
   input: Partial<ScheduleConfig> | null | undefined,
-): ScheduleConfig {
+) {
   return {
     enabled:
       typeof input?.enabled === 'boolean'
@@ -90,7 +90,7 @@ export function normalizeScheduleConfig(
 export function computeNextScheduledAt(
   config: Pick<ScheduleConfig, 'hour' | 'minute'>,
   nowMs: number,
-): number {
+) {
   const now = new Date(nowMs)
   const todaySlot = new Date(
     now.getFullYear(),
@@ -123,7 +123,7 @@ export function computeNextScheduledAt(
 export function computeMostRecentSlotAt(
   config: Pick<ScheduleConfig, 'hour' | 'minute'>,
   nowMs: number,
-): number {
+) {
   const now = new Date(nowMs)
   const todaySlot = new Date(
     now.getFullYear(),
@@ -159,7 +159,7 @@ export function isSyncDue({
   lastAttemptAt,
   nowMs,
   retryCooldownMs = DEFAULT_RETRY_COOLDOWN_MS,
-}: IsSyncDueInput): IsSyncDueResult {
+}: IsSyncDueInput) {
   if (!config.enabled) {
     return { due: false, missedCatchUp: false }
   }

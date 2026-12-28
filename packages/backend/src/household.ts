@@ -10,12 +10,12 @@ export interface LocalHousehold {
   updatedAt: number
 }
 
-export const findLocalHousehold = defineQuery((ctx): LocalHousehold | null => {
+export const findLocalHousehold = defineQuery((ctx) => {
   const existing = ctx.db.select().from(households).limit(1).get()
   return existing ?? null
 })
 
-export const getLocalHousehold = defineQuery((ctx): LocalHousehold => {
+export const getLocalHousehold = defineQuery((ctx) => {
   const row = ctx.householdId
     ? ctx.db
         .select()
@@ -30,7 +30,7 @@ export const getLocalHousehold = defineQuery((ctx): LocalHousehold => {
   return row
 })
 
-export const ensureLocalHousehold = defineMutation((ctx): LocalHousehold => {
+export const ensureLocalHousehold = defineMutation((ctx) => {
   const existing = ctx.db.select().from(households).limit(1).get()
   if (existing) {
     return existing

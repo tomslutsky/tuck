@@ -41,7 +41,7 @@ export const IBKR_FLEX_TOKEN_SECRET_KEY = 'ibkr:flex-token'
 function minDate(
   a: string | null | undefined,
   b: string | undefined,
-): string | null {
+) {
   if (!b) return a ?? null
   if (!a) return b
   return a <= b ? a : b
@@ -50,13 +50,13 @@ function minDate(
 function maxDate(
   a: string | null | undefined,
   b: string | undefined,
-): string | null {
+) {
   if (!b) return a ?? null
   if (!a) return b
   return a >= b ? a : b
 }
 
-function computeActivityDedupKey(act: BrokerageActivity): string {
+function computeActivityDedupKey(act: BrokerageActivity) {
   if (act.externalId) {
     return `ext:${act.externalId}`
   }
@@ -103,9 +103,9 @@ export interface IbkrConnectionRecord {
 }
 
 export interface BrokerageBatchSource {
-  collector: 'ibkr-flex' | 'schwab-eac' | 'trustee-export'
+  collector: string
   collectorVersion: string
-  provider: InvestmentProvider
+  provider: string
   mode: 'live' | 'fixture'
 }
 
@@ -134,9 +134,9 @@ export interface PersistEquityBatchInput {
   transport: string
   rawBlobPath?: string
   source: {
-    collector: 'ibkr-flex' | 'schwab-eac' | 'trustee-export'
+    collector: string
     collectorVersion: string
-    provider: 'schwab' | 'trustee'
+    provider: string
     mode: 'live' | 'fixture'
   }
   scrapedAt: string
@@ -146,7 +146,7 @@ export interface PersistEquityBatchInput {
 function persistBrokerageBatchImpl(
   ctx: MutationCtx,
   input: PersistBrokerageBatchInput,
-): PersistInvestmentResult {
+) {
   let batchId: string
   let payloadHash: string
   let rawBlobPath: string | null
@@ -578,7 +578,7 @@ function persistBrokerageBatchImpl(
 function persistEquityBatchImpl(
   ctx: MutationCtx,
   input: PersistEquityBatchInput,
-): PersistInvestmentResult {
+) {
   const existing = ctx.db
     .select()
     .from(rawIngestionBatches)
@@ -1000,7 +1000,7 @@ export const uploadInvestmentExport = defineMutation(
       batchId?: string
       mode?: 'live' | 'fixture'
     },
-  ): PersistInvestmentResult => {
+  ) => {
     const ext =
       input.provider === 'ibkr'
         ? 'xml'
@@ -1065,7 +1065,7 @@ export const upsertEquityGrant = defineMutation(
       provider?: 'schwab' | 'trustee'
       tranches?: Array<EquityVestingTrancheInput>
     },
-  ): string => {
+  ) => {
     const now = Date.now()
     const existing = ctx.db
       .select()
@@ -1222,7 +1222,7 @@ export const saveIbkrConnectionRow = defineMutation(
       secretKey?: string
       enabled?: boolean
     },
-  ): string => {
+  ) => {
     const now = Date.now()
     const secretKey = input.secretKey ?? IBKR_FLEX_TOKEN_SECRET_KEY
     const existing = ctx.db
@@ -1273,7 +1273,7 @@ export const updateIbkrSyncState = defineMutation(
       lastError?: string
       lastSyncAt?: number
     },
-  ): null => {
+  ) => {
     ctx.db
       .update(ibkrConnections)
       .set({
@@ -1296,7 +1296,7 @@ export const updateIbkrSyncState = defineMutation(
 )
 
 export const getIbkrConnection = defineQuery(
-  (ctx): IbkrConnectionDto | null => {
+  (ctx) => {
     const conn = ctx.db
       .select()
       .from(ibkrConnections)
@@ -1319,7 +1319,7 @@ export const getIbkrConnection = defineQuery(
 )
 
 export const getIbkrConnectionRecord = defineQuery(
-  (ctx): IbkrConnectionRecord | null => {
+  (ctx) => {
     const conn = ctx.db
       .select({
         id: ibkrConnections.id,

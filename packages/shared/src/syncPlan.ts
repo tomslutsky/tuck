@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import { RAW_INGESTION_PROVIDERS } from './rawIngestion.ts'
+import { rawIngestionProviderSchema } from './rawIngestion.ts'
 
 export const SYNC_KINDS = ['backfill', 'incremental', 'manual_import'] as const
 export type SyncKind = (typeof SYNC_KINDS)[number]
 
 export const syncPlanProviderStatusSchema = z.object({
-  provider: z.enum(RAW_INGESTION_PROVIDERS),
+  provider: rawIngestionProviderSchema,
   lastSuccessfulSyncAt: z.number().nullable(),
   earliestCoveredDate: z.iso.date().nullable(),
   latestCoveredDate: z.iso.date().nullable(),

@@ -55,7 +55,7 @@ import { useTheme } from '~/lib/theme'
 import { useCategoryRules } from '~/lib/trpc'
 import type { ReactNode } from 'react'
 
-function getPageLabel(pathname: string): string {
+function getPageLabel(pathname: string) {
   if (pathname.startsWith('/transactions')) return 'תנועות'
   if (pathname.startsWith('/accounts')) return 'חשבונות וכרטיסים'
   if (pathname.startsWith('/investments')) return 'תיק השקעות'

@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import {
   Activity,
   Award,
+  FileJson,
   FileUp,
   PlugZap,
   RefreshCw,
@@ -10,6 +11,7 @@ import {
   Shield,
   TrendingUp,
 } from 'lucide-react'
+import { CustomImportSheet } from '~/components/investments/CustomImportSheet'
 import { IbkrConnectionSheet } from '~/components/investments/IbkrConnectionSheet'
 import {
   ImportExportSheet
@@ -92,6 +94,7 @@ const TRANSPORT_LABELS: Record<string, string> = {
   'local-cron': 'סנכרון אוטומטי',
   'convex-cron': 'סנכרון אוטומטי',
   'file-upload': 'העלאת קובץ',
+  'batch-import': 'ייבוא מותאם',
 }
 
 const RECONCILIATION_META: Record<
@@ -113,6 +116,7 @@ export function SourcesView() {
   const [importProvider, setImportProvider] = useState<ImportProvider>('ibkr')
   const [importOpen, setImportOpen] = useState(false)
   const [maslekaOpen, setMaslekaOpen] = useState(false)
+  const [customImportOpen, setCustomImportOpen] = useState(false)
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
 
   const isConnected = Boolean(connection?.hasToken)
@@ -328,6 +332,32 @@ export function SourcesView() {
                 </Button>
               </ItemActions>
             </Item>
+
+            <ItemSeparator />
+
+            <Item variant="muted">
+              <ItemMedia variant="icon">
+                <FileJson className="text-muted-foreground" />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>
+                  <span>ייבוא מקור מותאם (JSON / CSV / Excel)</span>
+                </ItemTitle>
+                <ItemDescription>
+                  ייבוא בנקים או ברוקרים נוספים באמצעות{' '}
+                  <span dir="ltr" className="font-mono text-xs">
+                    famfin-batch.json
+                  </span>{' '}
+                  או מיפוי עמודות ל־CSV/Excel עם תבניות ניתנות לשיתוף.
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button size="sm" onClick={() => setCustomImportOpen(true)}>
+                  <FileUp data-icon="inline-start" />
+                  ייבוא מותאם
+                </Button>
+              </ItemActions>
+            </Item>
           </ItemGroup>
         </CardContent>
       </Card>
@@ -457,6 +487,10 @@ export function SourcesView() {
       />
 
       <MaslekaImportSheet open={maslekaOpen} onOpenChange={setMaslekaOpen} />
+      <CustomImportSheet
+        open={customImportOpen}
+        onOpenChange={setCustomImportOpen}
+      />
     </div>
   )
 }

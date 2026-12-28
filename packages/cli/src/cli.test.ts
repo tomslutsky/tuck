@@ -204,7 +204,7 @@ describe('CLI live and fixture flows', () => {
       return {
         scrape(
           credentials: ScraperCredentials,
-        ): Promise<ScraperScrapingResult> {
+        ) {
           capturedCredentialsRef = credentials
           return Promise.resolve({
             success: false,
@@ -265,7 +265,7 @@ describe('CLI live and fixture flows', () => {
     const stderrLines: Array<string> = []
 
     const fakeCreateScraper = ((_options: ScraperOptions) => ({
-      scrape(): Promise<ScraperScrapingResult> {
+      scrape() {
         const fictional = createFictionalScrapeResult(
           CompanyTypes.leumi,
           new Date('2026-11-24T00:00:00.000Z'),
@@ -574,6 +574,114 @@ describe('CLI live and fixture flows', () => {
       ).toBe(false)
     } finally {
       await rm(tmpBase, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('CLI famfin.batch/v1 commands (ingest and schema)', () => {
+  it('prints the famfin.batch/v1 JSON schema with `schema` command', async () => {
+    const stdoutLines: Array<string> = []
+    const stderrLines: Array<string> = []
+    const exit = await runCli(['schema'], {
+      stdout: (line) => stdoutLines.push(line),
+      stderr: (line) => stderrLines.push(line),
+    })
+
+    expect(exit).toBe(0)
+    expect(stderrLines).toEqual([])
+    const parsed = JSON.parse(stdoutLines.join('\n')) as Record<string, unknown>
+    expect(typeof parsed).toBe('object')
+    expect(JSON.stringify(parsed)).toContain('famfin.batch/v1')
+    expect(JSON.stringify(parsed)).toContain('bank/v1')
+  })
+
+  it('ingests a famfin-batch.json file into a local SQLite database via `ingest <file> --db <path>`', async () => {
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { createLocalBackend } = await import('@famfin/backend')
+
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'famfin-cli-ingest-'))
+    try {
+      const dbPath = path.join(tmpDir, 'test-famfin.db')
+      const batchFile = path.join(tmpDir, 'famfin-batch.json')
+      await writeFile(
+        batchFile,
+        JSON.stringify({
+          schema: 'famfin.batch/v1',
+          kind: 'bank/v1',
+          payload: {
+            batchId: 'cli-revolut-001',
+            source: {
+              collector: 'revolut-cli',
+              collectorVersion: '1.0.0',
+              provider: 'revolut',
+              mode: 'live',
+              dedupStrategy: 'movement',
+            },
+            coverage: {
+              startDate: '2026-12-01',
+              scrapedAt: '2026-12-20T10:00:00.000Z',
+              combineInstallments: false,
+            },
+            accounts: [
+              {
+                accountNumber: 'REV-CLI-1',
+                currency: 'EUR',
+                balance: 500,
+                balanceDate: '2026-12-20',
+                txns: [
+                  {
+                    type: 'normal',
+                    identifier: 'rev-tx-1',
+                    date: '2026-12-12',
+                    processedDate: '2026-12-12',
+                    originalAmount: -35.0,
+                    originalCurrency: 'EUR',
+                    chargedAmount: -35.0,
+                    chargedCurrency: 'EUR',
+                    description: 'Local Bakery',
+                    status: 'completed',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+        'utf8',
+      )
+
+      const stdoutLines: Array<string> = []
+      const stderrLines: Array<string> = []
+      const exit = await runCli(['ingest', batchFile, '--db', dbPath], {
+        stdout: (line) => stdoutLines.push(line),
+        stderr: (line) => stderrLines.push(line),
+      })
+
+      expect(stderrLines).toEqual([])
+      expect(exit).toBe(0)
+      expect(JSON.parse(stdoutLines[0])).toEqual({
+        kind: 'bank/v1',
+        provider: 'revolut',
+        status: 'ingested',
+        inserted: 1,
+        updated: 0,
+        unchanged: 0,
+      })
+
+      // Verify data was actually persisted in the target DB
+      const backend = createLocalBackend({ dbPath })
+      try {
+        const txns = await backend
+          .createCaller()
+          .ledger.listTransactions({ provider: 'revolut' })
+        expect(txns).toHaveLength(1)
+        expect(txns[0].description).toBe('Local Bakery')
+      } finally {
+        backend.close()
+      }
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true })
     }
   })
 })

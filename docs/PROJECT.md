@@ -24,7 +24,7 @@ FamFin has been refactored from Convex + separate web/companion apps into a sing
 | Six months off work | Coordinator | [Worked example](ux/TIME_OFF.md) | Verify the limiting date and the minimum recurring income. |
 | Model and architecture | Coordinator | [Options compared](ARCHITECTURE_OPTIONS.md) | Preserve original conclusions, explain corrections and constrain the audience of every result. |
 | Evidence removal | Tom and coordinator | Open | Clarify how removing a source affects derived facts and saved work. |
-| Connector extensibility | Coordinator | Planned ([Roadmap](ROADMAP.md#connector-extensibility-planned-no-managed-plugin-host)) | Decouple closed provider enums into versioned ingestion schemas (`bank/v1`..`market/v1`), add `famfin-batch.json` import (UI + CLI), and add declarative CSV/XLSX import presets (no managed stdio plugin host). |
+| Connector extensibility | Coordinator | Implemented ([Roadmap](ROADMAP.md#connector-extensibility-planned-no-managed-plugin-host)) | Versioned `famfin.batch/v1` contracts (`bank/v1`..`market/v1`), JSON Schema export, `sync.ingestBatch`, `famfin ingest` / `famfin schema` CLI, and desktop `famfin-batch.json` + CSV/Excel preset mapper UI. |
 
 Earlier work includes the [two opening experiences](ux/BRIEF.md), [ways to begin](ux/FIRST_USE.md) and the [working direction](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The walkthroughs exercise behavior before visual design. They cannot establish that the product meets its usability targets.
 

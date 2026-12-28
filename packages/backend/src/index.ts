@@ -45,7 +45,11 @@ import {
   toMinorUnits,
   toOptionalMinorUnits,
 } from './money.ts'
-import { getPensionOverview, uploadMaslekaXmls } from './pension.ts'
+import {
+  getPensionOverview,
+  persistPensionPayload,
+  uploadMaslekaXmls,
+} from './pension.ts'
 import {
   RECONCILER_VERSION,
   computeDedupKey,
@@ -53,6 +57,7 @@ import {
   ingestRawBankPayload,
 } from './reconciliation.ts'
 import { appRouter } from './router.ts'
+import { parseXlsxTable } from './schwabXlsx.ts'
 import { InMemoryBackendSecretStore } from './secretStore.ts'
 import {
   createBackendRunner,
@@ -103,6 +108,8 @@ import type {
 import type {
   PensionAccountDto,
   PensionOverviewDto,
+  PersistPensionPayloadInput,
+  PersistPensionResult,
   UploadMaslekaResult,
 } from './pension.ts'
 import type {
@@ -111,7 +118,7 @@ import type {
   IngestRawBankResult,
   ReconciliationStats,
 } from './reconciliation.ts'
-import type { AppRouter } from './router.ts'
+import type { AppRouter, IngestBatchReceipt } from './router.ts'
 import type { BackendSecretStore } from './secretStore.ts'
 import type {
   ActionCtx,
@@ -168,8 +175,10 @@ export {
   listTrackedSymbols,
   listTransactions,
   listTransactionsPage,
+  parseXlsxTable,
   persistBrokerageBatch,
   persistEquityBatch,
+  persistPensionPayload,
   readSecret,
   reclassifyHouseholdTransactions,
   RECONCILER_VERSION,
@@ -210,6 +219,7 @@ export type {
   HouseholdAnnotationDto,
   IbkrConnectionDto,
   IbkrConnectionRecord,
+  IngestBatchReceipt,
   IngestRawBankPayloadInput,
   IngestRawBankResult,
   ListTransactionsInput,
@@ -224,6 +234,8 @@ export type {
   PersistBrokerageBatchInput,
   PersistEquityBatchInput,
   PersistInvestmentResult,
+  PersistPensionPayloadInput,
+  PersistPensionResult,
   PortfolioOverviewDto,
   QueryCtx,
   QueryDef,
@@ -270,7 +282,7 @@ export interface CreateLocalBackendOptions {
 
 export function createLocalBackend(
   options: CreateLocalBackendOptions,
-): LocalBackend {
+) {
   const backendDb = createBackendDb({
     dbPath: options.dbPath,
     migrationsFolder: options.migrationsFolder ?? DEFAULT_MIGRATIONS_FOLDER,

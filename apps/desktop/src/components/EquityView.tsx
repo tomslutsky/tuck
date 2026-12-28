@@ -67,7 +67,7 @@ import type { OverviewGrant } from '~/components/investments/shared'
 const TABLE_EDGE_PADDING =
   '[&_td:first-child]:ps-4 [&_td:last-child]:pe-4 [&_th:first-child]:ps-4 [&_th:last-child]:pe-4'
 
-function toEditableGrant(grant: OverviewGrant): EditableEquityGrant {
+function toEditableGrant(grant: OverviewGrant) {
   return {
     id: grant.id,
     provider: grant.provider,

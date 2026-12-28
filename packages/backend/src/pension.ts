@@ -1,5 +1,9 @@
 import crypto from 'node:crypto'
-import { classifyPensionWealthBucket, parseMaslekaXml } from '@famfin/shared'
+import {
+  classifyPensionWealthBucket,
+  maslekaIngestionPayloadSchema,
+  parseMaslekaXml,
+} from '@famfin/shared'
 import { and, desc, eq } from 'drizzle-orm'
 import {
   fromMinorUnits,
@@ -10,10 +14,12 @@ import {
 import { pensionAccounts, rawIngestionBatches } from './schema.ts'
 import { defineMutation, defineQuery } from './server.ts'
 import type {
+  MaslekaIngestionPayload,
   PensionProductType,
   PensionTrack,
   PensionWealthBucket,
 } from '@famfin/shared'
+import type { MutationCtx } from './server.ts'
 
 export interface PensionAccountDto {
   id: string
@@ -51,6 +57,22 @@ export interface PensionOverviewDto {
   asOfDate?: string
 }
 
+export interface PersistPensionPayloadInput {
+  payload: MaslekaIngestionPayload
+  rawContent?: string
+  transport?: string
+}
+
+export interface PersistPensionResult {
+  status: 'ingested' | 'duplicate'
+  batchId: string
+  batchRowId: string
+  inserted: number
+  updated: number
+  unchanged: number
+  asOfDate: string
+}
+
 export interface UploadMaslekaResult {
   filesProcessed: number
   inserted: number
@@ -59,17 +81,184 @@ export interface UploadMaslekaResult {
   asOfDate?: string
 }
 
+function persistPensionPayloadImpl(
+  ctx: MutationCtx,
+  input: PersistPensionPayloadInput,
+) {
+  const parsed = maslekaIngestionPayloadSchema.parse(input.payload)
+  const now = Date.now()
+  const provider = parsed.provider || 'masleka'
+  const transport = input.transport ?? 'batch-import'
+  const blob =
+    input.rawContent !== undefined
+      ? ctx.blobs.put(input.rawContent, 'xml')
+      : ctx.blobs.put(JSON.stringify(parsed), 'json')
+  const batchId = `${provider}:${blob.hash.slice(0, 16)}`
+
+  const existingBatch = ctx.db
+    .select({ id: rawIngestionBatches.id })
+    .from(rawIngestionBatches)
+    .where(
+      and(
+        eq(rawIngestionBatches.householdId, ctx.householdId),
+        eq(rawIngestionBatches.batchId, batchId),
+      ),
+    )
+    .get()
+
+  let batchRowId: string
+  if (existingBatch) {
+    batchRowId = existingBatch.id
+  } else {
+    batchRowId = crypto.randomUUID()
+    const scrapedAt = new Date(now).toISOString()
+    ctx.db
+      .insert(rawIngestionBatches)
+      .values({
+        id: batchRowId,
+        householdId: ctx.householdId,
+        batchId,
+        payloadHash: blob.hash,
+        payloadKind: 'pension',
+        transport,
+        rawBlobPath: blob.relativePath,
+        receivedAt: now,
+        provider,
+        sourceJson: JSON.stringify({
+          collector:
+            input.rawContent !== undefined ? 'masleka-xml' : 'famfin-batch',
+          collectorVersion: '1.0.0',
+          provider,
+          mode: 'live',
+        }),
+        coverageStartDate: parsed.asOfDate,
+        coverageScrapedAt: scrapedAt,
+        coverageJson: JSON.stringify({
+          startDate: parsed.asOfDate,
+          scrapedAt,
+        }),
+        accountCount: parsed.accounts.length,
+        transactionCount: 0,
+        reconciliationStatus: 'done',
+        reconciledAt: now,
+        reconcilerVersion: 1,
+      })
+      .run()
+  }
+
+  let inserted = 0
+  let updated = 0
+  let unchanged = 0
+
+  for (const acc of parsed.accounts) {
+    const existing = ctx.db
+      .select()
+      .from(pensionAccounts)
+      .where(
+        and(
+          eq(pensionAccounts.householdId, ctx.householdId),
+          eq(pensionAccounts.accountKey, acc.accountKey),
+        ),
+      )
+      .get()
+
+    const balanceMinor = toMinorUnits(acc.balance)
+    const tracksJson = JSON.stringify(acc.tracks)
+    const expPensionMinor = toOptionalMinorUnits(acc.expectedMonthlyPension)
+    const expRetBalMinor = toOptionalMinorUnits(acc.expectedRetirementBalance)
+
+    if (!existing) {
+      ctx.db
+        .insert(pensionAccounts)
+        .values({
+          id: crypto.randomUUID(),
+          householdId: ctx.householdId,
+          accountKey: acc.accountKey,
+          providerCode: acc.providerCode,
+          providerName: acc.providerName,
+          productType: acc.productType,
+          wealthBucket: acc.wealthBucket,
+          policyNumber: acc.policyNumber,
+          planName: acc.planName,
+          status: acc.status,
+          asOfDate: acc.asOfDate,
+          joinDate: acc.joinDate ?? null,
+          liquidityDate: acc.liquidityDate ?? null,
+          balanceMinor,
+          currency: acc.currency,
+          feeDepositPct: acc.feeDepositPct ?? null,
+          feeAccumulationPct: acc.feeAccumulationPct ?? null,
+          ytdReturnPct: acc.ytdReturnPct ?? null,
+          expectedMonthlyPensionMinor: expPensionMinor ?? null,
+          expectedRetirementBalanceMinor: expRetBalMinor ?? null,
+          tracksJson,
+          lastBatchId: batchRowId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run()
+      inserted += 1
+    } else if (existing.asOfDate > acc.asOfDate) {
+      // Never overwrite a newer Masleka snapshot with an older export.
+      unchanged += 1
+    } else if (
+      existing.asOfDate === acc.asOfDate &&
+      existing.balanceMinor === balanceMinor &&
+      existing.status === acc.status &&
+      existing.tracksJson === tracksJson
+    ) {
+      unchanged += 1
+    } else {
+      ctx.db
+        .update(pensionAccounts)
+        .set({
+          providerName: acc.providerName,
+          productType: acc.productType,
+          wealthBucket: acc.wealthBucket,
+          planName: acc.planName,
+          status: acc.status,
+          asOfDate: acc.asOfDate,
+          joinDate: acc.joinDate ?? existing.joinDate,
+          liquidityDate: acc.liquidityDate ?? existing.liquidityDate,
+          balanceMinor,
+          feeDepositPct: acc.feeDepositPct ?? null,
+          feeAccumulationPct: acc.feeAccumulationPct ?? null,
+          ytdReturnPct: acc.ytdReturnPct ?? null,
+          expectedMonthlyPensionMinor: expPensionMinor ?? null,
+          expectedRetirementBalanceMinor: expRetBalMinor ?? null,
+          tracksJson,
+          lastBatchId: batchRowId,
+          updatedAt: now,
+        })
+        .where(eq(pensionAccounts.id, existing.id))
+        .run()
+      updated += 1
+    }
+  }
+
+  return {
+    status: existingBatch ? ('duplicate' as const) : ('ingested' as const),
+    batchId,
+    batchRowId,
+    inserted,
+    updated,
+    unchanged,
+    asOfDate: parsed.asOfDate,
+  }
+}
+
+export const persistPensionPayload = defineMutation(persistPensionPayloadImpl)
+
 export const uploadMaslekaXmls = defineMutation(
   (
     ctx,
     input: { files: ReadonlyArray<{ name?: string; content: string }> },
-  ): UploadMaslekaResult => {
+  ) => {
     if (!input.files.length) {
       throw new Error('לא נבחרו קובצי XML לייבוא.')
     }
 
     const today = new Date().toISOString().slice(0, 10)
-    const now = Date.now()
 
     const parsedFiles = input.files.map((file) => ({
       content: file.content,
@@ -82,149 +271,16 @@ export const uploadMaslekaXmls = defineMutation(
     let latestAsOfDate: string | undefined
 
     for (const { content, parsed } of parsedFiles) {
-      const blob = ctx.blobs.put(content, 'xml')
-      const batchId = `masleka:${blob.hash.slice(0, 16)}`
-
-      const existingBatch = ctx.db
-        .select({ id: rawIngestionBatches.id })
-        .from(rawIngestionBatches)
-        .where(
-          and(
-            eq(rawIngestionBatches.householdId, ctx.householdId),
-            eq(rawIngestionBatches.batchId, batchId),
-          ),
-        )
-        .get()
-
-      let batchRowId: string
-      if (existingBatch) {
-        batchRowId = existingBatch.id
-      } else {
-        batchRowId = crypto.randomUUID()
-        const scrapedAt = new Date(now).toISOString()
-        ctx.db
-          .insert(rawIngestionBatches)
-          .values({
-            id: batchRowId,
-            householdId: ctx.householdId,
-            batchId,
-            payloadHash: blob.hash,
-            payloadKind: 'pension',
-            transport: 'file-upload',
-            rawBlobPath: blob.relativePath,
-            receivedAt: now,
-            provider: 'masleka',
-            sourceJson: JSON.stringify({
-              collector: 'masleka-xml',
-              collectorVersion: '1.0.0',
-              provider: 'masleka',
-              mode: 'live',
-            }),
-            coverageStartDate: parsed.asOfDate,
-            coverageScrapedAt: scrapedAt,
-            coverageJson: JSON.stringify({
-              startDate: parsed.asOfDate,
-              scrapedAt,
-            }),
-            accountCount: parsed.accounts.length,
-            transactionCount: 0,
-            reconciliationStatus: 'done',
-            reconciledAt: now,
-            reconcilerVersion: 1,
-          })
-          .run()
-      }
-
-      if (!latestAsOfDate || parsed.asOfDate > latestAsOfDate) {
-        latestAsOfDate = parsed.asOfDate
-      }
-
-      for (const acc of parsed.accounts) {
-        const existing = ctx.db
-          .select()
-          .from(pensionAccounts)
-          .where(
-            and(
-              eq(pensionAccounts.householdId, ctx.householdId),
-              eq(pensionAccounts.accountKey, acc.accountKey),
-            ),
-          )
-          .get()
-
-        const balanceMinor = toMinorUnits(acc.balance)
-        const tracksJson = JSON.stringify(acc.tracks)
-        const expPensionMinor = toOptionalMinorUnits(acc.expectedMonthlyPension)
-        const expRetBalMinor = toOptionalMinorUnits(
-          acc.expectedRetirementBalance,
-        )
-
-        if (!existing) {
-          ctx.db
-            .insert(pensionAccounts)
-            .values({
-              id: crypto.randomUUID(),
-              householdId: ctx.householdId,
-              accountKey: acc.accountKey,
-              providerCode: acc.providerCode,
-              providerName: acc.providerName,
-              productType: acc.productType,
-              wealthBucket: acc.wealthBucket,
-              policyNumber: acc.policyNumber,
-              planName: acc.planName,
-              status: acc.status,
-              asOfDate: acc.asOfDate,
-              joinDate: acc.joinDate ?? null,
-              liquidityDate: acc.liquidityDate ?? null,
-              balanceMinor,
-              currency: acc.currency,
-              feeDepositPct: acc.feeDepositPct ?? null,
-              feeAccumulationPct: acc.feeAccumulationPct ?? null,
-              ytdReturnPct: acc.ytdReturnPct ?? null,
-              expectedMonthlyPensionMinor: expPensionMinor ?? null,
-              expectedRetirementBalanceMinor: expRetBalMinor ?? null,
-              tracksJson,
-              lastBatchId: batchRowId,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .run()
-          inserted += 1
-        } else if (existing.asOfDate > acc.asOfDate) {
-          // Never overwrite a newer Masleka snapshot with an older export.
-          unchanged += 1
-        } else if (
-          existing.asOfDate === acc.asOfDate &&
-          existing.balanceMinor === balanceMinor &&
-          existing.status === acc.status &&
-          existing.tracksJson === tracksJson
-        ) {
-          unchanged += 1
-        } else {
-          ctx.db
-            .update(pensionAccounts)
-            .set({
-              providerName: acc.providerName,
-              productType: acc.productType,
-              wealthBucket: acc.wealthBucket,
-              planName: acc.planName,
-              status: acc.status,
-              asOfDate: acc.asOfDate,
-              joinDate: acc.joinDate ?? existing.joinDate,
-              liquidityDate: acc.liquidityDate ?? existing.liquidityDate,
-              balanceMinor,
-              feeDepositPct: acc.feeDepositPct ?? null,
-              feeAccumulationPct: acc.feeAccumulationPct ?? null,
-              ytdReturnPct: acc.ytdReturnPct ?? null,
-              expectedMonthlyPensionMinor: expPensionMinor ?? null,
-              expectedRetirementBalanceMinor: expRetBalMinor ?? null,
-              tracksJson,
-              lastBatchId: batchRowId,
-              updatedAt: now,
-            })
-            .where(eq(pensionAccounts.id, existing.id))
-            .run()
-          updated += 1
-        }
+      const result = persistPensionPayloadImpl(ctx, {
+        payload: parsed,
+        rawContent: content,
+        transport: 'file-upload',
+      })
+      inserted += result.inserted
+      updated += result.updated
+      unchanged += result.unchanged
+      if (!latestAsOfDate || result.asOfDate > latestAsOfDate) {
+        latestAsOfDate = result.asOfDate
       }
     }
 
@@ -238,7 +294,7 @@ export const uploadMaslekaXmls = defineMutation(
   },
 )
 
-export const getPensionOverview = defineQuery((ctx): PensionOverviewDto => {
+export const getPensionOverview = defineQuery((ctx) => {
   const today = new Date().toISOString().slice(0, 10)
 
   const rows = ctx.db

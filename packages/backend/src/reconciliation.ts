@@ -3,6 +3,7 @@ import {
   classifyTransactionHeuristic,
   normalizeMerchantKey,
   rawIngestionPayloadSchema,
+  resolveDedupStrategy,
 } from '@famfin/shared'
 import { and, eq, gte, lt } from 'drizzle-orm'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
@@ -16,6 +17,7 @@ import {
 import { defineMutation } from './server.ts'
 import type {
   AutoClassificationResult,
+  RawIngestionDedupStrategy,
   RawIngestionPayload,
   RawIngestionProvider,
 } from '@famfin/shared'
@@ -37,7 +39,7 @@ export interface DedupKeyInput {
 
 export function normalizeIdentifier(
   identifier: string | number | undefined,
-): string | undefined {
+) {
   if (identifier === undefined) return undefined
   const trimmed = String(identifier).trim()
   return trimmed === '' ? undefined : trimmed
@@ -46,10 +48,12 @@ export function normalizeIdentifier(
 export function computeDedupKey(
   txn: DedupKeyInput,
   provider?: RawIngestionProvider,
-): string {
+  dedupStrategy?: RawIngestionDedupStrategy,
+) {
   const externalId = normalizeIdentifier(txn.identifier)
-  // Hapoalim reference numbers recur across unrelated account movements.
-  if (provider === 'hapoalim' && externalId !== undefined) {
+  const strategy = resolveDedupStrategy(provider ?? '', dedupStrategy)
+  // Movement-level dedup prevents recurring bank reference numbers from colliding.
+  if (strategy === 'movement' && externalId !== undefined) {
     return (
       'movement:' +
       sha256HexSync(
@@ -79,7 +83,7 @@ export function computeDedupKey(
   return `fp:${txn.date.slice(0, 10)}|${toMinorUnits(txn.originalAmount)}|${txn.originalCurrency}|${toMinorUnits(txn.chargedAmount)}|${txn.description.trim()}|${installmentPart}`
 }
 
-export function computeRawPayloadHash(payload: RawIngestionPayload): string {
+export function computeRawPayloadHash(payload: RawIngestionPayload) {
   return sha256HexSync(
     canonicalSerialize({
       source: payload.source,
@@ -93,7 +97,7 @@ export function computeRawPayloadHash(payload: RawIngestionPayload): string {
 function minDate(
   a: string | null | undefined,
   b: string | undefined,
-): string | null {
+) {
   if (!b) return a ?? null
   if (!a) return b
   return a <= b ? a : b
@@ -102,7 +106,7 @@ function minDate(
 function maxDate(
   a: string | null | undefined,
   b: string | undefined,
-): string | null {
+) {
   if (!b) return a ?? null
   if (!a) return b
   return a >= b ? a : b
@@ -137,7 +141,7 @@ export interface IngestRawBankPayloadInput {
  * a single coalesced update.
  */
 export const ingestRawBankPayload = defineMutation(
-  (ctx, input: IngestRawBankPayloadInput): IngestRawBankResult => {
+  (ctx, input: IngestRawBankPayloadInput) => {
     const payload = rawIngestionPayloadSchema.parse(input.rawPayload)
     const payloadHash = computeRawPayloadHash(payload)
     const blob = ctx.blobs.put(JSON.stringify(payload), 'json')
@@ -324,11 +328,15 @@ export const ingestRawBankPayload = defineMutation(
     let unchanged = 0
 
     for (const account of payload.accounts) {
+      const dedupStrategy = resolveDedupStrategy(
+        payload.source.provider,
+        account.dedupStrategy ?? payload.source.dedupStrategy,
+      )
       const occurrences = new Map<string, number>()
       for (const rawTxn of account.txns) {
-        const key = computeDedupKey(rawTxn, provider)
+        const key = computeDedupKey(rawTxn, provider, dedupStrategy)
         const occurrence =
-          provider === 'hapoalim' ? (occurrences.get(key) ?? 0) : 0
+          dedupStrategy === 'movement' ? (occurrences.get(key) ?? 0) : 0
         occurrences.set(key, occurrence + 1)
         const dedupKey = occurrence ? `${key}:${occurrence}` : key
         const externalId = normalizeIdentifier(rawTxn.identifier) ?? null

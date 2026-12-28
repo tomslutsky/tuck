@@ -29,7 +29,7 @@ export type PromptFn = (
 export async function promptTerminal(
   label: string,
   options: { secret: boolean },
-): Promise<string> {
+) {
   const stdin = process.stdin
   const stderr = process.stderr
   if (!stdin.isTTY) {
@@ -91,7 +91,7 @@ export interface ResolvedCredentials {
 
 export function getProviderCredentialEnvVars(
   provider: CompanyTypes,
-): Array<string> {
+) {
   return SCRAPERS[provider].loginFields
     .filter((field) => field !== 'otpCodeRetriever')
     .map(envName)
@@ -102,7 +102,7 @@ export async function resolveProviderCredentials(options: {
   env: Record<string, string | undefined>
   isTTY: boolean
   prompt?: PromptFn
-}): Promise<ResolvedCredentials> {
+}) {
   const { provider, env, isTTY } = options
   const prompt = options.prompt ?? promptTerminal
   const record: Record<string, unknown> = {}

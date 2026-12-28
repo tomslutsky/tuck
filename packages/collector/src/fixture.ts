@@ -4,9 +4,9 @@ import {
   TransactionTypes,
 } from 'israeli-bank-scrapers/lib/transactions.js'
 import type { RawIngestionPayload } from '@famfin/shared'
-import type { CompanyTypes, ScraperScrapingResult } from 'israeli-bank-scrapers'
+import type { CompanyTypes } from 'israeli-bank-scrapers'
 
-function formatIsoDateOffset(baseDate: Date, offsetDays: number): string {
+function formatIsoDateOffset(baseDate: Date, offsetDays: number) {
   const target = new Date(baseDate.getTime() + offsetDays * 24 * 60 * 60 * 1000)
   return target.toISOString()
 }
@@ -18,7 +18,7 @@ function formatIsoDateOffset(baseDate: Date, offsetDays: number): string {
 export function buildFixtureScrapeResult(
   provider: CompanyTypes | RawIngestionPayload['source']['provider'],
   startDate: Date,
-): ScraperScrapingResult {
+) {
   const checkingAccountNumber = `00-000-${provider.slice(0, 3).toUpperCase()}-1001`
   const cardAccountNumber = '0000-0000-0000-4242'
 

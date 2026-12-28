@@ -8,7 +8,7 @@ const IBKR_FLEX_GET_STATEMENT_URL =
   'https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement'
 const IBKR_USER_AGENT = 'FamFin/1.0'
 
-function extractXmlTag(xml: string, tagName: string): string | undefined {
+function extractXmlTag(xml: string, tagName: string) {
   const match = new RegExp(
     `<${tagName}\\b[^>]*>([\\s\\S]*?)</${tagName}>`,
   ).exec(xml)
@@ -32,13 +32,13 @@ export type FetchIbkrFlexXmlResult =
     }
 
 export const saveSecret = defineAction(
-  async (ctx, input: { key: string; value: string }): Promise<void> => {
+  async (ctx, input: { key: string; value: string }) => {
     await ctx.secrets.set(input.key, input.value)
   },
 )
 
 export const readSecret = defineAction(
-  async (ctx, input: { key: string }): Promise<string | null> => {
+  async (ctx, input: { key: string }) => {
     return await ctx.secrets.get(input.key)
   },
 )
@@ -47,7 +47,7 @@ export const fetchIbkrFlexXml = defineAction(
   async (
     ctx,
     input: { flexQueryId: string; flexToken: string },
-  ): Promise<FetchIbkrFlexXmlResult> => {
+  ) => {
     const signal = AbortSignal.timeout(30000)
     let stage: 'request' | 'retry' | 'report' = 'request'
     try {

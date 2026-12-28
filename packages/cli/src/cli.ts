@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { createLocalBackend } from '@famfin/backend'
 import { fetchSyncPlan, resetBrowserSession } from '@famfin/collector'
+import { getFamfinBatchJsonSchema, parseFamfinBatch } from '@famfin/shared'
 import { CompanyTypes, SCRAPERS } from 'israeli-bank-scrapers'
 import collectorPackage from 'israeli-bank-scrapers/package.json' with { type: 'json' }
 import { z } from 'zod'
@@ -104,11 +108,30 @@ export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {
   }
 }
 
-export function formatHelpText(): string {
+export function getDefaultDbPath(
+  platform: NodeJS.Platform = process.platform,
+  homeDir: string = os.homedir(),
+) {
+  if (platform === 'darwin') {
+    return path.join(
+      homeDir,
+      'Library',
+      'Application Support',
+      '@famfin',
+      'desktop',
+      'famfin.db',
+    )
+  }
+  return path.join(homeDir, '.famfin', 'famfin.db')
+}
+
+export function formatHelpText() {
   return [
     'FamFin local raw financial ingestion CLI',
     '',
     'Usage:',
+    '  famfin ingest <file> [--db <path>]',
+    '  famfin schema',
     '  npm run cli -- --provider <id> [--start-date YYYY-MM-DD] [--future-months N] [--batch-id ID] [--dry-run]',
     '  npm run cli -- --provider hapoalim --manual-login --dry-run',
     '  npm run cli -- --fixture [--provider <id>] [--batch-id ID] [--dry-run]',
@@ -127,7 +150,7 @@ export function formatHelpText(): string {
   ].join('\n')
 }
 
-export function formatProvidersList(): string {
+export function formatProvidersList() {
   const lines = ['Supported providers (israeli-bank-scrapers):']
   for (const provider of Object.values(CompanyTypes)) {
     const info = SCRAPERS[provider]
@@ -154,7 +177,7 @@ export interface RunCliDependencies {
 export async function runCli(
   argv: ReadonlyArray<string>,
   deps: RunCliDependencies = {},
-): Promise<number> {
+) {
   const env = deps.env ?? process.env
   const stdout =
     deps.stdout ?? ((line: string) => process.stdout.write(`${line}\n`))
@@ -162,6 +185,67 @@ export async function runCli(
     deps.stderr ?? ((line: string) => process.stderr.write(`${line}\n`))
   const nowFn = deps.now ?? (() => new Date())
   const ingestToken = env.FAMFIN_INGEST_TOKEN?.trim() ?? ''
+
+  if (argv[0] === 'schema') {
+    try {
+      const parsed = parseArgs({ args: argv.slice(1), options: {} })
+      if (parsed.positionals.length > 0) {
+        throw new Error('Unexpected arguments')
+      }
+    } catch {
+      stderr(
+        'Error: Invalid arguments. Use --help. Never pass credentials on the command line.',
+      )
+      return 2
+    }
+    stdout(JSON.stringify(getFamfinBatchJsonSchema(), null, 2))
+    return 0
+  }
+
+  if (argv[0] === 'ingest') {
+    let parsed
+    try {
+      parsed = parseArgs({
+        args: argv.slice(1),
+        options: {
+          db: { type: 'string' },
+        },
+        allowPositionals: true,
+      })
+    } catch {
+      stderr(
+        'Error: Invalid arguments. Use --help. Never pass credentials on the command line.',
+      )
+      return 2
+    }
+
+    if (parsed.positionals.length !== 1) {
+      stderr('Error: Usage: famfin ingest <file> [--db <path>]')
+      return 2
+    }
+
+    const filePath = parsed.positionals[0]
+    const dbPath = parsed.values.db?.trim() || getDefaultDbPath()
+
+    try {
+      const rawText = readFileSync(filePath, 'utf8')
+      const rawJson: unknown = JSON.parse(rawText)
+      const batch = parseFamfinBatch(rawJson)
+      const backend = createLocalBackend({ dbPath })
+      try {
+        const receipt = await backend.createCaller().sync.ingestBatch(batch)
+        stdout(JSON.stringify(receipt))
+        return 0
+      } finally {
+        backend.close()
+      }
+    } catch (error) {
+      stderr(
+        `Error: ${error instanceof Error ? error.message : 'Unexpected error'}`,
+      )
+      return 1
+    }
+  }
 
   let options
   try {
@@ -316,7 +400,7 @@ export async function runCli(
   }
 }
 
-function isMainModule(): boolean {
+function isMainModule() {
   if (!process.argv[1]) return false
   try {
     return (

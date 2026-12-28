@@ -7,7 +7,7 @@ export interface BlobStore {
   get: (relativePath: string) => Buffer | null
 }
 
-export function sha256HexSync(input: string | Buffer): string {
+export function sha256HexSync(input: string | Buffer) {
   return createHash('sha256').update(input).digest('hex')
 }
 
@@ -29,11 +29,11 @@ function canonicalize(value: unknown): unknown {
   return value
 }
 
-export function canonicalSerialize(value: unknown): string {
+export function canonicalSerialize(value: unknown) {
   return JSON.stringify(canonicalize(value))
 }
 
-export function createFileBlobStore(baseDir: string): BlobStore {
+export function createFileBlobStore(baseDir: string) {
   fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 })
 
   return {
@@ -59,7 +59,7 @@ export function createFileBlobStore(baseDir: string): BlobStore {
   }
 }
 
-export function createInMemoryBlobStore(): BlobStore {
+export function createInMemoryBlobStore() {
   const map = new Map<string, Buffer>()
   return {
     put(content: string | Buffer, extension = 'bin') {

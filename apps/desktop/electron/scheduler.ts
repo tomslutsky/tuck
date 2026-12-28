@@ -12,7 +12,6 @@ import type {
   ScheduleConfig,
   ScheduleRunError,
   ScheduleRunSummary,
-  ScheduleState,
   ScheduleStatus,
 } from './scheduleLogic.ts'
 
@@ -46,11 +45,11 @@ export interface CompanionScheduler {
   isSyncLocked: () => boolean
 }
 
-function getStateFilePath(): string {
+function getStateFilePath() {
   return path.join(app.getPath('userData'), SCHEDULE_STATE_FILENAME)
 }
 
-function parsePersistedData(raw: unknown): PersistedScheduleData {
+function parsePersistedData(raw: unknown) {
   if (!raw || typeof raw !== 'object') {
     return {
       config: { ...DEFAULT_SCHEDULE_CONFIG },
@@ -106,7 +105,7 @@ function parsePersistedData(raw: unknown): PersistedScheduleData {
   return { config, lastAttemptAt, lastSuccessAt, lastSummary }
 }
 
-function applyLoginItemSetting(openAtLogin: boolean): void {
+function applyLoginItemSetting(openAtLogin: boolean) {
   try {
     app.setLoginItemSettings({ openAtLogin })
   } catch {
@@ -114,7 +113,7 @@ function applyLoginItemSetting(openAtLogin: boolean): void {
   }
 }
 
-function showSummaryNotification(summary: ScheduleRunSummary): void {
+function showSummaryNotification(summary: ScheduleRunSummary) {
   if (!Notification.isSupported()) return
   try {
     if (summary.failed > 0) {
@@ -143,7 +142,7 @@ function showSummaryNotification(summary: ScheduleRunSummary): void {
 
 export function createCompanionScheduler(
   options: CompanionSchedulerOptions,
-): CompanionScheduler {
+) {
   let config: ScheduleConfig = { ...DEFAULT_SCHEDULE_CONFIG }
   let lastAttemptAt: number | null = null
   let lastSuccessAt: number | null = null
@@ -156,7 +155,7 @@ export function createCompanionScheduler(
   let periodicTimer: ReturnType<typeof setInterval> | null = null
   let started = false
 
-  function buildState(nowMs = Date.now()): ScheduleState {
+  function buildState(nowMs = Date.now()) {
     return {
       lastAttemptAt,
       lastSuccessAt,
@@ -168,18 +167,18 @@ export function createCompanionScheduler(
     }
   }
 
-  function getStatus(): ScheduleStatus {
+  function getStatus() {
     return {
       config: { ...config },
       state: buildState(),
     }
   }
 
-  function emitUpdated(): void {
+  function emitUpdated() {
     options.onScheduleUpdated(getStatus())
   }
 
-  async function loadPersisted(): Promise<void> {
+  async function loadPersisted() {
     try {
       const raw = await fs.readFile(getStateFilePath(), 'utf8')
       const parsed = parsePersistedData(JSON.parse(raw))
@@ -192,7 +191,7 @@ export function createCompanionScheduler(
     }
   }
 
-  async function savePersisted(): Promise<void> {
+  async function savePersisted() {
     const payload: PersistedScheduleData = {
       config,
       lastAttemptAt,
@@ -213,7 +212,7 @@ export function createCompanionScheduler(
     }
   }
 
-  async function runWithSyncLock<T>(fn: () => Promise<T>): Promise<T> {
+  async function runWithSyncLock<T>(fn: () => Promise<T>) {
     if (syncLockActive) {
       throw new Error('סנכרון אחר כבר פועל ברקע. המתינו לסיומו ונסו שוב.')
     }
@@ -228,7 +227,7 @@ export function createCompanionScheduler(
   async function executeAllProvidersRun(params: {
     missedCatchUp: boolean
     manualTrigger: boolean
-  }): Promise<ScheduleStatus> {
+  }) {
     return await runWithSyncLock(async () => {
       const collector = options.getCollector()
       const configStatus = await collector.getConfigStatus()
@@ -307,7 +306,7 @@ export function createCompanionScheduler(
     })
   }
 
-  async function checkAndRunIfDue(): Promise<void> {
+  async function checkAndRunIfDue() {
     if (syncLockActive) return
     const check = isSyncDue({
       config,
@@ -326,7 +325,7 @@ export function createCompanionScheduler(
     }
   }
 
-  function scheduleWakeCheck(delayMs: number): void {
+  function scheduleWakeCheck(delayMs: number) {
     if (wakeTimer) clearTimeout(wakeTimer)
     wakeTimer = setTimeout(() => {
       wakeTimer = null
@@ -342,7 +341,7 @@ export function createCompanionScheduler(
     scheduleWakeCheck(UNLOCK_CHECK_DELAY_MS)
   }
 
-  async function start(): Promise<void> {
+  async function start() {
     if (started) return
     started = true
     await loadPersisted()
@@ -362,7 +361,7 @@ export function createCompanionScheduler(
     powerMonitor.on('unlock-screen', handleUnlockScreen)
   }
 
-  function stop(): void {
+  function stop() {
     if (!started) return
     started = false
     if (startupTimer) {
@@ -383,7 +382,7 @@ export function createCompanionScheduler(
 
   async function updateConfig(
     patch: Partial<ScheduleConfig>,
-  ): Promise<ScheduleStatus> {
+  ) {
     const prevOpenAtLogin = config.openAtLogin
     config = normalizeScheduleConfig({
       ...config,
@@ -404,7 +403,7 @@ export function createCompanionScheduler(
     return getStatus()
   }
 
-  async function runNow(): Promise<ScheduleStatus> {
+  async function runNow() {
     return await executeAllProvidersRun({
       missedCatchUp: false,
       manualTrigger: true,

@@ -63,7 +63,7 @@ export interface SyncSymbolPricesResult {
 }
 
 export const listTrackedSymbols = defineQuery(
-  (ctx, input?: { explicitSymbols?: Array<string> }): Array<string> => {
+  (ctx, input?: { explicitSymbols?: Array<string> }) => {
     const grantRows = ctx.db
       .select({ symbol: equityGrants.employerSymbol })
       .from(equityGrants)
@@ -82,7 +82,7 @@ export const listTrackedSymbols = defineQuery(
 )
 
 export const fetchBoiRates = defineAction(
-  async (ctx): Promise<Array<BoiRateQuote>> => {
+  async (ctx) => {
     const res = await ctx.fetch(BOI_RATES_URL, {
       headers: { accept: 'application/json' },
     })
@@ -106,7 +106,7 @@ export const fetchYahooSymbolPrices = defineAction(
   async (
     ctx,
     input: { symbols: Array<string> },
-  ): Promise<Array<SymbolPriceQuote>> => {
+  ) => {
     const quotes: Array<SymbolPriceQuote> = []
 
     for (const symbol of input.symbols) {
@@ -140,7 +140,7 @@ export const fetchYahooSymbolPrices = defineAction(
 )
 
 export const storeGlobalBoiRates = defineMutation(
-  (ctx, rates: Array<BoiRateQuote>): { ratesUpserted: number } => {
+  (ctx, rates: Array<BoiRateQuote>) => {
     const now = Date.now()
     let ratesUpserted = 0
 
@@ -187,7 +187,7 @@ export const storeGlobalBoiRates = defineMutation(
 )
 
 export const storeSymbolPrices = defineMutation(
-  (ctx, quotes: Array<SymbolPriceQuote>): { symbolsUpdated: number } => {
+  (ctx, quotes: Array<SymbolPriceQuote>) => {
     const now = Date.now()
 
     for (const q of quotes) {

@@ -16,7 +16,7 @@ export function sanitizeScraperResultToPayload(params: {
   futureMonthsToScrape?: number
   combineInstallments: boolean
   scrapeResult: ScraperScrapingResult
-}): RawIngestionPayload {
+}) {
   const {
     scrapeResult,
     batchId,

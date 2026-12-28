@@ -22,10 +22,10 @@ const CLUB_PROVIDERS = new Set<RawIngestionProvider>([
 
 export const FEATURED_PROVIDER: RawIngestionProvider = 'hapoalim'
 
-export function getProviderKind(provider: RawIngestionProvider): ProviderKind {
-  if (CARD_PROVIDERS.has(provider)) return 'card'
-  if (CLUB_PROVIDERS.has(provider)) return 'club'
-  return 'bank'
+export function getProviderKind(provider: RawIngestionProvider) {
+  if (CARD_PROVIDERS.has(provider)) return 'card' as const
+  if (CLUB_PROVIDERS.has(provider)) return 'club' as const
+  return 'bank' as const
 }
 
 export const PROVIDER_KIND_LABELS: Record<ProviderKind, string> = {
@@ -61,7 +61,7 @@ export function buildProviderStates({
   config: KeychainConfigStatus | undefined
   plans: Array<SyncPlanProviderStatus> | undefined
   getManualLogin: (provider: RawIngestionProvider) => boolean
-}): Array<ProviderState> {
+}) {
   const configured = new Set(config?.configuredProviders ?? [])
   const planByProvider = new Map(
     (plans ?? []).map((plan) => [plan.provider, plan] as const),

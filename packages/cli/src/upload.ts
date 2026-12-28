@@ -16,7 +16,7 @@ export interface UploadPayloadOptions {
 
 export function uploadRawIngestionPayload(
   options: UploadPayloadOptions,
-): Promise<IngestionUploadResponse> {
+) {
   return uploadRawIngestion({
     ingestUrl: options.endpointUrl,
     token: options.token,

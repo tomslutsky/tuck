@@ -49,18 +49,13 @@ import type {
 } from 'israeli-bank-scrapers'
 import type { PersistentHapoalimOptions } from './hapoalim.ts'
 import type {
-  CollectorApi,
   ExchangeLinkCodeOptions,
-  KeychainConfigStatus,
-  ProviderDescriptor,
   RawIngestionProvider,
   RunSyncOptions,
-  RunSyncResult,
   SignInAndProvisionOptions,
-  SignInAndProvisionResult, SyncProgressEvent
+  SyncProgressEvent,
 } from './index.ts'
 import type { SecretStore } from './keychain.ts'
-import type { BrowserSessionStatus } from './session.ts'
 
 export interface ScraperLike {
   // eslint-disable-next-line @typescript-eslint/method-signature-style
@@ -104,21 +99,21 @@ export interface CreateCollectorOptions {
   localSyncTarget?: LocalSyncTarget
 }
 
-function formatIsoDate(date: Date): string {
+function formatIsoDate(date: Date) {
   return date.toISOString().slice(0, 10)
 }
 
-function subtractDaysIso(now: Date, days: number): string {
+function subtractDaysIso(now: Date, days: number) {
   return formatIsoDate(new Date(now.getTime() - days * 86_400_000))
 }
 
-function subtractMonthsIso(now: Date, months: number): string {
+function subtractMonthsIso(now: Date, months: number) {
   const copy = new Date(now.getTime())
   copy.setUTCMonth(copy.getUTCMonth() - months)
   return formatIsoDate(copy)
 }
 
-function clearRecord(record: Record<string, unknown>): void {
+function clearRecord(record: Record<string, unknown>) {
   for (const key of Object.keys(record)) {
     record[key] = ''
     delete record[key]
@@ -127,7 +122,7 @@ function clearRecord(record: Record<string, unknown>): void {
 
 export function createCollector(
   options: CreateCollectorOptions = {},
-): CollectorApi {
+) {
   const secretStore: SecretStore =
     options.secretStore ?? new MacOsKeychainStore()
   const profileBaseDir = options.profileBaseDir ?? getDefaultProfileBaseDir()
@@ -140,7 +135,7 @@ export function createCollector(
   const nowFn = options.now ?? (() => new Date())
   const localSyncTarget = options.localSyncTarget
 
-  function listProviders(): Array<ProviderDescriptor> {
+  function listProviders() {
     return RAW_INGESTION_PROVIDERS.map((id) => {
       const info = SCRAPERS[id as CompanyTypes]
       return {
@@ -153,7 +148,7 @@ export function createCollector(
     })
   }
 
-  async function getConfigStatus(): Promise<KeychainConfigStatus> {
+  async function getConfigStatus() {
     const [ingestConfig, configuredProviders] = await Promise.all([
       localSyncTarget ? Promise.resolve(null) : loadIngestConfig(secretStore),
       listConfiguredProviders(secretStore),
@@ -175,7 +170,7 @@ export function createCollector(
   async function saveIngestConfig(config: {
     token: string
     url: string
-  }): Promise<void> {
+  }) {
     const validatedUrl = validateIngestEndpointUrl(config.url)
     const token = config.token.trim()
     if (!token) {
@@ -187,14 +182,14 @@ export function createCollector(
     })
   }
 
-  async function deleteIngestConfig(): Promise<void> {
+  async function deleteIngestConfig() {
     await deleteIngestConfigFromStore(secretStore)
   }
 
   async function saveProviderCredentials(
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
-  ): Promise<void> {
+  ) {
     assertValidProvider(provider)
     const sanitized: Record<string, string> = {}
     for (const [key, value] of Object.entries(credentials)) {
@@ -210,26 +205,26 @@ export function createCollector(
 
   async function deleteProviderCredentials(
     provider: RawIngestionProvider,
-  ): Promise<void> {
+  ) {
     assertValidProvider(provider)
     await deleteProviderCredentialsFromStore(secretStore, provider)
   }
 
   async function getBrowserSessionStatus(
     provider: RawIngestionProvider,
-  ): Promise<BrowserSessionStatus> {
+  ) {
     return getSessionStatus(provider, profileBaseDir)
   }
 
   async function resetBrowserSession(
     provider: RawIngestionProvider,
-  ): Promise<void> {
+  ) {
     await resetSession(provider, profileBaseDir)
   }
 
   async function fetchSyncPlan(
     provider?: RawIngestionProvider,
-  ): Promise<SyncPlanResponse> {
+  ) {
     if (provider) {
       assertValidProvider(provider)
     }
@@ -250,14 +245,14 @@ export function createCollector(
     })
   }
 
-  async function runSync(runOptions: RunSyncOptions): Promise<RunSyncResult> {
+  async function runSync(runOptions: RunSyncOptions) {
     const { provider } = runOptions
     assertValidProvider(provider)
 
     const emit = (
       stage: SyncProgressEvent['stage'],
       message: string,
-    ): void => {
+    ) => {
       runOptions.onProgress?.({ provider, stage, message })
     }
 
@@ -369,7 +364,7 @@ export function createCollector(
       if (dryRun) {
         emit('completed', `Dry run completed for ${provider}`)
         return {
-          status: 'dry-run',
+          status: 'dry-run' as const,
           provider,
           syncKind,
           startDate,
@@ -436,7 +431,7 @@ export function createCollector(
     manualLogin: boolean
     credentials?: Record<string, string>
     emit: (stage: SyncProgressEvent['stage'], message: string) => void
-  }): Promise<ScraperScrapingResult> {
+  }) {
     const {
       provider,
       startDate,
@@ -579,7 +574,7 @@ export function createCollector(
 
   async function signInAndProvisionKey(
     signInOptions: SignInAndProvisionOptions,
-  ): Promise<SignInAndProvisionResult> {
+  ) {
     const authRes = await signInCompanion({
       serverUrl: signInOptions.serverUrl,
       username: signInOptions.username,
@@ -603,7 +598,7 @@ export function createCollector(
 
   async function exchangeLinkCodeAndSave(
     exchangeOptions: ExchangeLinkCodeOptions,
-  ): Promise<SignInAndProvisionResult> {
+  ) {
     const authRes = await exchangeCompanionLinkCode({
       siteUrl: exchangeOptions.siteUrl,
       code: exchangeOptions.code,
@@ -627,7 +622,7 @@ export function createCollector(
   async function testProviderCredentials(
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
-  ): Promise<{ ok: true; accountCount: number }> {
+  ) {
     assertValidProvider(provider)
     const cleaned: Record<string, string> = {}
     for (const [key, value] of Object.entries(credentials)) {
@@ -650,7 +645,7 @@ export function createCollector(
     })
 
     return {
-      ok: true,
+      ok: true as const,
       accountCount: result.accounts?.length ?? 0,
     }
   }

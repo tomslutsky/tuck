@@ -9,9 +9,9 @@ import {
 import { and, desc, eq } from 'drizzle-orm'
 import { normalizedAccounts, rawIngestionBatches } from './schema.ts'
 import { defineQuery } from './server.ts'
-import type { RawIngestionProvider, SyncPlanResponse } from '@famfin/shared'
+import type { RawIngestionProvider } from '@famfin/shared'
 
-function subtractMonthsUtc(nowMs: number, months: number): string {
+function subtractMonthsUtc(nowMs: number, months: number) {
   const date = new Date(nowMs)
   const targetYear = date.getUTCFullYear()
   const targetMonth = date.getUTCMonth() - months
@@ -29,17 +29,17 @@ function subtractMonthsUtc(nowMs: number, months: number): string {
   return clamped.toISOString().slice(0, 10)
 }
 
-function subtractDaysUtc(ms: number, days: number): string {
+function subtractDaysUtc(ms: number, days: number) {
   return new Date(ms - days * 86_400_000).toISOString().slice(0, 10)
 }
 
-function minDate(a: string | null, b: string | null | undefined): string | null {
+function minDate(a: string | null, b: string | null | undefined) {
   if (!b) return a
   if (a === null) return b
   return a <= b ? a : b
 }
 
-function maxDate(a: string | null, b: string | null | undefined): string | null {
+function maxDate(a: string | null, b: string | null | undefined) {
   if (!b) return a
   if (a === null) return b
   return a >= b ? a : b
@@ -51,7 +51,7 @@ export interface ComputeSyncPlanInput {
 }
 
 export const computeSyncPlan = defineQuery(
-  (ctx, input?: ComputeSyncPlanInput): SyncPlanResponse => {
+  (ctx, input?: ComputeSyncPlanInput) => {
     const providers = input?.providers ?? RAW_INGESTION_PROVIDERS
     const now = input?.now ?? Date.now()
     const providerPlans = []

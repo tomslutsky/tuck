@@ -21,7 +21,7 @@ import type { LocalBackend } from './index.ts'
 
 function makeBankPayload(
   overrides: Partial<RawIngestionPayload> = {},
-): RawIngestionPayload {
+) {
   return {
     batchId: overrides.batchId ?? 'batch-0001',
     source: overrides.source ?? {

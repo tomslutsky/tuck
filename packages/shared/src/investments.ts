@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { providerSlugSchema } from './provider.ts'
 
 export const INVESTMENT_PROVIDERS = ['ibkr', 'schwab', 'trustee'] as const
 export type InvestmentProvider = (typeof INVESTMENT_PROVIDERS)[number]
@@ -108,7 +109,7 @@ export const brokerageAccountPayloadSchema = z.object({
 })
 
 export const brokerageIngestionPayloadSchema = z.object({
-  provider: z.enum(INVESTMENT_PROVIDERS),
+  provider: providerSlugSchema,
   coverageStart: isoDateSchema,
   coverageEnd: isoDateSchema,
   fxRates: z.array(fxRateSnapshotSchema),
@@ -151,7 +152,7 @@ export const equityGrantInputSchema = z.object({
 })
 
 export const equityIngestionPayloadSchema = z.object({
-  provider: z.enum(['schwab', 'trustee']),
+  provider: providerSlugSchema,
   coverageStart: isoDateSchema,
   coverageEnd: isoDateSchema,
   grants: z.array(equityGrantInputSchema),
@@ -166,7 +167,7 @@ export type EquityIngestionPayload = z.infer<
 // IBKR Flex Web Service XML Parser (pure TypeScript, zero Node dependencies)
 // ---------------------------------------------------------------------------
 
-function decodeXmlEntities(input: string): string {
+function decodeXmlEntities(input: string) {
   return input
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
@@ -175,7 +176,7 @@ function decodeXmlEntities(input: string): string {
     .replace(/&apos;/g, "'")
 }
 
-function parseXmlAttributes(rawAttrs: string): Record<string, string> {
+function parseXmlAttributes(rawAttrs: string) {
   const attrs: Record<string, string> = {}
   const attrRegex = /([A-Za-z0-9_:-]+)\s*=\s*"([^"]*)"/g
   let match: RegExpExecArray | null
@@ -188,7 +189,7 @@ function parseXmlAttributes(rawAttrs: string): Record<string, string> {
 function extractSelfClosingTags(
   xmlFragment: string,
   tagName: string,
-): Array<Record<string, string>> {
+) {
   const results: Array<Record<string, string>> = []
   const tagRegex = new RegExp(`<${tagName}\\b([^>]*?)/?>`, 'g')
   let match: RegExpExecArray | null
@@ -201,7 +202,7 @@ function extractSelfClosingTags(
 function extractTagBlocks(
   xml: string,
   tagName: string,
-): Array<{ attrs: Record<string, string>; body: string }> {
+) {
   const results: Array<{ attrs: Record<string, string>; body: string }> = []
   const blockRegex = new RegExp(
     `<${tagName}\\b([^>]*)>([\\s\\S]*?)</${tagName}>`,
@@ -217,14 +218,14 @@ function extractTagBlocks(
   return results
 }
 
-function extractTagText(xml: string, tagName: string): string | undefined {
+function extractTagText(xml: string, tagName: string) {
   const match = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)</${tagName}>`).exec(
     xml,
   )
   return match ? decodeXmlEntities(match[1].trim()) : undefined
 }
 
-export function normalizeIbkrDate(raw: string | undefined): string | undefined {
+export function normalizeIbkrDate(raw: string | undefined) {
   if (!raw) return undefined
   const trimmed = raw.trim()
   if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
@@ -238,7 +239,7 @@ export function normalizeIbkrDate(raw: string | undefined): string | undefined {
   return undefined
 }
 
-function parseOptionalNumber(raw: string | undefined): number | undefined {
+function parseOptionalNumber(raw: string | undefined) {
   if (raw === undefined || raw.trim() === '') return undefined
   const cleaned = raw.replace(/,/g, '').trim()
   const num = Number(cleaned)
@@ -247,7 +248,7 @@ function parseOptionalNumber(raw: string | undefined): number | undefined {
 
 function mapIbkrCashTransactionType(
   rawType: string | undefined,
-): BrokerageActivityType {
+) {
   const t = (rawType ?? '').toLowerCase()
   if (t.includes('withholding') || t.includes('w/h')) return 'withholding_tax'
   if (t.includes('dividend') || t === 'div') return 'dividend'
@@ -258,7 +259,7 @@ function mapIbkrCashTransactionType(
   return 'other'
 }
 
-export function parseIbkrFlexXml(xml: string): BrokerageIngestionPayload {
+export function parseIbkrFlexXml(xml: string) {
   const status = extractTagText(xml, 'Status')
   if (status && status.toLowerCase() === 'fail') {
     const errorCode = extractTagText(xml, 'ErrorCode') ?? 'UNKNOWN'
@@ -494,7 +495,7 @@ export function parseIbkrFlexXml(xml: string): BrokerageIngestionPayload {
 // Charles Schwab Equity Award Center (EAC) JSON & CSV Parser
 // ---------------------------------------------------------------------------
 
-export function normalizeUsOrIsoDate(raw: string | undefined): string | undefined {
+export function normalizeUsOrIsoDate(raw: string | undefined) {
   if (!raw) return undefined
   const trimmed = raw.trim()
   if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
@@ -510,7 +511,7 @@ export function normalizeUsOrIsoDate(raw: string | undefined): string | undefine
   return undefined
 }
 
-function parseSchwabMoney(raw: unknown): number | undefined {
+function parseSchwabMoney(raw: unknown) {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : undefined
   if (typeof raw !== 'string') return undefined
   const trimmed = raw.trim()
@@ -522,7 +523,7 @@ function parseSchwabMoney(raw: unknown): number | undefined {
   return isParenNegative ? -Math.abs(num) : num
 }
 
-function parseCsvRows(csv: string): Array<Record<string, string>> {
+function parseCsvRows(csv: string) {
   const lines: Array<Array<string>> = []
   let currentRow: Array<string> = []
   let currentField = ''
@@ -582,7 +583,7 @@ function parseCsvRows(csv: string): Array<Record<string, string>> {
 
 type RawSchwabRecord = Record<string, unknown>
 
-function getField(rec: RawSchwabRecord, ...keys: Array<string>): unknown {
+function getField(rec: RawSchwabRecord, ...keys: Array<string>) {
   for (const key of keys) {
     if (rec[key] !== undefined && rec[key] !== null && rec[key] !== '') {
       return rec[key]
@@ -607,7 +608,7 @@ export type SchwabCollectionFile = {
   content: string
 }
 
-function parseAwardRecords(records: Array<RawSchwabRecord>): EquityIngestionPayload {
+function parseAwardRecords(records: Array<RawSchwabRecord>) {
   const awards = new Map<string, EquityGrantInput>()
   const scheduled = new Map<string, EquityVestingTrancheInput>()
   const dates: Array<string> = []
@@ -658,7 +659,7 @@ function parseAwardRecords(records: Array<RawSchwabRecord>): EquityIngestionPayl
 export function parseSchwabEacExport(
   content: string,
   format?: 'json' | 'csv',
-): EquityIngestionPayload {
+) {
   const trimmed = content.trim()
   const detectedFormat: 'json' | 'csv' =
     format ?? (trimmed.startsWith('{') || trimmed.startsWith('[') ? 'json' : 'csv')

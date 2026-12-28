@@ -7,9 +7,9 @@ import {
 } from './index.ts'
 import type { SchwabCollectionFile } from '@famfin/shared'
 
-const schedule = (dates: Array<string>): SchwabCollectionFile => ({
-  kind: 'vesting',
-  format: 'json',
+const schedule = (dates: Array<string>) => ({
+  kind: 'vesting' as const,
+  format: 'json' as const,
   content: JSON.stringify(
     dates.map((date) => ({
       'Award ID': 'test-7',
@@ -27,9 +27,9 @@ const awards: SchwabCollectionFile = {
   content:
     'Example awards\nAward ID,Symbol,Award Date,Award Quantity,Unvested Shares\ntest-7,EXAMPLE,02/01/2025,40,40',
 }
-const vest = (date: string): SchwabCollectionFile => ({
-  kind: 'history',
-  format: 'json',
+const vest = (date: string) => ({
+  kind: 'history' as const,
+  format: 'json' as const,
   content: JSON.stringify({
     Transactions: [
       {

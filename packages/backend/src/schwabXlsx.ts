@@ -1,6 +1,6 @@
 import { inflateRawSync } from 'node:zlib'
 
-function readZipEntries(buf: Buffer): Map<string, Buffer> {
+function readZipEntries(buf: Buffer) {
   const entries = new Map<string, Buffer>()
   // Locate End of Central Directory record (signature 0x06054b50)
   let eocd = -1
@@ -40,7 +40,7 @@ function readZipEntries(buf: Buffer): Map<string, Buffer> {
   return entries
 }
 
-function decodeXmlEntities(text: string): string {
+function decodeXmlEntities(text: string) {
   return text
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
@@ -50,7 +50,7 @@ function decodeXmlEntities(text: string): string {
     .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
 }
 
-function colRefToIndex(ref: string): number {
+function colRefToIndex(ref: string) {
   const letters = ref.replace(/\d+$/, '')
   let idx = 0
   for (let i = 0; i < letters.length; i++) {
@@ -59,7 +59,7 @@ function colRefToIndex(ref: string): number {
   return idx - 1
 }
 
-function parseSharedStrings(xml: string): Array<string> {
+function parseSharedStrings(xml: string) {
   const strings: Array<string> = []
   const siRegex = /<(?:[a-zA-Z0-9_]+:)?si\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_]+:)?si>/g
   let match: RegExpExecArray | null
@@ -79,7 +79,7 @@ function parseSharedStrings(xml: string): Array<string> {
 function parseSheetRows(
   xml: string,
   sharedStrings: ReadonlyArray<string>,
-): Array<Array<string>> {
+) {
   const rows: Array<Array<string>> = []
   const rowRegex = /<(?:[a-zA-Z0-9_]+:)?row\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_]+:)?row>/g
   let rm: RegExpExecArray | null
@@ -114,8 +114,64 @@ function parseSheetRows(
   return rows
 }
 
-function normHeader(h: string): string {
+function normHeader(h: string) {
   return h.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+/**
+ * Parses the first worksheet of a base64-encoded `.xlsx` workbook into a
+ * tabular `{ headers, rows }` structure suitable for preset column mapping.
+ */
+export function parseXlsxTable(
+  base64Content: string,
+  skipRows = 0,
+) {
+  const buf = Buffer.from(base64Content.trim(), 'base64')
+  const entries = readZipEntries(buf)
+  const sstBuf = entries.get('xl/sharedStrings.xml')
+  const sharedStrings = sstBuf
+    ? parseSharedStrings(sstBuf.toString('utf8'))
+    : []
+
+  const sheetNames = [...entries.keys()]
+    .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k))
+    .sort((a, b) => {
+      const na = Number(/sheet(\d+)\.xml$/.exec(a)?.[1] ?? 0)
+      const nb = Number(/sheet(\d+)\.xml$/.exec(b)?.[1] ?? 0)
+      return na - nb
+    })
+
+  const firstSheet = sheetNames[0]
+  if (!firstSheet) {
+    return { headers: [], rows: [] }
+  }
+  const sheetBuf = entries.get(firstSheet)
+  if (!sheetBuf) {
+    return { headers: [], rows: [] }
+  }
+
+  const allRows = parseSheetRows(sheetBuf.toString('utf8'), sharedStrings)
+  const offset = Math.max(0, Math.floor(skipRows))
+  const sliced = allRows.slice(offset)
+  if (sliced.length === 0) {
+    return { headers: [], rows: [] }
+  }
+
+  const headers = sliced[0].map((h) => h.trim())
+  const rows: Array<Record<string, string>> = []
+  for (let r = 1; r < sliced.length; r++) {
+    const cells = sliced[r]
+    const record: Record<string, string> = {}
+    for (let c = 0; c < headers.length; c++) {
+      const header = headers[c]
+      if (header !== undefined && header !== '') {
+        record[header] = cells[c] ?? ''
+      }
+    }
+    rows.push(record)
+  }
+
+  return { headers, rows }
 }
 
 /**
@@ -123,7 +179,7 @@ function normHeader(h: string): string {
  * (which has grant rows followed by nested `Vesting Schedule` sub-tables)
  * into a JSON string accepted by `parseSchwabEacExport(..., 'json')`.
  */
-export function parseSchwabXlsxToJson(base64Content: string): string {
+export function parseSchwabXlsxToJson(base64Content: string) {
   const buf = Buffer.from(base64Content.trim(), 'base64')
   const entries = readZipEntries(buf)
   const sstBuf = entries.get('xl/sharedStrings.xml')

@@ -50,7 +50,7 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
  */
 export function registerTrpcIpcHandler<TRouter extends AnyTRPCRouter>(
   options: RegisterTrpcIpcOptions<TRouter>,
-): () => void {
+) {
   const activeSubs = new Map<string, AbortController>()
   const webContentsSubs = new Map<number, Set<string>>()
   const hookedWebContents = new Set<number>()

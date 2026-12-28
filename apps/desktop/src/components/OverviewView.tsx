@@ -101,7 +101,7 @@ export function OverviewView() {
 
     const findFxToIls = (
       fromCurrency: string,
-    ): { rate: number; date: string } | null => {
+    ) => {
       if (fromCurrency === 'ILS') return { rate: 1, date: '' }
       if (!portfolio?.fxRates?.length) return null
       const direct = [...portfolio.fxRates]

@@ -37,7 +37,7 @@ export interface MacOsKeychainStoreOptions {
   execFileFn?: ExecFileFn
 }
 
-function assertSafeIdentifier(value: string, label: string): void {
+function assertSafeIdentifier(value: string, label: string) {
   if (!value || !SAFE_KEYCHAIN_IDENTIFIER_RE.test(value)) {
     throw new Error(`Invalid Keychain ${label} identifier`)
   }
@@ -46,8 +46,8 @@ function assertSafeIdentifier(value: string, label: string): void {
 function defaultExecFile(
   file: string,
   args: ReadonlyArray<string>,
-): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
+) {
+  return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
     execFile(
       file,
       [...args],
@@ -64,7 +64,7 @@ function defaultExecFile(
   })
 }
 
-function isKeychainNotFoundError(error: unknown): boolean {
+function isKeychainNotFoundError(error: unknown) {
   if (!error || typeof error !== 'object') return false
   const err = error as { code?: unknown; stderr?: unknown; message?: unknown }
   if (err.code === 44) return true
@@ -90,7 +90,7 @@ export class MacOsKeychainStore implements SecretStore {
     this.execFileFn = options.execFileFn ?? defaultExecFile
   }
 
-  private async writeRaw(account: string, value: string): Promise<void> {
+  private async writeRaw(account: string, value: string) {
     assertSafeIdentifier(account, 'account')
     const encoded = Buffer.from(value, 'utf8').toString('base64')
     const commandLine = `add-generic-password -U -s ${this.service} -a ${account} -w ${encoded}\n`
@@ -136,7 +136,7 @@ export class MacOsKeychainStore implements SecretStore {
     })
   }
 
-  private async readRaw(account: string): Promise<string | null> {
+  private async readRaw(account: string) {
     assertSafeIdentifier(account, 'account')
     try {
       const { stdout } = await this.execFileFn(this.securityBinary, [
@@ -158,7 +158,7 @@ export class MacOsKeychainStore implements SecretStore {
     }
   }
 
-  private async deleteRaw(account: string): Promise<void> {
+  private async deleteRaw(account: string) {
     assertSafeIdentifier(account, 'account')
     try {
       await this.execFileFn(this.securityBinary, [
@@ -176,11 +176,11 @@ export class MacOsKeychainStore implements SecretStore {
     }
   }
 
-  async get(account: string): Promise<string | null> {
+  async get(account: string) {
     return this.readRaw(account)
   }
 
-  async set(account: string, value: string): Promise<void> {
+  async set(account: string, value: string) {
     if (account === MANIFEST_ACCOUNT) {
       throw new Error('Reserved Keychain account name')
     }
@@ -192,7 +192,7 @@ export class MacOsKeychainStore implements SecretStore {
     }
   }
 
-  async delete(account: string): Promise<void> {
+  async delete(account: string) {
     if (account === MANIFEST_ACCOUNT) {
       throw new Error('Reserved Keychain account name')
     }
@@ -204,7 +204,7 @@ export class MacOsKeychainStore implements SecretStore {
     }
   }
 
-  async listAccounts(): Promise<Array<string>> {
+  async listAccounts() {
     const raw = await this.readRaw(MANIFEST_ACCOUNT)
     if (!raw) return []
     try {
@@ -220,33 +220,33 @@ export class MacOsKeychainStore implements SecretStore {
 export class InMemorySecretStore implements SecretStore {
   private readonly items = new Map<string, string>()
 
-  get(account: string): Promise<string | null> {
+  get(account: string) {
     return Promise.resolve(this.items.get(account) ?? null)
   }
 
-  set(account: string, value: string): Promise<void> {
+  set(account: string, value: string) {
     assertSafeIdentifier(account, 'account')
     this.items.set(account, value)
     return Promise.resolve()
   }
 
-  delete(account: string): Promise<void> {
+  delete(account: string) {
     this.items.delete(account)
     return Promise.resolve()
   }
 
-  listAccounts(): Promise<Array<string>> {
+  listAccounts() {
     return Promise.resolve([...this.items.keys()].sort())
   }
 }
 
-export function providerAccountKey(provider: RawIngestionProvider): string {
+export function providerAccountKey(provider: RawIngestionProvider) {
   return `provider:${provider}`
 }
 
 export async function loadIngestConfig(
   store: SecretStore,
-): Promise<IngestConfig | null> {
+) {
   const raw = await store.get(INGEST_CONFIG_ACCOUNT)
   if (!raw) return null
   try {
@@ -263,7 +263,7 @@ export async function loadIngestConfig(
 export async function saveIngestConfigToStore(
   store: SecretStore,
   config: IngestConfig,
-): Promise<void> {
+) {
   await store.set(
     INGEST_CONFIG_ACCOUNT,
     JSON.stringify({ token: config.token, url: config.url }),
@@ -272,14 +272,14 @@ export async function saveIngestConfigToStore(
 
 export async function deleteIngestConfigFromStore(
   store: SecretStore,
-): Promise<void> {
+) {
   await store.delete(INGEST_CONFIG_ACCOUNT)
 }
 
 export async function loadProviderCredentials(
   store: SecretStore,
   provider: RawIngestionProvider,
-): Promise<Record<string, string> | null> {
+) {
   const raw = await store.get(providerAccountKey(provider))
   if (!raw) return null
   try {
@@ -303,20 +303,20 @@ export async function saveProviderCredentialsToStore(
   store: SecretStore,
   provider: RawIngestionProvider,
   credentials: Record<string, string>,
-): Promise<void> {
+) {
   await store.set(providerAccountKey(provider), JSON.stringify(credentials))
 }
 
 export async function deleteProviderCredentialsFromStore(
   store: SecretStore,
   provider: RawIngestionProvider,
-): Promise<void> {
+) {
   await store.delete(providerAccountKey(provider))
 }
 
 export async function listConfiguredProviders(
   store: SecretStore,
-): Promise<Array<RawIngestionProvider>> {
+) {
   const accounts = await store.listAccounts()
   const providers: Array<RawIngestionProvider> = []
   for (const account of accounts) {

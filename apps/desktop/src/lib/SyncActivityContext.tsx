@@ -54,7 +54,7 @@ export type SyncOutcome =
 
 const MANUAL_LOGIN_STORAGE_KEY = 'famfin.companion.manualLogin'
 
-function loadManualLoginMap(): Partial<Record<RawIngestionProvider, boolean>> {
+function loadManualLoginMap() {
   try {
     const raw = window.localStorage.getItem(MANUAL_LOGIN_STORAGE_KEY)
     if (!raw) return {}

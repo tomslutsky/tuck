@@ -77,7 +77,7 @@ const FORBIDDEN_READ_ONLY_DB_PROPS = new Set<string | symbol>([
   'execute',
 ])
 
-function createReadOnlyDb(db: BackendDrizzleDb): ReadOnlyDrizzleDb {
+function createReadOnlyDb(db: BackendDrizzleDb) {
   return new Proxy(db, {
     get(target, prop, receiver) {
       if (FORBIDDEN_READ_ONLY_DB_PROPS.has(prop)) {
@@ -99,7 +99,7 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   )
 }
 
-function assertSyncQueryResult(value: unknown): void {
+function assertSyncQueryResult(value: unknown) {
   if (isPromiseLike(value)) {
     throw new Error(
       'Query handlers must be synchronous. Use defineAction() for async external I/O.',
@@ -107,7 +107,7 @@ function assertSyncQueryResult(value: unknown): void {
   }
 }
 
-function assertSyncMutationResult(value: unknown): void {
+function assertSyncMutationResult(value: unknown) {
   if (isPromiseLike(value)) {
     throw new Error(
       'Mutation handlers must be synchronous so SQLite write locks are never held across async I/O. Use defineAction() for async external I/O.',
@@ -132,7 +132,7 @@ export function defineQuery<TInput = void, TOutput = unknown>(
     TOutput,
     'Query handlers must be synchronous; use defineAction for async I/O'
   >
-): QueryDef<TInput, TOutput> {
+) {
   return Object.freeze({ kind: 'query' as const, handler })
 }
 
@@ -148,7 +148,7 @@ export function defineMutation<TInput = void, TOutput = unknown>(
     TOutput,
     'Mutation handlers must be synchronous; use defineAction for async I/O'
   >
-): MutationDef<TInput, TOutput> {
+) {
   return Object.freeze({ kind: 'mutation' as const, handler })
 }
 
@@ -159,7 +159,7 @@ export function defineMutation<TInput = void, TOutput = unknown>(
  */
 export function defineAction<TInput = void, TOutput = unknown>(
   handler: (ctx: ActionCtx, input: TInput) => Promise<TOutput>,
-): ActionDef<TInput, TOutput> {
+) {
   return Object.freeze({ kind: 'action' as const, handler })
 }
 
@@ -178,7 +178,7 @@ export interface BackendRunner {
   readonly createContext: () => BackendContext
 }
 
-export function createBackendRunner(deps: BackendRunnerDeps): BackendRunner {
+export function createBackendRunner(deps: BackendRunnerDeps) {
   const readOnlyDb = createReadOnlyDb(deps.backendDb.db)
 
   const runQuery: RunQueryFn = (def, ...args) => {
@@ -246,7 +246,7 @@ function createRevisionStream(
   signal?: AbortSignal,
 ): AsyncIterable<number> {
   return {
-    [Symbol.asyncIterator](): AsyncIterator<number> {
+    [Symbol.asyncIterator]() {
       const queue: Array<number> = []
       let wake: (() => void) | null = null
       let closed = Boolean(signal?.aborted)
@@ -279,20 +279,20 @@ function createRevisionStream(
       }
 
       return {
-        async next(): Promise<IteratorResult<number>> {
+        async next() {
           while (queue.length === 0) {
             if (closed) {
-              return { value: undefined, done: true }
+              return { value: undefined, done: true as const }
             }
             await new Promise<void>((resolve) => {
               wake = resolve
             })
           }
-          return { value: queue.shift()!, done: false }
+          return { value: queue.shift()!, done: false as const }
         },
-        return(): Promise<IteratorResult<number>> {
+        return() {
           close()
-          return Promise.resolve({ value: undefined, done: true })
+          return Promise.resolve({ value: undefined, done: true as const })
         },
       }
     },

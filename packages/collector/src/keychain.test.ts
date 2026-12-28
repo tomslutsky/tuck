@@ -25,7 +25,7 @@ interface MockKeychainHarness {
   backingMap: Map<string, string>
 }
 
-function createMockKeychainHarness(service = DEFAULT_KEYCHAIN_SERVICE): MockKeychainHarness {
+function createMockKeychainHarness(service = DEFAULT_KEYCHAIN_SERVICE) {
   const backingMap = new Map<string, string>()
   const spawnCalls: MockKeychainHarness['spawnCalls'] = []
   const execCalls: MockKeychainHarness['execCalls'] = []

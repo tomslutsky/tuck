@@ -2,10 +2,7 @@ import { CompanyTypes, createScraper } from 'israeli-bank-scrapers'
 import { ScraperErrorTypes } from 'israeli-bank-scrapers/lib/scrapers/errors.js'
 import { ScraperProgressTypes } from 'israeli-bank-scrapers/lib/definitions.js'
 import { ManualHapoalim } from './hapoalim.ts'
-import type {
-  ScraperOptions,
-  ScraperScrapingResult,
-} from 'israeli-bank-scrapers'
+import type { ScraperOptions } from 'israeli-bank-scrapers'
 import type { ResolvedCredentials } from './credentials.ts'
 
 export type CreateScraperFn = typeof createScraper
@@ -16,7 +13,7 @@ export async function runProviderScrape(options: {
   futureMonthsToScrape?: number
   resolved: ResolvedCredentials | undefined
   createScraperFn?: CreateScraperFn
-}): Promise<ScraperScrapingResult> {
+}) {
   const factory = options.createScraperFn ?? createScraper
   let stage = 'opening the bank'
   let result

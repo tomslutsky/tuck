@@ -5,7 +5,6 @@ import { ScraperErrorTypes } from 'israeli-bank-scrapers/lib/scrapers/errors.js'
 import type HapoalimModule from 'israeli-bank-scrapers/lib/scrapers/hapoalim.js'
 import type {
   ScraperCredentials,
-  ScraperLoginResult,
   ScraperOptions,
 } from 'israeli-bank-scrapers'
 
@@ -50,7 +49,7 @@ export type PersistentHapoalimOptions = ScraperOptions & {
 function withUserDataDirArgs(
   existingArgs: Array<string> | undefined,
   userDataDir: string | undefined,
-): Array<string> | undefined {
+) {
   if (!userDataDir) return existingArgs
   const resolved = path.resolve(userDataDir)
   const filtered = (existingArgs ?? []).filter(
@@ -59,12 +58,12 @@ function withUserDataDirArgs(
   return [...filtered, `--user-data-dir=${resolved}`]
 }
 
-function matchesHomepage(allowed: Array<string>): boolean {
+function matchesHomepage(allowed: Array<string>) {
   const { origin, pathname } = location
   return allowed.includes(origin + pathname.replace(/\/$/, ''))
 }
 
-function isTimeoutError(error: unknown): boolean {
+function isTimeoutError(error: unknown) {
   return error instanceof Error && error.name === 'TimeoutError'
 }
 
@@ -107,7 +106,7 @@ export class PersistentHapoalim extends Hapoalim {
     this.onWaitingForSms = onWaitingForSms
   }
 
-  private async isCurrentlyOnHomepage(homepages: Array<string>): Promise<boolean> {
+  private async isCurrentlyOnHomepage(homepages: Array<string>) {
     if (typeof this.page?.evaluate !== 'function') {
       return false
     }
@@ -121,7 +120,7 @@ export class PersistentHapoalim extends Hapoalim {
   private async waitForHomepage(
     homepages: Array<string>,
     timeoutMs: number,
-  ): Promise<boolean> {
+  ) {
     try {
       await this.page.waitForFunction(
         matchesHomepage,
@@ -139,7 +138,7 @@ export class PersistentHapoalim extends Hapoalim {
 
   override async login(
     credentials?: ScraperCredentials,
-  ): Promise<ScraperLoginResult> {
+  ) {
     const rawCreds = credentials as
       | { userCode?: string; password?: string }
       | undefined

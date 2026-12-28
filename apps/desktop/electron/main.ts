@@ -44,7 +44,7 @@ const secretStore = new MacOsKeychainStore()
 
 const rendererFile = path.join(__dirname, '../renderer/index.html')
 
-function isRendererUrl(value: string): boolean {
+function isRendererUrl(value: string) {
   try {
     const url = new URL(value)
     if (RENDERER_DEV_URL) return url.origin === new URL(RENDERER_DEV_URL).origin
@@ -55,7 +55,7 @@ function isRendererUrl(value: string): boolean {
   }
 }
 
-function isAuthorizedSender(event: IpcMainInvokeEvent | IpcMainEvent): boolean {
+function isAuthorizedSender(event: IpcMainInvokeEvent | IpcMainEvent) {
   return event.sender === mainWindow?.webContents &&
     event.senderFrame === event.sender.mainFrame &&
     isRendererUrl(event.senderFrame.url)
@@ -67,7 +67,7 @@ function assertAuthorizedSender(event: IpcMainInvokeEvent) {
   }
 }
 
-function getLocalBackend(): LocalBackend {
+function getLocalBackend() {
   if (!localBackendInstance) {
     const dbPath = path.join(app.getPath('userData'), 'famfin.db')
     const migrationsFolder = path.join(__dirname, 'drizzle')
@@ -85,7 +85,7 @@ function getLocalBackend(): LocalBackend {
   return localBackendInstance
 }
 
-function getCollector(): CollectorApi {
+function getCollector() {
   if (!collectorInstance) {
     const caller = getLocalBackend().createCaller()
     collectorInstance = createCollector({
@@ -100,7 +100,7 @@ function getCollector(): CollectorApi {
   return collectorInstance
 }
 
-function broadcastToWindows(channel: string, payload: unknown): void {
+function broadcastToWindows(channel: string, payload: unknown) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
       win.webContents.send(channel, payload)
@@ -108,7 +108,7 @@ function broadcastToWindows(channel: string, payload: unknown): void {
   }
 }
 
-function getScheduler(): CompanionScheduler {
+function getScheduler() {
   if (!schedulerInstance) {
     schedulerInstance = createCompanionScheduler({
       getCollector,
@@ -131,7 +131,7 @@ function getScheduler(): CompanionScheduler {
   return schedulerInstance
 }
 
-function showMainWindow(): BrowserWindow {
+function showMainWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.show()

@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { syncPlanResponseSchema } from '@famfin/shared'
-import type { RawIngestionPayload, SyncPlanResponse } from '@famfin/shared'
+import type { RawIngestionPayload } from '@famfin/shared'
 
 type RawIngestionProvider = RawIngestionPayload['source']['provider']
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
-export function validateIngestEndpointUrl(rawUrl: string): URL {
+export function validateIngestEndpointUrl(rawUrl: string) {
   const trimmed = rawUrl.trim()
   if (!trimmed) {
     throw new Error(
@@ -49,7 +49,7 @@ export function validateIngestEndpointUrl(rawUrl: string): URL {
 export function deriveSyncPlanUrl(
   ingestUrl: string,
   provider?: RawIngestionProvider,
-): URL {
+) {
   const validated = validateIngestEndpointUrl(ingestUrl)
   const syncPlanUrl = new URL(validated.toString())
   const normalizedPath = syncPlanUrl.pathname.replace(/\/+$/, '')
@@ -78,7 +78,7 @@ const companionAuthResponseSchema = z.object({
 
 export type CompanionAuthResponse = z.infer<typeof companionAuthResponseSchema>
 
-export function deriveCompanionAuthUrl(serverUrl: string): URL {
+export function deriveCompanionAuthUrl(serverUrl: string) {
   const validated = validateIngestEndpointUrl(serverUrl)
   const authUrl = new URL(validated.toString())
   const normalizedPath = authUrl.pathname.replace(/\/+$/, '')
@@ -99,7 +99,7 @@ export async function signInCompanion(options: {
   password: string
   deviceLabel?: string
   fetchFn?: typeof fetch
-}): Promise<CompanionAuthResponse> {
+}) {
   const endpoint = deriveCompanionAuthUrl(options.serverUrl)
   const fetchImpl = options.fetchFn ?? fetch
 
@@ -139,7 +139,7 @@ export async function exchangeCompanionLinkCode(options: {
   code: string
   deviceLabel?: string
   fetchFn?: typeof fetch
-}): Promise<CompanionAuthResponse> {
+}) {
   const validated = validateIngestEndpointUrl(options.siteUrl)
   const endpoint = new URL(validated.toString())
   endpoint.pathname = '/api/v1/companion-auth/exchange'
@@ -180,7 +180,7 @@ export interface FetchSyncPlanOptions {
 
 export async function fetchSyncPlan(
   options: FetchSyncPlanOptions,
-): Promise<SyncPlanResponse> {
+) {
   const syncPlanUrl = deriveSyncPlanUrl(options.ingestUrl, options.provider)
   const token = options.token.trim()
   if (!token) {
@@ -248,7 +248,7 @@ export interface UploadRawIngestionOptions {
 
 export async function uploadRawIngestion(
   options: UploadRawIngestionOptions,
-): Promise<IngestionUploadResponse> {
+) {
   const validatedUrl = validateIngestEndpointUrl(options.ingestUrl)
   const token = options.token.trim()
   if (!token) {
@@ -297,9 +297,15 @@ export async function uploadRawIngestion(
     string,
     unknown
   > | null
+  const status =
+    parsedBody?.status === 'ingested'
+      ? ('ingested' as const)
+      : parsedBody?.status === 'duplicate'
+        ? ('duplicate' as const)
+        : null
   if (
     !parsedBody ||
-    (parsedBody.status !== 'ingested' && parsedBody.status !== 'duplicate') ||
+    !status ||
     parsedBody.batchId !== options.payload.batchId ||
     typeof parsedBody.batchDocId !== 'string' ||
     typeof parsedBody.receivedAt !== 'number' ||
@@ -310,7 +316,7 @@ export async function uploadRawIngestion(
   }
 
   return {
-    status: parsedBody.status,
+    status,
     batchId: parsedBody.batchId,
     batchDocId: parsedBody.batchDocId,
     receivedAt: parsedBody.receivedAt,

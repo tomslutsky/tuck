@@ -45,7 +45,7 @@ const indexRoute = createRoute({
 const transactionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/transactions',
-  validateSearch: (search: Record<string, unknown>): { account?: string } =>
+  validateSearch: (search: Record<string, unknown>) =>
     typeof search.account === 'string' ? { account: search.account } : {},
   component: function TransactionsRouteComponent() {
     const { account } = transactionsRoute.useSearch()

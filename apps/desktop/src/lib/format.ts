@@ -30,7 +30,7 @@ const PROVIDER_HEBREW_NAMES: Record<RawIngestionProvider, string> = {
 export function getProviderDisplayName(
   provider: RawIngestionProvider,
   fallbackName?: string,
-): string {
+) {
   return PROVIDER_HEBREW_NAMES[provider] ?? fallbackName ?? provider
 }
 
@@ -96,22 +96,22 @@ const STAGE_PROGRESS: Record<SyncStage, number> = {
 export function getStageLabel(
   stage: SyncStage,
   options?: { fixture?: boolean },
-): string {
+) {
   if (options?.fixture && stage === 'scraping') return 'יוצר נתוני דמה'
   if (options?.fixture && stage === 'completed') return 'בדיקת הדמה הושלמה'
   return STAGE_LABELS[stage] ?? 'מסנכרן'
 }
 
-export function getStageHint(stage: SyncStage): string | undefined {
+export function getStageHint(stage: SyncStage) {
   return STAGE_HINTS[stage]
 }
 
-export function getStageProgress(stage: SyncStage | null | undefined): number {
+export function getStageProgress(stage: SyncStage | null | undefined) {
   if (!stage) return 4
   return STAGE_PROGRESS[stage] ?? 4
 }
 
-export function getSyncKindLabel(kind: SyncKind): string {
+export function getSyncKindLabel(kind: SyncKind) {
   switch (kind) {
     case 'backfill':
       return 'ייבוא היסטורי'
@@ -122,7 +122,7 @@ export function getSyncKindLabel(kind: SyncKind): string {
   }
 }
 
-export function getSyncResultHeadline(result: RunSyncResult): string {
+export function getSyncResultHeadline(result: RunSyncResult) {
   const name = getProviderDisplayName(result.provider)
   switch (result.status) {
     case 'ingested':
@@ -134,7 +134,7 @@ export function getSyncResultHeadline(result: RunSyncResult): string {
   }
 }
 
-export function getSyncResultNote(result: RunSyncResult): string {
+export function getSyncResultNote(result: RunSyncResult) {
   switch (result.status) {
     case 'ingested':
       return 'הנתונים נשמרו ב־FamFin.'
@@ -147,7 +147,7 @@ export function getSyncResultNote(result: RunSyncResult): string {
 
 const numberFormatter = new Intl.NumberFormat('he-IL')
 
-export function formatCount(value: number): string {
+export function formatCount(value: number) {
   return numberFormatter.format(value)
 }
 
@@ -172,7 +172,7 @@ const relativeFormatter = new Intl.RelativeTimeFormat('he', {
   numeric: 'auto',
 })
 
-export function formatTimestamp(ts: number | null | undefined): string {
+export function formatTimestamp(ts: number | null | undefined) {
   if (!ts) return 'עדיין לא סונכרן'
   return dateTimeFormatter.format(new Date(ts))
 }
@@ -180,7 +180,7 @@ export function formatTimestamp(ts: number | null | undefined): string {
 export function formatRelativeTime(
   ts: number | null | undefined,
   now: number = Date.now(),
-): string {
+) {
   if (!ts) return 'עדיין לא סונכרן'
   const diffSeconds = Math.round((ts - now) / 1000)
   const abs = Math.abs(diffSeconds)
@@ -191,7 +191,7 @@ export function formatRelativeTime(
   return dateFormatter.format(new Date(ts))
 }
 
-export function formatIsoDate(isoDate: string | null | undefined): string {
+export function formatIsoDate(isoDate: string | null | undefined) {
   if (!isoDate) return '—'
   const parsed = new Date(`${isoDate}T00:00:00`)
   if (Number.isNaN(parsed.getTime())) return isoDate
@@ -201,16 +201,16 @@ export function formatIsoDate(isoDate: string | null | undefined): string {
 export function formatCoverage(
   earliest: string | null | undefined,
   latest: string | null | undefined,
-): string | null {
+) {
   if (!earliest || !latest) return null
   return `${formatIsoDate(earliest)} – ${formatIsoDate(latest)}`
 }
 
-export function formatTime(ts: number): string {
+export function formatTime(ts: number) {
   return timeFormatter.format(new Date(ts))
 }
 
-export function getHostLabel(url: string | null | undefined): string | null {
+export function getHostLabel(url: string | null | undefined) {
   if (!url) return null
   try {
     return new URL(url).host
@@ -219,14 +219,14 @@ export function getHostLabel(url: string | null | undefined): string | null {
   }
 }
 
-export function stripIpcErrorPrefix(raw: string): string {
+export function stripIpcErrorPrefix(raw: string) {
   return raw
     .replace(/^Error invoking remote method '[^']+':\s*/i, '')
     .replace(/^Error:\s*/i, '')
     .trim()
 }
 
-export function formatFriendlyError(err: unknown, fallback: string): string {
+export function formatFriendlyError(err: unknown, fallback: string) {
   const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
   const cleaned = stripIpcErrorPrefix(raw)
   if (!cleaned) return fallback

@@ -25,7 +25,7 @@ export function assertValidProvider(
 export function getDefaultProfileBaseDir(
   platform: NodeJS.Platform = process.platform,
   homeDir: string = os.homedir(),
-): string {
+) {
   if (platform === 'darwin') {
     return path.join(homeDir, 'Library', 'Application Support', 'FamFin', 'profiles')
   }
@@ -35,7 +35,7 @@ export function getDefaultProfileBaseDir(
 export function getProviderProfileDir(
   provider: RawIngestionProvider,
   baseDir: string = getDefaultProfileBaseDir(),
-): string {
+) {
   assertValidProvider(provider)
   const resolvedBase = path.resolve(baseDir)
   const resolvedTarget = path.resolve(resolvedBase, provider)
@@ -48,7 +48,7 @@ export function getProviderProfileDir(
 export async function ensureProviderProfileDir(
   provider: RawIngestionProvider,
   baseDir: string = getDefaultProfileBaseDir(),
-): Promise<string> {
+) {
   const profileDir = getProviderProfileDir(provider, baseDir)
   await mkdir(profileDir, { recursive: true, mode: 0o700 })
   await chmod(profileDir, 0o700)
@@ -58,7 +58,7 @@ export async function ensureProviderProfileDir(
 export async function getBrowserSessionStatus(
   provider: RawIngestionProvider,
   baseDir: string = getDefaultProfileBaseDir(),
-): Promise<BrowserSessionStatus> {
+) {
   const profileDir = getProviderProfileDir(provider, baseDir)
   let exists = false
   try {
@@ -77,7 +77,7 @@ export async function getBrowserSessionStatus(
 export async function resetBrowserSession(
   provider: RawIngestionProvider,
   baseDir: string = getDefaultProfileBaseDir(),
-): Promise<void> {
+) {
   const profileDir = getProviderProfileDir(provider, baseDir)
   await rm(profileDir, { recursive: true, force: true })
 }

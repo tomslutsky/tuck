@@ -2,9 +2,13 @@ import {
   EQUITY_GRANT_TYPES,
   EQUITY_TRANCHE_STATUSES,
   RAW_INGESTION_PROVIDERS,
+  famfinBatchSchema,
+  getFamfinBatchJsonSchema,
   rawIngestionPayloadSchema,
+  rawIngestionProviderSchema,
 } from '@famfin/shared'
 import { z } from 'zod'
+import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import {
   fetchBoiRates,
   fetchYahooSymbolPrices,
@@ -20,6 +24,7 @@ import {
   getIbkrConnectionRecord,
   getPortfolioOverview,
   persistBrokerageBatch,
+  persistEquityBatch,
   saveIbkrConnectionRow,
   updateIbkrSyncState,
   uploadInvestmentExport,
@@ -36,17 +41,30 @@ import {
   reclassifyHouseholdTransactions,
   updateTransactionHousehold,
 } from './ledger.ts'
-import { getPensionOverview, uploadMaslekaXmls } from './pension.ts'
+import {
+  getPensionOverview,
+  persistPensionPayload,
+  uploadMaslekaXmls,
+} from './pension.ts'
 import { ingestRawBankPayload } from './reconciliation.ts'
+import { parseXlsxTable } from './schwabXlsx.ts'
 import { endpoint, revisionSubscription, router } from './server.ts'
 import { computeSyncPlan } from './syncPlan.ts'
-import type { SyncBoiRatesResult, SyncSymbolPricesResult } from './fx.ts'
-import type { SyncIbkrResult } from './ibkr.ts'
+import type { FamfinBatchKind } from '@famfin/shared'
 import type { BackendContext, EndpointContext } from './server.ts'
 
 export type { BackendContext, EndpointContext }
 
-const providerSchema = z.enum(RAW_INGESTION_PROVIDERS)
+export interface IngestBatchReceipt {
+  kind: FamfinBatchKind
+  provider: string
+  status: 'ingested' | 'duplicate' | 'conflict'
+  inserted: number
+  updated: number
+  unchanged: number
+}
+
+const providerSchema = rawIngestionProviderSchema
 const statusSchema = z.enum(['completed', 'pending'])
 const MAX_UPLOAD_PAYLOAD_BYTES = 16 * 1024 * 1024
 
@@ -211,7 +229,7 @@ export const appRouter = router({
 
     triggerIbkrSync: endpoint
       .input(z.object({ force: z.boolean().optional() }).optional())
-      .mutation(async ({ ctx, input }): Promise<SyncIbkrResult> => {
+      .mutation(async ({ ctx, input }) => {
         const force = input?.force ?? true
         const conn = ctx.runQuery(getIbkrConnectionRecord)
 
@@ -219,10 +237,10 @@ export const appRouter = router({
           if (force) {
             throw new Error('No IBKR Flex connection configured')
           }
-          return { skipped: true }
+          return { skipped: true as const }
         }
         if (!conn.enabled && !force) {
-          return { skipped: true }
+          return { skipped: true as const }
         }
 
         const flexToken = await ctx.runAction(readSecret, {
@@ -274,7 +292,7 @@ export const appRouter = router({
           })
 
           return {
-            skipped: false,
+            skipped: false as const,
             batchId: result.batchId,
             status: result.status,
           }
@@ -329,7 +347,7 @@ export const appRouter = router({
 
   fx: router({
     syncBoiRates: endpoint.mutation(
-      async ({ ctx }): Promise<SyncBoiRatesResult> => {
+      async ({ ctx }) => {
         const rates = await ctx.runAction(fetchBoiRates)
         if (rates.length === 0) {
           return { ratesUpserted: 0, usdIlsRate: null, reportDate: null }
@@ -346,7 +364,7 @@ export const appRouter = router({
 
     syncSymbolPrices: endpoint
       .input(z.object({ symbols: z.array(z.string()).optional() }).optional())
-      .mutation(async ({ ctx, input }): Promise<SyncSymbolPricesResult> => {
+      .mutation(async ({ ctx, input }) => {
         const symbols = ctx.runQuery(listTrackedSymbols, {
           explicitSymbols: input?.symbols,
         })
@@ -401,6 +419,127 @@ export const appRouter = router({
           transport: 'local-collector',
         }),
       ),
+
+    ingestBatch: endpoint
+      .input(famfinBatchSchema)
+      .mutation(({ ctx, input }) => {
+        switch (input.kind) {
+          case 'bank/v1': {
+            const res = ctx.runMutation(ingestRawBankPayload, {
+              rawPayload: input.payload,
+              transport: 'batch-import',
+            })
+            return {
+              kind: input.kind,
+              provider: input.payload.source.provider,
+              status: res.status,
+              inserted: res.reconciliationStats?.inserted ?? 0,
+              updated: res.reconciliationStats?.updated ?? 0,
+              unchanged: res.reconciliationStats?.unchanged ?? 0,
+            }
+          }
+          case 'brokerage/v1': {
+            const rawJson = canonicalSerialize(input.payload)
+            const res = ctx.runMutation(persistBrokerageBatch, {
+              rawBlob: { content: rawJson, ext: 'json' },
+              batchIdPrefix: `batch-brokerage:${input.payload.provider}`,
+              transport: 'batch-import',
+              source: {
+                collector: 'famfin-batch',
+                collectorVersion: '1',
+                provider: input.payload.provider,
+                mode: 'live',
+              },
+              scrapedAt: new Date().toISOString(),
+              payload: input.payload,
+            })
+            return {
+              kind: input.kind,
+              provider: input.payload.provider,
+              status: res.status,
+              inserted: res.inserted,
+              updated: res.updated,
+              unchanged: res.unchanged,
+            }
+          }
+          case 'equity/v1': {
+            const rawJson = canonicalSerialize(input.payload)
+            const payloadHash = sha256HexSync(rawJson)
+            const batchId = `batch-equity:${input.payload.provider}:${payloadHash.slice(0, 16)}`
+            const res = ctx.runMutation(persistEquityBatch, {
+              batchId,
+              payloadHash,
+              transport: 'batch-import',
+              source: {
+                collector: 'famfin-batch',
+                collectorVersion: '1',
+                provider: input.payload.provider,
+                mode: 'live',
+              },
+              scrapedAt: new Date().toISOString(),
+              payload: input.payload,
+            })
+            return {
+              kind: input.kind,
+              provider: input.payload.provider,
+              status: res.status,
+              inserted: res.inserted,
+              updated: res.updated,
+              unchanged: res.unchanged,
+            }
+          }
+          case 'pension/v1': {
+            const res = ctx.runMutation(persistPensionPayload, {
+              payload: input.payload,
+              transport: 'batch-import',
+            })
+            return {
+              kind: input.kind,
+              provider: input.payload.provider,
+              status: res.status,
+              inserted: res.inserted,
+              updated: res.updated,
+              unchanged: res.unchanged,
+            }
+          }
+          case 'market/v1': {
+            let upserted = 0
+            if (input.payload.fxRates.length > 0) {
+              const fxRes = ctx.runMutation(
+                storeGlobalBoiRates,
+                input.payload.fxRates,
+              )
+              upserted += fxRes.ratesUpserted
+            }
+            if (input.payload.symbolPrices.length > 0) {
+              const symRes = ctx.runMutation(
+                storeSymbolPrices,
+                input.payload.symbolPrices,
+              )
+              upserted += symRes.symbolsUpdated
+            }
+            return {
+              kind: input.kind,
+              provider: input.payload.provider,
+              status: 'ingested',
+              inserted: upserted,
+              updated: 0,
+              unchanged: 0,
+            }
+          }
+        }
+      }),
+
+    getBatchJsonSchema: endpoint.query(() => getFamfinBatchJsonSchema()),
+
+    parseXlsxTable: endpoint
+      .input(
+        z.object({
+          base64: z.string().min(1).max(MAX_UPLOAD_PAYLOAD_BYTES),
+          skipRows: z.number().int().min(0).optional(),
+        }),
+      )
+      .mutation(({ input }) => parseXlsxTable(input.base64, input.skipRows)),
 
     /**
      * Single lightweight database revision stream powered directly by
