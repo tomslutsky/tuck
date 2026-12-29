@@ -4,6 +4,8 @@ import { z } from 'zod'
 
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 60 * 60 * 24 // 24 hours
 const DEFAULT_AUTH_CODE_TTL_SECONDS = 60 * 5 // 5 minutes
+const DEFAULT_AUTH_MAX_ATTEMPTS = 5
+const DEFAULT_AUTH_WINDOW_MS = 15 * 60 * 1000 // 15 minutes
 const SCOPE_READ = 'mcp:read'
 
 const PKCE_RE = /^[A-Za-z0-9._~-]{43,128}$/
@@ -14,6 +16,8 @@ export interface OAuthConfig {
   tokenSecret: string
   accessTokenTtlSeconds?: number
   authCodeTtlSeconds?: number
+  authorizeMaxAttempts?: number
+  authorizeWindowMs?: number
   now?: () => number
 }
 
@@ -223,10 +227,27 @@ export function createOAuthRoutes(config: OAuthConfig) {
     config.accessTokenTtlSeconds ?? DEFAULT_ACCESS_TOKEN_TTL_SECONDS
   const authCodeTtlSeconds =
     config.authCodeTtlSeconds ?? DEFAULT_AUTH_CODE_TTL_SECONDS
+  const authorizeMaxAttempts =
+    config.authorizeMaxAttempts ?? DEFAULT_AUTH_MAX_ATTEMPTS
+  const authorizeWindowMs = config.authorizeWindowMs ?? DEFAULT_AUTH_WINDOW_MS
   const nowMs = () => config.now?.() ?? Date.now()
 
   // Tracks redeemed authorization code JTIs until their expiry (single-use enforcement)
   const redeemedCodes = new Map<string, number>()
+  // Tracks failed passphrase attempt timestamps per client IP
+  const failedAttemptsByIp = new Map<string, Array<number>>()
+
+  function pruneFailedAttempts(now: number) {
+    if (failedAttemptsByIp.size <= 500) return
+    for (const [ip, timestamps] of failedAttemptsByIp) {
+      const fresh = timestamps.filter((ts) => now - ts < authorizeWindowMs)
+      if (fresh.length === 0) {
+        failedAttemptsByIp.delete(ip)
+      } else {
+        failedAttemptsByIp.set(ip, fresh)
+      }
+    }
+  }
 
   function pruneRedeemedCodes(nowSec: number) {
     for (const [jti, exp] of redeemedCodes) {
@@ -440,8 +461,50 @@ export function createOAuthRoutes(config: OAuthConfig) {
       )
     }
 
+    const clientIp =
+      c.req.header('cf-connecting-ip')?.trim() ||
+      c.req.header('fly-client-ip')?.trim() ||
+      c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+      'unknown'
+    const now = nowMs()
+    pruneFailedAttempts(now)
+    const recentFailures = (failedAttemptsByIp.get(clientIp) ?? []).filter(
+      (ts) => now - ts < authorizeWindowMs,
+    )
+    if (recentFailures.length >= authorizeMaxAttempts) {
+      failedAttemptsByIp.set(clientIp, recentFailures)
+      const oldest = recentFailures[0] ?? now
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((authorizeWindowMs - (now - oldest)) / 1000),
+      )
+      c.header('Retry-After', String(retryAfterSec))
+      c.header('X-Frame-Options', 'DENY')
+      c.header(
+        'Content-Security-Policy',
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+      )
+      c.header('Cache-Control', 'no-store')
+      return c.html(
+        renderAuthorizePage({
+          clientName: validated.client.n,
+          clientId: validated.clientId,
+          redirectUri: validated.redirectUri,
+          state: validated.state,
+          codeChallenge: validated.codeChallenge,
+          codeChallengeMethod: validated.codeChallengeMethod,
+          scope: validated.scope,
+          resource: validated.resource,
+          error: `Too many failed attempts. Please wait ${Math.ceil(retryAfterSec / 60)} minute(s) and try again.`,
+        }),
+        429,
+      )
+    }
+
     const suppliedPassphrase = fields.passphrase ?? ''
     if (!constantTimeEqual(suppliedPassphrase, config.passphrase)) {
+      recentFailures.push(now)
+      failedAttemptsByIp.set(clientIp, recentFailures)
       c.header('X-Frame-Options', 'DENY')
       c.header(
         'Content-Security-Policy',
@@ -463,6 +526,8 @@ export function createOAuthRoutes(config: OAuthConfig) {
         403,
       )
     }
+
+    failedAttemptsByIp.delete(clientIp)
 
     const nowSec = Math.floor(nowMs() / 1000)
     const codeClaims: AuthCodeClaims = {

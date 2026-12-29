@@ -17,10 +17,27 @@ Stateless, read-only cloud MCP snapshot relay for 24/7 ChatGPT & Claude mobile a
 | `FAMFIN_RELAY_BASE_URL` | Recommended | Public HTTPS origin of the relay (e.g. `https://famfin-relay.example.com`). Defaults to `http://localhost:$PORT`. |
 | `FAMFIN_RELAY_PUBLISH_TOKEN` | Yes | Long random bearer token used by the FamFin desktop app to push `POST /api/snapshot`. |
 | `FAMFIN_RELAY_PASSPHRASE` | Yes | Household passphrase entered on `/oauth/authorize` when connecting ChatGPT or Claude mobile. |
-| `FAMFIN_RELAY_TOKEN_SECRET` | Yes | Random HMAC-SHA256 secret (≥32 bytes) used to sign OAuth clients, auth codes, and access tokens. |
-| `FAMFIN_RELAY_DATA_DIR` | No | Directory where `snapshot.json` is atomically stored with `0600` permissions (defaults to `./data`). |
+| `FAMFIN_RELAY_TOKEN_SECRET` | Yes | Random HMAC-SHA256 secret (≥32 bytes) used to sign OAuth clients, auth codes, and access tokens (and derive the default snapshot encryption key). |
+| `FAMFIN_RELAY_ENCRYPTION_KEY` | No | Optional dedicated secret for AES-256-GCM encryption of `snapshot.json.enc` at rest (defaults to deriving from `FAMFIN_RELAY_TOKEN_SECRET`). |
+| `FAMFIN_RELAY_DATA_DIR` | No | Directory where encrypted `snapshot.json.enc` is atomically stored with `0600` permissions (defaults to `./data`). |
 | `PORT` | No | HTTP listen port (defaults to `8787`). |
 | `HOST` | No | Bind hostname (defaults to `0.0.0.0`). |
+
+## Free 1-Command Deploy (Cloudflare Workers + KV)
+
+Deploy to Cloudflare Workers' free tier (100k requests/day, 1 GB KV, always-on HTTPS, no credit card):
+
+```bash
+npm run deploy:relay
+```
+
+The script logs you into Cloudflare, creates the `FAMFIN_SNAPSHOT_KV` namespace, generates strong random secrets (AES-256-GCM encryption at rest in KV), deploys the Worker, uploads all secrets directly to Cloudflare, and prints the exact URL + token to paste into FamFin Desktop and ChatGPT.
+
+To redeploy after pulling code updates:
+
+```bash
+npm run deploy:relay -- --redeploy
+```
 
 ## Local Development
 

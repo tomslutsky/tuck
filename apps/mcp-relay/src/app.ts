@@ -19,6 +19,8 @@ export interface RelayAppOptions {
   store: SnapshotStore
   accessTokenTtlSeconds?: number
   authCodeTtlSeconds?: number
+  authorizeMaxAttempts?: number
+  authorizeWindowMs?: number
   now?: () => number
 }
 
@@ -93,6 +95,8 @@ export function createRelayApp(options: RelayAppOptions) {
       tokenSecret: options.tokenSecret,
       accessTokenTtlSeconds: options.accessTokenTtlSeconds,
       authCodeTtlSeconds: options.authCodeTtlSeconds,
+      authorizeMaxAttempts: options.authorizeMaxAttempts,
+      authorizeWindowMs: options.authorizeWindowMs,
       now: options.now,
     }),
   )

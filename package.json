@@ -14,6 +14,7 @@
     "typecheck": "npm -w @famfin/shared run typecheck && npm -w @famfin/backend run typecheck && npm -w @famfin/mcp run typecheck && npm -w @famfin/mcp-relay run typecheck && npm -w @famfin/collector run typecheck && npm -w @famfin/cli run typecheck && npm -w @famfin/desktop run typecheck",
     "build": "npm run typecheck && npm -w @famfin/desktop run build",
     "package:mac": "npm -w @famfin/desktop run package:mac",
+    "deploy:relay": "npm -w @famfin/mcp-relay run deploy:cloudflare",
     "start": "npm -w @famfin/desktop run start",
     "test": "vitest run",
     "cli": "npm -w @famfin/cli run start --",

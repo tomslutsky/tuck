@@ -7,10 +7,13 @@
     "./app": "./src/app.ts",
     "./oauth": "./src/oauth.ts",
     "./store": "./src/store.ts",
+    "./kvStore": "./src/kvStore.ts",
+    "./worker": "./src/worker.ts",
     "./snapshotAdapter": "./src/snapshotAdapter.ts"
   },
   "scripts": {
     "start": "node ./src/server.ts",
+    "deploy:cloudflare": "node ./scripts/deploy-cloudflare.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

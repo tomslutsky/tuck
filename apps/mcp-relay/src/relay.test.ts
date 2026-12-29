@@ -5,8 +5,11 @@ import path from 'node:path'
 import { FAMFIN_SNAPSHOT_SCHEMA } from '@famfin/shared'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRelayApp } from './app.ts'
+import { KvSnapshotStore } from './kvStore.ts'
 import { FileSnapshotStore, InMemorySnapshotStore } from './store.ts'
+import worker, { resetWorkerAppCache } from './worker.ts'
 import type { FamfinSnapshot } from '@famfin/shared'
+import type { KvNamespaceLike } from './kvStore.ts'
 
 const BASE_URL = 'https://relay.famfin.example'
 const PUBLISH_TOKEN = 'test-publish-token-super-secret-0123456789'
@@ -963,5 +966,209 @@ describe('@famfin/mcp-relay', () => {
 
     const stat = fs.statSync(store.filePath)
     expect(stat.mode & 0o777).toBe(0o600)
+  })
+
+  it('encrypts snapshots at rest with AES-256-GCM when encryptionSecret is provided', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-relay-enc-'))
+    tempDirs.push(dir)
+
+    // Seed a legacy plaintext file to verify it gets cleaned up on encrypted write
+    const legacyPath = path.join(dir, 'snapshot.json')
+    fs.writeFileSync(legacyPath, '{"legacy":true}', 'utf8')
+
+    const secret = 'test-encryption-secret-0123456789abcdef'
+    const store = new FileSnapshotStore(dir, { encryptionSecret: secret })
+    expect(store.filePath.endsWith('snapshot.json.enc')).toBe(true)
+
+    const snapshot = createSampleSnapshot()
+    await store.set(snapshot)
+
+    // Legacy plaintext file removed; encrypted file has 0600 permissions
+    expect(fs.existsSync(legacyPath)).toBe(false)
+    const stat = fs.statSync(store.filePath)
+    expect(stat.mode & 0o777).toBe(0o600)
+
+    // Raw file on disk does not contain plaintext snapshot fields
+    const rawOnDisk = fs.readFileSync(store.filePath, 'utf8')
+    expect(rawOnDisk).not.toContain('שופרסל')
+    expect(rawOnDisk).not.toContain('famfin.snapshot/v1')
+    expect(rawOnDisk).not.toContain('493300')
+
+    // Decrypts cleanly with the right key
+    const loaded = await store.get()
+    expect(loaded).toEqual(snapshot)
+
+    // Wrong key fails to decrypt
+    const wrongKeyStore = new FileSnapshotStore(dir, {
+      encryptionSecret: 'wrong-encryption-secret-0123456789abcdef',
+    })
+    await expect(wrongKeyStore.get()).rejects.toThrow()
+
+    // Tampered ciphertext fails GCM authentication tag check
+    const envelope = JSON.parse(rawOnDisk) as {
+      v: number
+      alg: string
+      iv: string
+      tag: string
+      ct: string
+    }
+    const tampered = Buffer.from(envelope.ct, 'base64')
+    tampered[0] = tampered[0] ^ 0xff
+    envelope.ct = tampered.toString('base64')
+    fs.writeFileSync(store.filePath, JSON.stringify(envelope), 'utf8')
+    await expect(store.get()).rejects.toThrow()
+  })
+
+  it('rate-limits repeated failed passphrase attempts on POST /oauth/authorize', async () => {
+    let clockMs = Date.parse('2026-12-29T12:00:00.000Z')
+    const store = new InMemorySnapshotStore()
+    const app = createRelayApp({
+      baseUrl: BASE_URL,
+      publishToken: PUBLISH_TOKEN,
+      passphrase: PASSPHRASE,
+      tokenSecret: TOKEN_SECRET,
+      store,
+      authorizeMaxAttempts: 5,
+      authorizeWindowMs: 15 * 60 * 1000,
+      now: () => clockMs,
+    })
+
+    const redirectUri = 'https://chatgpt.com/connector_platform_oauth_redirect'
+    const registerRes = await app.request('/oauth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Rate Limit Test',
+        redirect_uris: [redirectUri],
+      }),
+    })
+    const { client_id } = (await registerRes.json()) as { client_id: string }
+    const codeChallenge = createHash('sha256')
+      .update(randomBytes(32).toString('base64url'))
+      .digest('base64url')
+
+    const postAuthorize = (passphrase: string, ip: string) =>
+      app.request('/oauth/authorize', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-Forwarded-For': ip,
+        },
+        body: new URLSearchParams({
+          response_type: 'code',
+          client_id,
+          redirect_uri: redirectUri,
+          code_challenge: codeChallenge,
+          code_challenge_method: 'S256',
+          passphrase,
+        }),
+      })
+
+    // First 5 wrong attempts return 403
+    for (let i = 0; i < 5; i += 1) {
+      const res = await postAuthorize('wrong-pass', '203.0.113.10')
+      expect(res.status).toBe(403)
+    }
+
+    // 6th attempt from same IP returns 429 with Retry-After, even with right passphrase
+    const locked = await postAuthorize(PASSPHRASE, '203.0.113.10')
+    expect(locked.status).toBe(429)
+    expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0)
+
+    // Another IP is unaffected
+    const otherIp = await postAuthorize(PASSPHRASE, '203.0.113.99')
+    expect(otherIp.status).toBe(302)
+
+    // Advancing clock past 15m window unlocks the original IP
+    clockMs += 15 * 60 * 1000 + 1000
+    const unlocked = await postAuthorize(PASSPHRASE, '203.0.113.10')
+    expect(unlocked.status).toBe(302)
+  })
+
+  it('encrypts snapshots in KvSnapshotStore and serves full relay flow via Cloudflare Worker entrypoint', async () => {
+    resetWorkerAppCache()
+    const kvData = new Map<string, string>()
+    const mockKv: KvNamespaceLike = {
+      get: (key) => Promise.resolve(kvData.get(key) ?? null),
+      put: (key, value) => {
+        kvData.set(key, value)
+        return Promise.resolve()
+      },
+    }
+
+    // Missing bindings returns 503 with list of missing bindings
+    const unconfigured = await worker.fetch(
+      new Request('https://famfin-relay.workers.dev/health'),
+      {},
+    )
+    expect(unconfigured.status).toBe(503)
+    const missingBody = (await unconfigured.json()) as {
+      missingBindings: Array<string>
+    }
+    expect(missingBody.missingBindings).toContain('SNAPSHOT_KV')
+    expect(missingBody.missingBindings).toContain('FAMFIN_RELAY_PUBLISH_TOKEN')
+
+    const env = {
+      SNAPSHOT_KV: mockKv,
+      FAMFIN_RELAY_PUBLISH_TOKEN: PUBLISH_TOKEN,
+      FAMFIN_RELAY_PASSPHRASE: PASSPHRASE,
+      FAMFIN_RELAY_TOKEN_SECRET: TOKEN_SECRET,
+      FAMFIN_RELAY_ENCRYPTION_KEY: 'worker-kv-encryption-secret-0123456789',
+    }
+
+    // Publish snapshot via Worker handler (baseUrl auto-derived from request origin)
+    const snapshot = createSampleSnapshot()
+    const publishRes = await worker.fetch(
+      new Request('https://famfin-relay.workers.dev/api/snapshot', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${PUBLISH_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(snapshot),
+      }),
+      env,
+    )
+    expect(publishRes.status).toBe(200)
+
+    // Verify KV value is AES-256-GCM encrypted (no plaintext fields stored)
+    const storedRaw = kvData.get('famfin:snapshot:v1')
+    expect(storedRaw).toBeTruthy()
+    expect(storedRaw).not.toContain('שופרסל')
+    expect(storedRaw).not.toContain('famfin.snapshot/v1')
+
+    // KvSnapshotStore decrypts cleanly with right key and rejects wrong key
+    const kvStore = new KvSnapshotStore(mockKv, {
+      encryptionSecret: env.FAMFIN_RELAY_ENCRYPTION_KEY,
+    })
+    expect(await kvStore.get()).toEqual(snapshot)
+
+    const wrongKvStore = new KvSnapshotStore(mockKv, {
+      encryptionSecret: 'wrong-secret',
+    })
+    await expect(wrongKvStore.get()).rejects.toThrow()
+
+    // Protected resource metadata uses auto-derived Worker origin
+    const prmRes = await worker.fetch(
+      new Request(
+        'https://famfin-relay.workers.dev/.well-known/oauth-protected-resource',
+      ),
+      env,
+    )
+    expect(prmRes.status).toBe(200)
+    expect(await prmRes.json()).toMatchObject({
+      resource: 'https://famfin-relay.workers.dev/mcp',
+      authorization_servers: ['https://famfin-relay.workers.dev'],
+    })
+
+    const healthRes = await worker.fetch(
+      new Request('https://famfin-relay.workers.dev/health'),
+      env,
+    )
+    expect(await healthRes.json()).toEqual({
+      ok: true,
+      hasSnapshot: true,
+      generatedAt: snapshot.generatedAt,
+    })
   })
 })

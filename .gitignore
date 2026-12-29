@@ -35,3 +35,7 @@ app.config.timestamp_*.js
 *.db-*
 *.sqlite
 *.sqlite-*
+
+# Cloudflare Wrangler local config & state
+.wrangler/
+wrangler.local.toml

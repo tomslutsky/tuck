@@ -23,9 +23,11 @@ const baseUrl = (
 const publishToken = requireEnv('FAMFIN_RELAY_PUBLISH_TOKEN')
 const passphrase = requireEnv('FAMFIN_RELAY_PASSPHRASE')
 const tokenSecret = requireEnv('FAMFIN_RELAY_TOKEN_SECRET')
+const encryptionSecret =
+  process.env.FAMFIN_RELAY_ENCRYPTION_KEY?.trim() || tokenSecret
 const dataDir = path.resolve(process.env.FAMFIN_RELAY_DATA_DIR?.trim() || './data')
 
-const store = new FileSnapshotStore(dataDir)
+const store = new FileSnapshotStore(dataDir, { encryptionSecret })
 const app = createRelayApp({
   baseUrl,
   publishToken,

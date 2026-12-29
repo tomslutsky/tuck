@@ -1,0 +1,12 @@
+name = "famfin-mcp-relay"
+main = "src/worker.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Run `npm run deploy:relay` for guided 1-command setup (creates the KV
+# namespace, generates secrets, and writes a gitignored wrangler.local.toml).
+#
+# Or configure manually:
+# [[kv_namespaces]]
+# binding = "SNAPSHOT_KV"
+# id = "<your-kv-namespace-id>"
