@@ -426,7 +426,7 @@ export function createOAuthRoutes(config: OAuthConfig) {
     c.header('X-Frame-Options', 'DENY')
     c.header(
       'Content-Security-Policy',
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
     )
     c.header('Cache-Control', 'no-store')
 
@@ -482,7 +482,7 @@ export function createOAuthRoutes(config: OAuthConfig) {
       c.header('X-Frame-Options', 'DENY')
       c.header(
         'Content-Security-Policy',
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
       )
       c.header('Cache-Control', 'no-store')
       return c.html(
@@ -508,7 +508,7 @@ export function createOAuthRoutes(config: OAuthConfig) {
       c.header('X-Frame-Options', 'DENY')
       c.header(
         'Content-Security-Policy',
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
       )
       c.header('Cache-Control', 'no-store')
       return c.html(

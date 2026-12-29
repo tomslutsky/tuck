@@ -1,9 +1,17 @@
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { buildFamfinSnapshot } from '@famfin/mcp'
 import type { LocalBackend } from '@famfin/backend'
 import type { SecretStore } from '@famfin/collector'
-import type { RelaySaveConfigInput, RelayStatus } from './agentTypes.ts'
+import type {
+  RelayDeployInput,
+  RelayDeployResult,
+  RelayDeployStep,
+  RelayHealthResult,
+  RelaySaveConfigInput,
+  RelayStatus,
+} from './agentTypes.ts'
 
 export const RELAY_PUBLISH_TOKEN_KEY = 'famfin_mcp_relay_publish_token'
 
@@ -120,19 +128,46 @@ export interface CreateRelayPublisherOptions {
   getConfigPath: () => string
   secretStore: SecretStore
   getLocalBackend: () => Pick<LocalBackend, 'runQuery'>
+  getCloudflareRelayDir?: () => string | null
   fetchFn?: typeof fetch
   now?: () => number
+}
+
+const STEP_PREFIX = '__FAMFIN_STEP__:'
+const RESULT_PREFIX = '__FAMFIN_RESULT__:'
+
+function buildChildPath() {
+  const existing = process.env.PATH ?? ''
+  const extras = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+  const parts = existing.split(path.delimiter).filter(Boolean)
+  for (const extra of extras) {
+    if (!parts.includes(extra)) parts.push(extra)
+  }
+  return parts.join(path.delimiter)
 }
 
 export function createRelayPublisher(options: CreateRelayPublisherOptions) {
   const fetchFn = options.fetchFn ?? fetch
   const now = options.now ?? (() => Date.now())
 
+  function resolveCloudflareScript() {
+    const dir = options.getCloudflareRelayDir?.()
+    if (!dir) return null
+    const scriptPath = path.join(dir, 'scripts', 'deploy-cloudflare.mjs')
+    if (!fs.existsSync(scriptPath)) return null
+    return {
+      dir,
+      scriptPath,
+      hasLocalConfig: fs.existsSync(path.join(dir, 'wrangler.local.toml')),
+    }
+  }
+
   async function getStatus(): Promise<RelayStatus> {
     const config = loadRelayConfigFile(options.getConfigPath())
     const token = await options.secretStore.get(RELAY_PUBLISH_TOKEN_KEY)
     const hasToken = Boolean(token && token.trim().length > 0)
     const relayUrl = config.relayUrl ?? null
+    const cf = resolveCloudflareScript()
 
     return {
       configured: Boolean(relayUrl && hasToken),
@@ -141,6 +176,85 @@ export function createRelayPublisher(options: CreateRelayPublisherOptions) {
       autoPublish: Boolean(config.autoPublish),
       lastPublishedAt: config.lastPublishedAt ?? null,
       lastError: config.lastError ?? null,
+      canDeployCloudflare: cf !== null,
+      hasCloudflareLocalConfig: Boolean(cf?.hasLocalConfig),
+    }
+  }
+
+  async function checkHealth(): Promise<RelayHealthResult> {
+    const checkedAt = now()
+    const config = loadRelayConfigFile(options.getConfigPath())
+    if (!config.relayUrl) {
+      return {
+        ok: false,
+        hasSnapshot: false,
+        generatedAt: null,
+        latencyMs: 0,
+        checkedAt,
+        error: 'לא הוגדרה כתובת Relay.',
+      }
+    }
+
+    let normalizedUrl: string
+    try {
+      normalizedUrl = validateRelayUrl(config.relayUrl)
+    } catch (error) {
+      return {
+        ok: false,
+        hasSnapshot: false,
+        generatedAt: null,
+        latencyMs: 0,
+        checkedAt,
+        error:
+          error instanceof Error ? error.message : 'כתובת ה־Relay אינה תקינה.',
+      }
+    }
+
+    const startedAt = Date.now()
+    try {
+      const response = await fetchFn(`${normalizedUrl}/health`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(8_000),
+      })
+      const latencyMs = Math.max(0, Date.now() - startedAt)
+
+      if (!response.ok) {
+        return {
+          ok: false,
+          hasSnapshot: false,
+          generatedAt: null,
+          latencyMs,
+          checkedAt,
+          error: await extractHttpErrorMessage(response),
+        }
+      }
+
+      const body = (await response.json()) as {
+        ok?: unknown
+        hasSnapshot?: unknown
+        generatedAt?: unknown
+      }
+
+      return {
+        ok: body.ok === true,
+        hasSnapshot: body.hasSnapshot === true,
+        generatedAt:
+          typeof body.generatedAt === 'string' ? body.generatedAt : null,
+        latencyMs,
+        checkedAt,
+        ...(body.ok === true ? {} : { error: 'תגובת שרת לא תקינה.' }),
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        hasSnapshot: false,
+        generatedAt: null,
+        latencyMs: Math.max(0, Date.now() - startedAt),
+        checkedAt,
+        error:
+          error instanceof Error ? error.message : 'בדיקת החיבור לשרת נכשלה.',
+      }
     }
   }
 
@@ -255,10 +369,156 @@ export function createRelayPublisher(options: CreateRelayPublisherOptions) {
     }
   }
 
+  async function deployCloudflare(
+    input: RelayDeployInput = {},
+    onProgress?: (step: RelayDeployStep) => void,
+  ): Promise<RelayDeployResult> {
+    const cf = resolveCloudflareScript()
+    if (!cf) {
+      throw new Error(
+        'תיקיית apps/mcp-relay לא נמצאה בסביבה זו. ניתן להגדיר כתובת וטוקן ידנית.',
+      )
+    }
+
+    const args = [cf.scriptPath, '--non-interactive']
+    if (input.redeploy) {
+      args.push('--redeploy')
+    }
+
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      PATH: buildChildPath(),
+      ...(input.workerName?.trim()
+        ? { FAMFIN_DEPLOY_WORKER_NAME: input.workerName.trim() }
+        : {}),
+      ...(input.passphrase?.trim()
+        ? { FAMFIN_DEPLOY_PASSPHRASE: input.passphrase.trim() }
+        : {}),
+    }
+
+    const scriptResult = await new Promise<{
+      relayUrl?: string
+      publishToken?: string
+      passphrase?: string
+      redeployed?: boolean
+    }>((resolve, reject) => {
+      const child = spawn(process.execPath, args, {
+        cwd: cf.dir,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+
+      let stdoutBuf = ''
+      let stderrText = ''
+      let parsedResult: {
+        relayUrl?: string
+        publishToken?: string
+        passphrase?: string
+        redeployed?: boolean
+      } | null = null
+
+      const handleLine = (line: string) => {
+        const trimmed = line.trim()
+        if (trimmed.startsWith(STEP_PREFIX)) {
+          try {
+            const step = JSON.parse(
+              trimmed.slice(STEP_PREFIX.length),
+            ) as RelayDeployStep
+            onProgress?.(step)
+          } catch {
+            // Ignore malformed step line
+          }
+          return
+        }
+        if (trimmed.startsWith(RESULT_PREFIX)) {
+          try {
+            parsedResult = JSON.parse(trimmed.slice(RESULT_PREFIX.length)) as {
+              relayUrl?: string
+              publishToken?: string
+              passphrase?: string
+              redeployed?: boolean
+            }
+          } catch {
+            // Ignore malformed result line
+          }
+        }
+      }
+
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        stdoutBuf += chunk
+        const lines = stdoutBuf.split('\n')
+        stdoutBuf = lines.pop() ?? ''
+        for (const line of lines) {
+          handleLine(line)
+        }
+      })
+
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', (chunk: string) => {
+        stderrText += chunk
+      })
+
+      child.on('error', (error) => {
+        reject(error)
+      })
+
+      child.on('close', (code) => {
+        if (stdoutBuf.trim()) {
+          handleLine(stdoutBuf)
+        }
+        if (code !== 0) {
+          const msg = stderrText.trim() || `תהליך ההקמה הסתיים בקוד ${code ?? 'לא ידוע'}.`
+          reject(new Error(msg))
+          return
+        }
+        if (!parsedResult) {
+          reject(new Error('לא התקבלה תוצאת הקמה תקינה מ־Cloudflare.'))
+          return
+        }
+        resolve(parsedResult)
+      })
+    })
+
+    let status: RelayStatus
+    if (scriptResult.redeployed) {
+      status = await getStatus()
+    } else {
+      if (!scriptResult.relayUrl || !scriptResult.publishToken) {
+        throw new Error('ההקמה לא החזירה כתובת Relay וטוקן פרסום.')
+      }
+      await saveConfig({
+        relayUrl: scriptResult.relayUrl,
+        publishToken: scriptResult.publishToken,
+        autoPublish: true,
+      })
+      onProgress?.({
+        step: 'publish',
+        message: 'מפרסם תמונת מצב ראשונה לשרת...',
+      })
+      status = await publishNow()
+    }
+
+    const health = await checkHealth()
+    const resolvedUrl = status.relayUrl ?? scriptResult.relayUrl ?? ''
+
+    return {
+      status,
+      health,
+      mcpUrl: resolvedUrl ? `${resolvedUrl.replace(/\/+$/, '')}/mcp` : '',
+      ...(scriptResult.passphrase
+        ? { passphrase: scriptResult.passphrase }
+        : {}),
+    }
+  }
+
   return {
     getStatus,
     saveConfig,
     clearConfig,
     publishNow,
+    checkHealth,
+    deployCloudflare,
   }
 }

@@ -21,6 +21,10 @@ import type {
   AssistantStreamEvent,
   AssistantViewContext,
   BrowserStatus,
+  RelayDeployInput,
+  RelayDeployResult,
+  RelayDeployStep,
+  RelayHealthResult,
   RelaySaveConfigInput,
   RelayStatus,
 } from './agentTypes.ts'
@@ -44,6 +48,10 @@ export type {
   AssistantStreamEvent,
   AssistantViewContext,
   BrowserStatus,
+  RelayDeployInput,
+  RelayDeployResult,
+  RelayDeployStep,
+  RelayHealthResult,
   RelaySaveConfigInput,
   RelayStatus,
   ScheduleConfig,
@@ -87,6 +95,9 @@ export const IPC_CHANNELS = {
   relaySaveConfig: 'relay:saveConfig',
   relayClearConfig: 'relay:clearConfig',
   relayPublishNow: 'relay:publishNow',
+  relayCheckHealth: 'relay:checkHealth',
+  relayDeployCloudflare: 'relay:deployCloudflare',
+  relayDeployProgress: 'relay:deployProgress',
 } as const
 
 export type NativeThemeMode = 'system' | 'light' | 'dark'
@@ -144,4 +155,9 @@ export interface FamFinBridge {
   relaySaveConfig: (input: RelaySaveConfigInput) => Promise<RelayStatus>
   relayClearConfig: () => Promise<RelayStatus>
   relayPublishNow: () => Promise<RelayStatus>
+  relayCheckHealth: () => Promise<RelayHealthResult>
+  relayDeployCloudflare: (
+    input?: RelayDeployInput,
+  ) => Promise<RelayDeployResult>
+  onRelayDeployProgress: (cb: (step: RelayDeployStep) => void) => () => void
 }

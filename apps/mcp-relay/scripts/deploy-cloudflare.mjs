@@ -10,15 +10,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const relayDir = path.resolve(__dirname, '..')
 const localConfigPath = path.join(relayDir, 'wrangler.local.toml')
 const isRedeploy = process.argv.includes('--redeploy')
+const isNonInteractive = process.argv.includes('--non-interactive')
+
+function emitStep(step, message) {
+  if (isNonInteractive) {
+    console.log(`__FAMFIN_STEP__:${JSON.stringify({ step, message })}`)
+  } else {
+    console.log(`\n${message}`)
+  }
+}
 
 function runWrangler(args, options = {}) {
-  const result = spawnSync('npx', ['--yes', 'wrangler@4', ...args], {
+  return spawnSync('npx', ['--yes', 'wrangler@4', ...args], {
     cwd: relayDir,
     encoding: 'utf8',
     stdio: options.stdio ?? 'pipe',
     input: options.input,
   })
-  return result
 }
 
 function generateSecret() {
@@ -34,24 +42,35 @@ function generatePassphrase() {
 }
 
 function ensureLoggedIn() {
-  console.log('\n1/5 Checking Cloudflare authentication...')
+  emitStep('auth', 'מתחבר לחשבון Cloudflare...')
   const whoami = runWrangler(['whoami'])
   const combined = `${whoami.stdout ?? ''}\n${whoami.stderr ?? ''}`
   if (whoami.status === 0 && !combined.includes('You are not authenticated')) {
-    console.log('    Already logged in to Cloudflare.')
+    if (!isNonInteractive) {
+      console.log('    Already logged in to Cloudflare.')
+    }
     return
   }
 
-  console.log('    Opening Cloudflare login in your browser...')
-  const login = runWrangler(['login'], { stdio: 'inherit' })
+  if (!isNonInteractive) {
+    console.log('    Opening Cloudflare login in your browser...')
+  }
+  const login = runWrangler(['login'], {
+    stdio: isNonInteractive ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+  })
   if (login.status !== 0) {
-    console.error('Cloudflare login did not complete. Aborting.')
+    const details = `${login.stdout ?? ''}\n${login.stderr ?? ''}`.trim()
+    console.error(
+      details
+        ? `Cloudflare login did not complete: ${details}`
+        : 'Cloudflare login did not complete.',
+    )
     process.exit(1)
   }
 }
 
 function findOrCreateKvNamespace(title) {
-  console.log(`\n2/5 Setting up Cloudflare KV namespace (${title})...`)
+  emitStep('kv', 'מגדיר אחסון מוצפן (Cloudflare KV)...')
   const listRes = runWrangler(['kv', 'namespace', 'list'])
   if (listRes.status === 0 && listRes.stdout) {
     try {
@@ -65,7 +84,9 @@ function findOrCreateKvNamespace(title) {
             (ns.title === title || ns.title.endsWith(`-${title}`)),
         )
         if (existing?.id) {
-          console.log(`    Reusing existing KV namespace: ${existing.id}`)
+          if (!isNonInteractive) {
+            console.log(`    Reusing existing KV namespace: ${existing.id}`)
+          }
           return existing.id
         }
       }
@@ -88,7 +109,9 @@ function findOrCreateKvNamespace(title) {
     console.error('Could not parse KV namespace ID from wrangler output:\n', out)
     process.exit(1)
   }
-  console.log(`    Created KV namespace: ${idMatch[1]}`)
+  if (!isNonInteractive) {
+    console.log(`    Created KV namespace: ${idMatch[1]}`)
+  }
   return idMatch[1]
 }
 
@@ -107,7 +130,7 @@ id = "${kvId}"
 }
 
 function deployWorker() {
-  console.log('\n4/5 Deploying FamFin MCP Relay to Cloudflare Workers...')
+  emitStep('deploy', 'מעלה את שרת ה־Relay ל־Cloudflare Workers...')
   const deploy = runWrangler(['deploy', '--config', 'wrangler.local.toml'])
   const out = `${deploy.stdout ?? ''}\n${deploy.stderr ?? ''}`
   if (deploy.status !== 0) {
@@ -119,7 +142,7 @@ function deployWorker() {
 }
 
 function uploadSecrets(secrets) {
-  console.log('\n5/5 Uploading encrypted secrets to Cloudflare Workers...')
+  emitStep('secrets', 'מעלה מפתחות הצפנה ואימות ל־Cloudflare...')
   const bulk = runWrangler(
     ['secret', 'bulk', '--config', 'wrangler.local.toml'],
     { input: JSON.stringify(secrets) },
@@ -132,82 +155,123 @@ function uploadSecrets(secrets) {
     )
     process.exit(1)
   }
-  console.log('    Secrets uploaded (never written to disk).')
+  if (!isNonInteractive) {
+    console.log('    Secrets uploaded (never written to disk).')
+  }
+}
+
+function sanitizeWorkerName(raw) {
+  return (
+    (raw || 'famfin-mcp-relay')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '-')
+      .replace(/^-+|-+$/g, '') || 'famfin-mcp-relay'
+  )
 }
 
 async function main() {
-  console.log('=== FamFin MCP Relay · Cloudflare Workers Setup (Free Tier) ===')
+  if (!isNonInteractive) {
+    console.log('=== FamFin MCP Relay · Cloudflare Workers Setup (Free Tier) ===')
+  }
 
   ensureLoggedIn()
 
   if (isRedeploy) {
     if (!fs.existsSync(localConfigPath)) {
       console.error(
-        'No wrangler.local.toml found. Run without --redeploy first.',
+        'No wrangler.local.toml found. Run initial setup before redeploying.',
       )
       process.exit(1)
     }
     const url = deployWorker()
-    console.log('\nRedeploy complete!', url ? `URL: ${url}` : '')
+    if (isNonInteractive) {
+      console.log(
+        `__FAMFIN_RESULT__:${JSON.stringify({
+          relayUrl: url,
+          redeployed: true,
+        })}`,
+      )
+    } else {
+      console.log('\nRedeploy complete!', url ? `URL: ${url}` : '')
+    }
     return
   }
 
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
+  let workerName
+  let passphrase
+
+  if (isNonInteractive) {
+    workerName = sanitizeWorkerName(
+      process.env.FAMFIN_DEPLOY_WORKER_NAME?.trim() ?? '',
+    )
+    passphrase =
+      process.env.FAMFIN_DEPLOY_PASSPHRASE?.trim() || generatePassphrase()
+  } else {
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    })
+    try {
+      const rawName = (
+        await rl.question('\nWorker name [famfin-mcp-relay]: ')
+      ).trim()
+      workerName = sanitizeWorkerName(rawName)
+      const rawPassphrase = (
+        await rl.question(
+          'Household passphrase for ChatGPT login (Enter to auto-generate): ',
+        )
+      ).trim()
+      passphrase = rawPassphrase || generatePassphrase()
+    } finally {
+      rl.close()
+    }
+  }
+
+  const kvId = findOrCreateKvNamespace('FAMFIN_SNAPSHOT_KV')
+  writeLocalWranglerConfig(workerName, kvId)
+
+  const publishToken = generateSecret()
+  const tokenSecret = generateSecret()
+  const encryptionKey = generateSecret()
+
+  const workerUrl = deployWorker()
+  if (!workerUrl) {
+    console.error('Could not determine deployed *.workers.dev URL.')
+    process.exit(1)
+  }
+
+  uploadSecrets({
+    FAMFIN_RELAY_PUBLISH_TOKEN: publishToken,
+    FAMFIN_RELAY_PASSPHRASE: passphrase,
+    FAMFIN_RELAY_TOKEN_SECRET: tokenSecret,
+    FAMFIN_RELAY_ENCRYPTION_KEY: encryptionKey,
   })
 
-  try {
-    const rawName = (
-      await rl.question('\nWorker name [famfin-mcp-relay]: ')
-    ).trim()
-    const workerName =
-      (rawName || 'famfin-mcp-relay')
-        .toLowerCase()
-        .replace(/[^a-z0-9-]/g, '-')
-        .replace(/^-+|-+$/g, '') || 'famfin-mcp-relay'
-
-    const kvId = findOrCreateKvNamespace('FAMFIN_SNAPSHOT_KV')
-    writeLocalWranglerConfig(workerName, kvId)
-
-    console.log('\n3/5 Configuring household passphrase & random secrets...')
-    const rawPassphrase = (
-      await rl.question(
-        'Household passphrase for ChatGPT login (Enter to auto-generate): ',
-      )
-    ).trim()
-    const passphrase = rawPassphrase || generatePassphrase()
-
-    const publishToken = generateSecret()
-    const tokenSecret = generateSecret()
-    const encryptionKey = generateSecret()
-
-    const workerUrl = deployWorker()
-    uploadSecrets({
-      FAMFIN_RELAY_PUBLISH_TOKEN: publishToken,
-      FAMFIN_RELAY_PASSPHRASE: passphrase,
-      FAMFIN_RELAY_TOKEN_SECRET: tokenSecret,
-      FAMFIN_RELAY_ENCRYPTION_KEY: encryptionKey,
-    })
-
-    const displayUrl = workerUrl ?? `https://${workerName}.<your-subdomain>.workers.dev`
-
-    console.log('\n==============================================================')
-    console.log('FamFin MCP Relay is LIVE on Cloudflare Workers!')
-    console.log('==============================================================')
-    console.log('\n1) In FamFin Desktop -> Settings -> חיבור לנייד (MCP Relay):')
-    console.log(`   Relay URL:     ${displayUrl}`)
-    console.log(`   Publish Token: ${publishToken}`)
-    console.log('   Click "שמירה" and then "פרסום תמונת מצב עכשיו".')
-    console.log('\n2) In ChatGPT (Web / Mobile) -> Settings -> Connectors -> Add Connector:')
-    console.log(`   MCP Server URL: ${displayUrl}/mcp`)
-    console.log('   Authentication: OAuth')
-    console.log(`   Passphrase:     ${passphrase}`)
-    console.log('\nSave the Publish Token and Passphrase in your password manager.')
-    console.log('To redeploy code updates later: npm run deploy:relay -- --redeploy\n')
-  } finally {
-    rl.close()
+  if (isNonInteractive) {
+    console.log(
+      `__FAMFIN_RESULT__:${JSON.stringify({
+        relayUrl: workerUrl,
+        publishToken,
+        passphrase,
+        workerName,
+      })}`,
+    )
+    return
   }
+
+  console.log('\n==============================================================')
+  console.log('FamFin MCP Relay is LIVE on Cloudflare Workers!')
+  console.log('==============================================================')
+  console.log('\n1) In FamFin Desktop -> Settings -> חיבור לנייד (MCP Relay):')
+  console.log(`   Relay URL:     ${workerUrl}`)
+  console.log(`   Publish Token: ${publishToken}`)
+  console.log('   Click "שמירה" and then "פרסום תמונת מצב עכשיו".')
+  console.log('\n2) In ChatGPT (Web / Mobile) -> Settings -> Connectors -> Add Connector:')
+  console.log(`   MCP Server URL: ${workerUrl}/mcp`)
+  console.log('   Authentication: OAuth')
+  console.log(`   Passphrase:     ${passphrase}`)
+  console.log('\nSave the Publish Token and Passphrase in your password manager.')
+  console.log('To redeploy code updates later: npm run deploy:relay -- --redeploy\n')
 }
 
 await main()

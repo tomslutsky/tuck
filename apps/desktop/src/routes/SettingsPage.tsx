@@ -3,10 +3,14 @@ import { Disclosure } from '~/components/Disclosure'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Activity,
   AlertTriangle,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
+  CloudUpload,
+  Copy,
   FlaskConical,
   FolderOpen,
   Globe,
@@ -89,6 +93,8 @@ import type {
   AssistantEffort,
   AssistantStatus,
   BrowserStatus,
+  RelayDeployStep,
+  RelayHealthResult,
   RelayStatus,
 } from '../../electron/ipc.ts'
 import type { ScheduleConfig } from '~/types/famfin.d.ts'
@@ -119,12 +125,25 @@ export function SettingsPage() {
   const awaitingTerminalRef = useRef(false)
   const [browserStatus, setBrowserStatus] = useState<BrowserStatus | null>(null)
   const [relayStatus, setRelayStatus] = useState<RelayStatus | null>(null)
+  const [relayHealth, setRelayHealth] = useState<RelayHealthResult | null>(null)
+  const [isCheckingRelayHealth, setIsCheckingRelayHealth] = useState(false)
   const [relayUrlInput, setRelayUrlInput] = useState('')
   const [relayTokenInput, setRelayTokenInput] = useState('')
   const [relayAutoPublish, setRelayAutoPublish] = useState(false)
+  const [relayPassphraseInput, setRelayPassphraseInput] = useState('')
+  const [relayManualOpen, setRelayManualOpen] = useState(false)
   const [isSavingRelay, setIsSavingRelay] = useState(false)
   const [isPublishingRelay, setIsPublishingRelay] = useState(false)
   const [isClearingRelay, setIsClearingRelay] = useState(false)
+  const [isDeployingRelay, setIsDeployingRelay] = useState(false)
+  const [relayDeployStep, setRelayDeployStep] =
+    useState<RelayDeployStep | null>(null)
+  const [deployedPassphrase, setDeployedPassphrase] = useState<string | null>(
+    null,
+  )
+  const [copiedRelayField, setCopiedRelayField] = useState<
+    'mcpUrl' | 'passphrase' | null
+  >(null)
   const [relayActionError, setRelayActionError] = useState<string | null>(null)
   const [assistantPrefs, setAssistantPrefs] = useState(() =>
     loadAssistantPreferences(),
@@ -145,9 +164,24 @@ export function SettingsPage() {
       setRelayStatus(res)
       setRelayUrlInput(res.relayUrl ?? '')
       setRelayAutoPublish(res.autoPublish)
+      if (res.configured) {
+        setIsCheckingRelayHealth(true)
+        void bridge
+          .relayCheckHealth()
+          .then((health) => {
+            if (active) setRelayHealth(health)
+          })
+          .finally(() => {
+            if (active) setIsCheckingRelayHealth(false)
+          })
+      }
+    })
+    const unsubscribeDeploy = bridge.onRelayDeployProgress((step) => {
+      if (active) setRelayDeployStep(step)
     })
     return () => {
       active = false
+      unsubscribeDeploy()
     }
   }, [])
 
@@ -238,6 +272,96 @@ export function SettingsPage() {
     }
   }
 
+  async function checkRelayHealth() {
+    const bridge = window.famfin
+    if (!bridge || isCheckingRelayHealth) return
+    setIsCheckingRelayHealth(true)
+    try {
+      const health = await bridge.relayCheckHealth()
+      setRelayHealth(health)
+    } finally {
+      setIsCheckingRelayHealth(false)
+    }
+  }
+
+  async function copyRelayValue(
+    field: 'mcpUrl' | 'passphrase',
+    value: string,
+  ) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedRelayField(field)
+      window.setTimeout(() => {
+        setCopiedRelayField((cur) => (cur === field ? null : cur))
+      }, 2000)
+    } catch {
+      // Ignore clipboard failures
+    }
+  }
+
+  async function handleDeployRelayCloudflare(redeploy = false) {
+    const bridge = window.famfin
+    if (!bridge || isDeployingRelay) return
+    setIsDeployingRelay(true)
+    setRelayActionError(null)
+    setRelayDeployStep({
+      step: 'auth',
+      message: 'מתחיל הקמה ב־Cloudflare Workers...',
+    })
+    try {
+      const result = await bridge.relayDeployCloudflare({
+        passphrase: redeploy ? undefined : relayPassphraseInput.trim() || undefined,
+        redeploy,
+      })
+      setRelayStatus(result.status)
+      setRelayHealth(result.health)
+      setRelayUrlInput(result.status.relayUrl ?? '')
+      setRelayTokenInput('')
+      setRelayAutoPublish(result.status.autoPublish)
+      setRelayPassphraseInput('')
+      if (result.passphrase) {
+        setDeployedPassphrase(result.passphrase)
+      }
+      setRelayManualOpen(false)
+    } catch (error) {
+      setRelayActionError(
+        formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'הקמת שרת ה־Relay ב־Cloudflare נכשלה.',
+        ),
+      )
+    } finally {
+      setIsDeployingRelay(false)
+      setRelayDeployStep(null)
+    }
+  }
+
+  async function handleToggleRelayAutoPublish(checked: boolean) {
+    const bridge = window.famfin
+    setRelayAutoPublish(checked)
+    if (!bridge || !relayStatus?.relayUrl) return
+    setIsSavingRelay(true)
+    setRelayActionError(null)
+    try {
+      const next = await bridge.relaySaveConfig({
+        relayUrl: relayStatus.relayUrl,
+        autoPublish: checked,
+      })
+      setRelayStatus(next)
+      setRelayAutoPublish(next.autoPublish)
+    } catch (error) {
+      setRelayAutoPublish(!checked)
+      setRelayActionError(
+        formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'עדכון הפרסום האוטומטי נכשל.',
+        ),
+      )
+    } finally {
+      setIsSavingRelay(false)
+    }
+  }
+
   async function handleSaveRelayConfig(event: React.FormEvent) {
     event.preventDefault()
     const bridge = window.famfin
@@ -254,6 +378,10 @@ export function SettingsPage() {
       setRelayUrlInput(next.relayUrl ?? '')
       setRelayTokenInput('')
       setRelayAutoPublish(next.autoPublish)
+      setRelayManualOpen(false)
+      if (next.configured) {
+        void checkRelayHealth()
+      }
     } catch (error) {
       setRelayActionError(
         formatFriendlyError(
@@ -274,6 +402,10 @@ export function SettingsPage() {
     try {
       const next = await bridge.relayPublishNow()
       setRelayStatus(next)
+      if (!next.lastError) {
+        const health = await bridge.relayCheckHealth()
+        setRelayHealth(health)
+      }
     } catch (error) {
       setRelayActionError(
         formatFriendlyError(
@@ -294,6 +426,8 @@ export function SettingsPage() {
     try {
       const next = await bridge.relayClearConfig()
       setRelayStatus(next)
+      setRelayHealth(null)
+      setDeployedPassphrase(null)
       setRelayUrlInput('')
       setRelayTokenInput('')
       setRelayAutoPublish(false)
@@ -1000,18 +1134,48 @@ export function SettingsPage() {
                 חיבור לנייד (MCP Relay)
               </CardTitle>
               <CardDescription>
-                מפרסם תמונת מצב נקייה לקריאה בלבד לשרת ה־Relay האישי שלכם (ללא
-                מספרי חשבון, הערות או מפתחות).
+                שרת אישי מוצפן לקריאה בלבד לגישה מ־ChatGPT בנייד — ללא מספרי
+                חשבון, הערות או מפתחות.
               </CardDescription>
             </div>
             {relayStatus?.configured ? (
-              <Badge
-                variant="secondary"
-                className="gap-1 bg-emerald-500/12 font-normal text-emerald-700 dark:text-emerald-400"
-              >
-                <CheckCircle2 className="size-3" />
-                מחובר
-              </Badge>
+              isCheckingRelayHealth && !relayHealth ? (
+                <Badge
+                  variant="outline"
+                  className="gap-1 font-normal text-muted-foreground"
+                >
+                  <Spinner className="size-3" aria-hidden />
+                  בודק חיבור
+                </Badge>
+              ) : relayHealth?.ok && relayHealth.hasSnapshot ? (
+                <Badge
+                  variant="secondary"
+                  className="gap-1 bg-emerald-500/12 font-normal text-emerald-700 dark:text-emerald-400"
+                >
+                  <CheckCircle2 className="size-3" />
+                  פעיל · <bdi dir="ltr">{relayHealth.latencyMs}ms</bdi>
+                </Badge>
+              ) : relayHealth?.ok ? (
+                <Badge
+                  variant="outline"
+                  className="border-amber-500/40 font-normal text-amber-700 dark:text-amber-400"
+                >
+                  מחובר · ממתין לפרסום
+                </Badge>
+              ) : relayHealth && !relayHealth.ok ? (
+                <Badge variant="destructive" className="gap-1 font-normal">
+                  <AlertTriangle className="size-3" />
+                  לא זמין
+                </Badge>
+              ) : (
+                <Badge
+                  variant="secondary"
+                  className="gap-1 bg-emerald-500/12 font-normal text-emerald-700 dark:text-emerald-400"
+                >
+                  <CheckCircle2 className="size-3" />
+                  מחובר
+                </Badge>
+              )
             ) : (
               <Badge
                 variant="outline"
@@ -1024,44 +1188,323 @@ export function SettingsPage() {
         </CardHeader>
 
         <CardContent className="flex flex-col gap-4">
-          <form
-            onSubmit={(e) => void handleSaveRelayConfig(e)}
-            className="flex flex-col gap-4"
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="relay-url">כתובת שרת ה־Relay</FieldLabel>
-                <Input
-                  id="relay-url"
-                  type="url"
-                  dir="ltr"
-                  placeholder="https://relay.example.com"
-                  value={relayUrlInput}
-                  onChange={(e) => setRelayUrlInput(e.target.value)}
-                  disabled={isSavingRelay || isClearingRelay}
-                />
-              </Field>
+          {!relayStatus?.configured ? (
+            <>
+              {relayStatus?.canDeployCloudflare && (
+                <div className="flex flex-col gap-3 rounded-lg border bg-muted/25 p-3.5">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-sm font-medium">
+                      הקמה אוטומטית בחינם (Cloudflare Workers)
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      מקים עבורכם שרת אישי מוצפן ב־Cloudflare (ללא כרטיס
+                      אשראי), שומר את הטוקן בצרור המפתחות ומפרסם תמונת מצב
+                      ראשונה.
+                    </span>
+                  </div>
 
-              <Field>
-                <FieldLabel htmlFor="relay-token">טוקן פרסום</FieldLabel>
-                <Input
-                  id="relay-token"
-                  type="password"
-                  dir="ltr"
-                  autoComplete="off"
-                  placeholder={
-                    relayStatus?.hasToken
-                      ? 'שמור בצרור המפתחות — השאירו ריק כדי לא לשנות'
-                      : 'הדביקו את טוקן הפרסום'
+                  <Field>
+                    <FieldLabel htmlFor="relay-passphrase">
+                      סיסמת התחברות ל־ChatGPT (אופציונלי)
+                    </FieldLabel>
+                    <Input
+                      id="relay-passphrase"
+                      type="password"
+                      dir="ltr"
+                      autoComplete="new-password"
+                      placeholder="השאירו ריק ליצירת סיסמה חזקה אוטומטית"
+                      value={relayPassphraseInput}
+                      onChange={(e) => setRelayPassphraseInput(e.target.value)}
+                      disabled={isDeployingRelay}
+                    />
+                  </Field>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isDeployingRelay}
+                      onClick={() => void handleDeployRelayCloudflare(false)}
+                    >
+                      {isDeployingRelay ? (
+                        <Spinner data-icon="inline-start" aria-hidden />
+                      ) : (
+                        <CloudUpload data-icon="inline-start" />
+                      )}
+                      {isDeployingRelay
+                        ? (relayDeployStep?.message ?? 'מקים ב־Cloudflare...')
+                        : 'הקמה בלחיצה ב־Cloudflare'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              <Collapsible
+                open={relayManualOpen || !relayStatus?.canDeployCloudflare}
+                onOpenChange={setRelayManualOpen}
+              >
+                {relayStatus?.canDeployCloudflare && (
+                  <CollapsibleTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="text-muted-foreground"
+                      />
+                    }
+                  >
+                    יש לכם כבר שרת Relay? הגדרה ידנית
+                    <ChevronDown
+                      data-icon="inline-end"
+                      className={cn(relayManualOpen && 'rotate-180')}
+                    />
+                  </CollapsibleTrigger>
+                )}
+
+                <CollapsibleContent>
+                  <form
+                    onSubmit={(e) => void handleSaveRelayConfig(e)}
+                    className="mt-3 flex flex-col gap-4"
+                  >
+                    <FieldGroup>
+                      <Field>
+                        <FieldLabel htmlFor="relay-url">
+                          כתובת שרת ה־Relay
+                        </FieldLabel>
+                        <Input
+                          id="relay-url"
+                          type="url"
+                          dir="ltr"
+                          placeholder="https://famfin-mcp-relay.example.workers.dev"
+                          value={relayUrlInput}
+                          onChange={(e) => setRelayUrlInput(e.target.value)}
+                          disabled={isSavingRelay || isDeployingRelay}
+                        />
+                      </Field>
+
+                      <Field>
+                        <FieldLabel htmlFor="relay-token">
+                          טוקן פרסום
+                        </FieldLabel>
+                        <Input
+                          id="relay-token"
+                          type="password"
+                          dir="ltr"
+                          autoComplete="off"
+                          placeholder="הדביקו את טוקן הפרסום"
+                          value={relayTokenInput}
+                          onChange={(e) => setRelayTokenInput(e.target.value)}
+                          disabled={isSavingRelay || isDeployingRelay}
+                        />
+                        <FieldDescription>
+                          הטוקן נשמר בצרור המפתחות של macOS בלבד.
+                        </FieldDescription>
+                      </Field>
+                    </FieldGroup>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={
+                          isSavingRelay ||
+                          isDeployingRelay ||
+                          relayUrlInput.trim().length === 0
+                        }
+                      >
+                        {isSavingRelay && (
+                          <Spinner data-icon="inline-start" aria-hidden />
+                        )}
+                        שמירה וחיבור
+                      </Button>
+                    </div>
+                  </form>
+                </CollapsibleContent>
+              </Collapsible>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2.5 rounded-lg border bg-muted/25 p-3.5 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    כתובת לחיבור ב־ChatGPT (MCP URL)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <code
+                      dir="ltr"
+                      className="rounded bg-background/80 px-2 py-0.5 font-mono text-xs text-foreground"
+                    >
+                      {`${relayStatus.relayUrl}/mcp`}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() =>
+                        void copyRelayValue(
+                          'mcpUrl',
+                          `${relayStatus.relayUrl}/mcp`,
+                        )
+                      }
+                    >
+                      {copiedRelayField === 'mcpUrl' ? (
+                        <Check data-icon="inline-start" />
+                      ) : (
+                        <Copy data-icon="inline-start" />
+                      )}
+                      {copiedRelayField === 'mcpUrl' ? 'הועתק' : 'העתקה'}
+                    </Button>
+                  </div>
+                </div>
+
+                {deployedPassphrase && (
+                  <>
+                    <Separator />
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-foreground">
+                          סיסמת התחברות ל־ChatGPT (שמרו אותה)
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <code
+                            dir="ltr"
+                            className="rounded bg-background px-2 py-0.5 font-mono text-xs text-foreground"
+                          >
+                            {deployedPassphrase}
+                          </code>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            onClick={() =>
+                              void copyRelayValue(
+                                'passphrase',
+                                deployedPassphrase,
+                              )
+                            }
+                          >
+                            {copiedRelayField === 'passphrase' ? (
+                              <Check data-icon="inline-start" />
+                            ) : (
+                              <Copy data-icon="inline-start" />
+                            )}
+                            {copiedRelayField === 'passphrase'
+                              ? 'הועתק'
+                              : 'העתקה'}
+                          </Button>
+                        </div>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        ב־ChatGPT: הגדרות ← Connectors ← הוספת חיבור ← הדביקו
+                        את הכתובת למעלה ← OAuth ← הזינו את הסיסמה.
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                <Separator />
+
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <span className="text-muted-foreground">בדיקת שרת</span>
+                  <span className="text-foreground">
+                    {isCheckingRelayHealth
+                      ? 'בודק...'
+                      : relayHealth?.ok
+                        ? relayHealth.hasSnapshot
+                          ? `תקין (${relayHealth.latencyMs}ms) · תמונת מצב זמינה`
+                          : `תקין (${relayHealth.latencyMs}ms) · טרם פורסמה תמונת מצב`
+                        : relayHealth?.error
+                          ? `שגיאה: ${relayHealth.error}`
+                          : 'טרם נבדק'}
+                  </span>
+                </div>
+
+                {relayStatus.lastPublishedAt && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="text-muted-foreground">פרסום אחרון</span>
+                    <span className="text-foreground">
+                      {formatTimestamp(relayStatus.lastPublishedAt)}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    isPublishingRelay ||
+                    isSavingRelay ||
+                    isClearingRelay ||
+                    isDeployingRelay
                   }
-                  value={relayTokenInput}
-                  onChange={(e) => setRelayTokenInput(e.target.value)}
-                  disabled={isSavingRelay || isClearingRelay}
-                />
-                <FieldDescription>
-                  הטוקן נשמר בצרור המפתחות של macOS בלבד.
-                </FieldDescription>
-              </Field>
+                  onClick={() => void handlePublishRelayNow()}
+                >
+                  {isPublishingRelay ? (
+                    <Spinner data-icon="inline-start" aria-hidden />
+                  ) : (
+                    <Send data-icon="inline-start" />
+                  )}
+                  פרסום תמונת מצב עכשיו
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isCheckingRelayHealth || isDeployingRelay}
+                  onClick={() => void checkRelayHealth()}
+                >
+                  {isCheckingRelayHealth ? (
+                    <Spinner data-icon="inline-start" aria-hidden />
+                  ) : (
+                    <Activity data-icon="inline-start" />
+                  )}
+                  בדיקת חיבור
+                </Button>
+
+                {relayStatus.hasCloudflareLocalConfig && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isDeployingRelay || isPublishingRelay}
+                    onClick={() => void handleDeployRelayCloudflare(true)}
+                  >
+                    {isDeployingRelay ? (
+                      <Spinner data-icon="inline-start" aria-hidden />
+                    ) : (
+                      <CloudUpload data-icon="inline-start" />
+                    )}
+                    {isDeployingRelay
+                      ? (relayDeployStep?.message ?? 'מעדכן...')
+                      : 'עדכון שרת'}
+                  </Button>
+                )}
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  disabled={
+                    isClearingRelay ||
+                    isSavingRelay ||
+                    isPublishingRelay ||
+                    isDeployingRelay
+                  }
+                  onClick={() => void handleClearRelayConfig()}
+                >
+                  {isClearingRelay ? (
+                    <Spinner data-icon="inline-start" aria-hidden />
+                  ) : (
+                    <Unplug data-icon="inline-start" />
+                  )}
+                  ניתוק
+                </Button>
+              </div>
 
               <Field orientation="horizontal">
                 <FieldContent>
@@ -1076,78 +1519,88 @@ export function SettingsPage() {
                   id="relay-auto-publish"
                   checked={relayAutoPublish}
                   disabled={isSavingRelay || isClearingRelay}
-                  onCheckedChange={setRelayAutoPublish}
+                  onCheckedChange={(checked) =>
+                    void handleToggleRelayAutoPublish(checked)
+                  }
                 />
               </Field>
-            </FieldGroup>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="submit"
-                size="sm"
-                disabled={
-                  isSavingRelay ||
-                  isClearingRelay ||
-                  relayUrlInput.trim().length === 0
-                }
+              <Collapsible
+                open={relayManualOpen}
+                onOpenChange={setRelayManualOpen}
               >
-                {isSavingRelay && (
-                  <Spinner data-icon="inline-start" aria-hidden />
-                )}
-                שמירה
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={
-                  !relayStatus?.configured ||
-                  isPublishingRelay ||
-                  isSavingRelay ||
-                  isClearingRelay
-                }
-                onClick={() => void handlePublishRelayNow()}
-              >
-                {isPublishingRelay ? (
-                  <Spinner data-icon="inline-start" aria-hidden />
-                ) : (
-                  <Send data-icon="inline-start" />
-                )}
-                פרסום תמונת מצב עכשיו
-              </Button>
-
-              {(relayStatus?.configured ||
-                relayStatus?.relayUrl ||
-                relayStatus?.hasToken) && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  disabled={isClearingRelay || isSavingRelay || isPublishingRelay}
-                  onClick={() => void handleClearRelayConfig()}
+                <CollapsibleTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="text-muted-foreground"
+                    />
+                  }
                 >
-                  {isClearingRelay ? (
-                    <Spinner data-icon="inline-start" aria-hidden />
-                  ) : (
-                    <Unplug data-icon="inline-start" />
-                  )}
-                  ניתוק
-                </Button>
-              )}
-            </div>
-          </form>
+                  עריכת כתובת וטוקן ידנית
+                  <ChevronDown
+                    data-icon="inline-end"
+                    className={cn(relayManualOpen && 'rotate-180')}
+                  />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <form
+                    onSubmit={(e) => void handleSaveRelayConfig(e)}
+                    className="mt-3 flex flex-col gap-4"
+                  >
+                    <FieldGroup>
+                      <Field>
+                        <FieldLabel htmlFor="relay-url">
+                          כתובת שרת ה־Relay
+                        </FieldLabel>
+                        <Input
+                          id="relay-url"
+                          type="url"
+                          dir="ltr"
+                          value={relayUrlInput}
+                          onChange={(e) => setRelayUrlInput(e.target.value)}
+                          disabled={isSavingRelay || isClearingRelay}
+                        />
+                      </Field>
 
-          {relayStatus?.lastPublishedAt && (
-            <>
-              <Separator />
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="text-muted-foreground">פרסום אחרון</span>
-                <span className="text-foreground">
-                  {formatTimestamp(relayStatus.lastPublishedAt)}
-                </span>
-              </div>
+                      <Field>
+                        <FieldLabel htmlFor="relay-token">
+                          טוקן פרסום
+                        </FieldLabel>
+                        <Input
+                          id="relay-token"
+                          type="password"
+                          dir="ltr"
+                          autoComplete="off"
+                          placeholder="שמור בצרור המפתחות — השאירו ריק כדי לא לשנות"
+                          value={relayTokenInput}
+                          onChange={(e) => setRelayTokenInput(e.target.value)}
+                          disabled={isSavingRelay || isClearingRelay}
+                        />
+                      </Field>
+                    </FieldGroup>
+
+                    <div>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={
+                          isSavingRelay ||
+                          isClearingRelay ||
+                          relayUrlInput.trim().length === 0
+                        }
+                      >
+                        {isSavingRelay && (
+                          <Spinner data-icon="inline-start" aria-hidden />
+                        )}
+                        שמירת שינויים
+                      </Button>
+                    </div>
+                  </form>
+                </CollapsibleContent>
+              </Collapsible>
             </>
           )}
 

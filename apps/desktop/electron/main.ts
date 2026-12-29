@@ -43,6 +43,7 @@ import type {
   AssistantStatusOptions,
   BrowserStatus,
   NativeThemeMode,
+  RelayDeployInput,
   RelaySaveConfigInput,
   RendererRunSyncOptions,
   ScheduleConfig,
@@ -197,11 +198,27 @@ let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let isQuitting = false
 
+function resolveCloudflareRelayDir() {
+  const candidates = [
+    path.resolve(app.getAppPath(), '..', 'mcp-relay'),
+    path.resolve(process.cwd(), 'apps', 'mcp-relay'),
+  ]
+  for (const candidate of candidates) {
+    if (
+      fs.existsSync(path.join(candidate, 'scripts', 'deploy-cloudflare.mjs'))
+    ) {
+      return candidate
+    }
+  }
+  return null
+}
+
 const secretStore = new MacOsKeychainStore()
 const relayPublisher = createRelayPublisher({
   getConfigPath: () => path.join(app.getPath('userData'), 'relay-config.json'),
   secretStore,
   getLocalBackend,
+  getCloudflareRelayDir: resolveCloudflareRelayDir,
 })
 
 const rendererFile = path.join(__dirname, '../renderer/index.html')
@@ -824,6 +841,23 @@ function registerIpcHandlers() {
     assertAuthorizedSender(event)
     return await relayPublisher.publishNow()
   })
+
+  ipcMain.handle(IPC_CHANNELS.relayCheckHealth, async (event) => {
+    assertAuthorizedSender(event)
+    return await relayPublisher.checkHealth()
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.relayDeployCloudflare,
+    async (event, input?: RelayDeployInput) => {
+      assertAuthorizedSender(event)
+      return await relayPublisher.deployCloudflare(input, (step) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send(IPC_CHANNELS.relayDeployProgress, step)
+        }
+      })
+    },
+  )
 }
 
 function configureContentSecurityPolicy() {

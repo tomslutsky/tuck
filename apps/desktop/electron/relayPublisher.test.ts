@@ -83,6 +83,8 @@ describe('desktop relayPublisher', () => {
         autoPublish: false,
         lastPublishedAt: null,
         lastError: null,
+        canDeployCloudflare: false,
+        hasCloudflareLocalConfig: false,
       })
 
       const saved = await publisher.saveConfig({
@@ -130,6 +132,69 @@ describe('desktop relayPublisher', () => {
       expect(cleared.hasToken).toBe(false)
       expect(await secretStore.get(RELAY_PUBLISH_TOKEN_KEY)).toBeNull()
       expect(fs.existsSync(configPath)).toBe(false)
+    } finally {
+      backend.close()
+    }
+  })
+
+  it('checks live relay health and reports snapshot freshness or errors', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-relay-health-'))
+    tempDirs.push(dir)
+    const configPath = path.join(dir, 'relay-config.json')
+    const dbPath = path.join(dir, 'famfin.db')
+    const backend = createLocalBackend({ dbPath })
+    const secretStore = new InMemorySecretStore()
+
+    let mode: 'healthy' | 'empty' | 'down' = 'healthy'
+
+    const publisher = createRelayPublisher({
+      getConfigPath: () => configPath,
+      secretStore,
+      getLocalBackend: () => backend,
+      now: () => 1_767_000_000_000,
+      fetchFn: async (input) => {
+        expect(String(input)).toBe('https://relay.famfin.example/health')
+        if (mode === 'down') {
+          return new Response(JSON.stringify({ error: 'Relay not configured' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            hasSnapshot: mode === 'healthy',
+            generatedAt: mode === 'healthy' ? '2026-12-29T12:30:00.000Z' : null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      },
+    })
+
+    try {
+      const unconfigured = await publisher.checkHealth()
+      expect(unconfigured.ok).toBe(false)
+
+      await publisher.saveConfig({
+        relayUrl: 'https://relay.famfin.example',
+        publishToken: 'token-123',
+        autoPublish: true,
+      })
+
+      const healthy = await publisher.checkHealth()
+      expect(healthy.ok).toBe(true)
+      expect(healthy.hasSnapshot).toBe(true)
+      expect(healthy.generatedAt).toBe('2026-12-29T12:30:00.000Z')
+
+      mode = 'empty'
+      const empty = await publisher.checkHealth()
+      expect(empty.ok).toBe(true)
+      expect(empty.hasSnapshot).toBe(false)
+
+      mode = 'down'
+      const down = await publisher.checkHealth()
+      expect(down.ok).toBe(false)
+      expect(down.error).toContain('503')
     } finally {
       backend.close()
     }

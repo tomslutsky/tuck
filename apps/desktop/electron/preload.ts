@@ -18,6 +18,8 @@ import type {
   AssistantStreamEvent,
   FamFinBridge,
   NativeThemeMode,
+  RelayDeployInput,
+  RelayDeployStep,
   RelaySaveConfigInput,
   RendererRunSyncOptions,
   ScheduleConfig,
@@ -139,6 +141,21 @@ const famfinBridge: FamFinBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.relaySaveConfig, input),
   relayClearConfig: () => ipcRenderer.invoke(IPC_CHANNELS.relayClearConfig),
   relayPublishNow: () => ipcRenderer.invoke(IPC_CHANNELS.relayPublishNow),
+  relayCheckHealth: () => ipcRenderer.invoke(IPC_CHANNELS.relayCheckHealth),
+  relayDeployCloudflare: (input?: RelayDeployInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.relayDeployCloudflare, input),
+  onRelayDeployProgress: (cb: (step: RelayDeployStep) => void) => {
+    const listener = (
+      _ipcEvent: IpcRendererEvent,
+      step: RelayDeployStep,
+    ) => {
+      cb(step)
+    }
+    ipcRenderer.on(IPC_CHANNELS.relayDeployProgress, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.relayDeployProgress, listener)
+    }
+  },
 }
 
 contextBridge.exposeInMainWorld('famfin', famfinBridge)

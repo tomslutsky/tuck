@@ -61,6 +61,35 @@ export interface RelayStatus {
   autoPublish: boolean
   lastPublishedAt: number | null
   lastError: string | null
+  canDeployCloudflare: boolean
+  hasCloudflareLocalConfig: boolean
+}
+
+export interface RelayHealthResult {
+  ok: boolean
+  hasSnapshot: boolean
+  generatedAt: string | null
+  latencyMs: number
+  checkedAt: number
+  error?: string
+}
+
+export interface RelayDeployInput {
+  workerName?: string
+  passphrase?: string
+  redeploy?: boolean
+}
+
+export interface RelayDeployStep {
+  step: 'auth' | 'kv' | 'deploy' | 'secrets' | 'publish'
+  message: string
+}
+
+export interface RelayDeployResult {
+  status: RelayStatus
+  health: RelayHealthResult
+  mcpUrl: string
+  passphrase?: string
 }
 
 export interface RelaySaveConfigInput {
