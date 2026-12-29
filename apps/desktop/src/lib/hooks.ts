@@ -16,13 +16,11 @@ export function useConnection() {
     ...configStatusQueryOptions(),
     enabled: bridgeAvailable,
   })
-  const isConnected = Boolean(
-    configQuery.data?.hasIngestToken && configQuery.data?.ingestUrl,
-  )
+  const isConnected = bridgeAvailable
   return { bridgeAvailable, configQuery, isConnected }
 }
 
-/** Providers merged with Keychain credentials and the server sync plan. */
+/** Providers merged with Keychain credentials and the local sync plan. */
 export function useProviderStates() {
   const { bridgeAvailable, configQuery, isConnected } = useConnection()
   const { getManualLogin } = useSyncActivity()

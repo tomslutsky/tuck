@@ -7,6 +7,7 @@ import { createCollector } from './collector.ts'
 import { buildFixtureScrapeResult } from './fixture.ts'
 import { PersistentHapoalim } from './hapoalim.ts'
 import { InMemorySecretStore } from './keychain.ts'
+import type { CreateCollectorOptions, LocalSyncTarget } from './collector.ts'
 import type { PersistentHapoalimOptions } from './hapoalim.ts'
 import type { SyncProgressEvent } from './index.ts'
 
@@ -25,7 +26,7 @@ describe('createCollector', () => {
     await rm(tempProfileDir, { recursive: true, force: true })
   })
 
-  it('lists providers and manages config & provider credentials', async () => {
+  it('lists providers and manages provider credentials', async () => {
     const store = new InMemorySecretStore()
     const collector = createCollector({
       secretStore: store,
@@ -47,44 +48,31 @@ describe('createCollector', () => {
     })
 
     expect(await collector.getConfigStatus()).toEqual({
-      hasIngestToken: false,
-      ingestUrl: null,
       configuredProviders: [],
     })
 
-    await collector.saveIngestConfig({
-      url: 'https://demo.convex.site/api/v1/raw-ingestions',
-      token: 'tok-123',
-    })
     await collector.saveProviderCredentials('hapoalim', {
       userCode: 'demo-user',
       password: 'demo-password',
     })
 
     expect(await collector.getConfigStatus()).toEqual({
-      hasIngestToken: true,
-      ingestUrl: 'https://demo.convex.site/api/v1/raw-ingestions',
       configuredProviders: ['hapoalim'],
     })
 
     await collector.deleteProviderCredentials('hapoalim')
-    await collector.deleteIngestConfig()
 
     expect(await collector.getConfigStatus()).toEqual({
-      hasIngestToken: false,
-      ingestUrl: null,
       configuredProviders: [],
     })
   })
 
-  it('runs fixture dry-run without ingest config and emits progress events', async () => {
+  it('runs fixture dry-run without localSyncTarget and emits progress events', async () => {
     const store = new InMemorySecretStore()
-    const fetchFn = vi.fn()
     const events: Array<SyncProgressEvent> = []
     const collector = createCollector({
       secretStore: store,
       profileBaseDir: tempProfileDir,
-      fetchFn: fetchFn as unknown as typeof fetch,
       now: () => new Date('2026-12-24T10:00:00.000Z'),
     })
 
@@ -106,7 +94,6 @@ describe('createCollector', () => {
       transactionCount: 4,
       futureDebitCount: 1,
     })
-    expect(fetchFn).not.toHaveBeenCalled()
     expect(events.map((e) => e.stage)).toEqual([
       'planning',
       'scraping',
@@ -114,40 +101,37 @@ describe('createCollector', () => {
     ])
   })
 
-  it('runs fixture upload through /api/v1/raw-ingestions', async () => {
+  it('ingests fixture batch through localSyncTarget', async () => {
     const store = new InMemorySecretStore()
     const events: Array<SyncProgressEvent> = []
-    const mockFetch = vi.fn(() =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify({
-            status: 'ingested',
-            batchId: 'fixture-upload-001',
-            batchDocId: 'doc_1',
-            receivedAt: 1735030800000,
-            accountCount: 2,
-            transactionCount: 4,
-          }),
-          { status: 201, headers: { 'content-type': 'application/json' } },
+    const ingestBankBatch = vi.fn<LocalSyncTarget['ingestBankBatch']>(
+      (payload) => ({
+        status: 'ingested',
+        batchId: payload.batchId,
+        receivedAt: 1735030800000,
+        accountCount: payload.accounts.length,
+        transactionCount: payload.accounts.reduce(
+          (sum, acc) => sum + acc.txns.length,
+          0,
         ),
-      ),
+      }),
     )
+    const computeSyncPlan = vi.fn<LocalSyncTarget['computeSyncPlan']>()
 
     const collector = createCollector({
       secretStore: store,
       profileBaseDir: tempProfileDir,
-      fetchFn: mockFetch as unknown as typeof fetch,
       now: () => new Date('2026-12-24T10:00:00.000Z'),
-    })
-    await collector.saveIngestConfig({
-      url: 'https://demo.convex.site/api/v1/raw-ingestions',
-      token: 'ingest-token-abc',
+      localSyncTarget: {
+        computeSyncPlan,
+        ingestBankBatch,
+      },
     })
 
     const result = await collector.runSync({
       provider: 'max',
       mode: 'fixture',
-      batchId: 'fixture-upload-001',
+      batchId: 'fixture-local-001',
       onProgress: (event) => events.push(event),
     })
 
@@ -156,12 +140,14 @@ describe('createCollector', () => {
       provider: 'max',
       syncKind: 'manual_import',
       startDate: '2026-11-24',
-      batchId: 'fixture-upload-001',
+      batchId: 'fixture-local-001',
       accountCount: 2,
       transactionCount: 4,
       futureDebitCount: 1,
       receivedAt: 1735030800000,
     })
+    expect(computeSyncPlan).not.toHaveBeenCalled()
+    expect(ingestBankBatch).toHaveBeenCalledTimes(1)
     expect(events.map((e) => e.stage)).toEqual([
       'planning',
       'scraping',
@@ -170,58 +156,50 @@ describe('createCollector', () => {
     ])
   })
 
-  it('resolves auto sync plan from server, uses persistent Hapoalim profile, and emits progress', async () => {
+  it('resolves auto backfill plan from localSyncTarget, uses persistent Hapoalim profile, and emits progress', async () => {
     const store = new InMemorySecretStore()
     const events: Array<SyncProgressEvent> = []
     let capturedHapoalimOptions: PersistentHapoalimOptions | undefined
 
-    const mockFetch = vi.fn((input: Parameters<typeof fetch>[0]) => {
-      const url = String(input)
-      if (url.includes('/api/v1/sync-plan')) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              generatedAt: 1735030800000,
-              providers: [
-                {
-                  provider: 'hapoalim',
-                  lastSuccessfulSyncAt: null,
-                  earliestCoveredDate: null,
-                  latestCoveredDate: null,
-                  batchCount: 0,
-                  recommendedSync: {
-                    kind: 'backfill',
-                    startDate: '2025-12-24',
-                    futureMonthsToScrape: 0,
-                    overlapDays: 14,
-                  },
-                },
-              ],
-            }),
-            { status: 200, headers: { 'content-type': 'application/json' } },
-          ),
-        )
-      }
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            status: 'ingested',
-            batchId: 'auto-sync-001',
-            batchDocId: 'doc_auto_1',
-            receivedAt: 1735030900000,
-            accountCount: 2,
-            transactionCount: 4,
-          }),
-          { status: 201, headers: { 'content-type': 'application/json' } },
+    const computeSyncPlan = vi.fn<LocalSyncTarget['computeSyncPlan']>(() => ({
+      generatedAt: 1735030800000,
+      providers: [
+        {
+          provider: 'hapoalim',
+          lastSuccessfulSyncAt: null,
+          earliestCoveredDate: null,
+          latestCoveredDate: null,
+          batchCount: 0,
+          recommendedSync: {
+            kind: 'backfill',
+            startDate: '2025-12-24',
+            futureMonthsToScrape: 0,
+            overlapDays: 14,
+          },
+        },
+      ],
+    }))
+    const ingestBankBatch = vi.fn<LocalSyncTarget['ingestBankBatch']>(
+      (payload) => ({
+        status: 'ingested',
+        batchId: payload.batchId,
+        receivedAt: 1735030900000,
+        accountCount: payload.accounts.length,
+        transactionCount: payload.accounts.reduce(
+          (sum, acc) => sum + acc.txns.length,
+          0,
         ),
-      )
-    })
+      }),
+    )
 
     const collector = createCollector({
       secretStore: store,
       profileBaseDir: tempProfileDir,
-      fetchFn: mockFetch as unknown as typeof fetch,
       now: () => new Date('2026-12-24T10:00:00.000Z'),
+      localSyncTarget: {
+        computeSyncPlan,
+        ingestBankBatch,
+      },
       createHapoalimScraperFn: (hapoalimOptions) => {
         capturedHapoalimOptions = hapoalimOptions
         let progressCb:
@@ -248,14 +226,13 @@ describe('createCollector', () => {
       },
     })
 
-    await collector.saveIngestConfig({
-      url: 'https://demo.convex.site/api/v1/raw-ingestions',
-      token: 'ingest-token-xyz',
-    })
     await collector.saveProviderCredentials('hapoalim', {
       userCode: 'demo-code',
       password: 'demo-password',
     })
+
+    const plan = await collector.fetchSyncPlan('hapoalim')
+    expect(plan.providers[0]?.recommendedSync.kind).toBe('backfill')
 
     const result = await collector.runSync({
       provider: 'hapoalim',
@@ -283,6 +260,116 @@ describe('createCollector', () => {
       'uploading',
       'completed',
     ])
+  })
+
+  it('supports explicit incremental and backfill modes via localSyncTarget', async () => {
+    const store = new InMemorySecretStore()
+    const computeSyncPlan = vi.fn<LocalSyncTarget['computeSyncPlan']>()
+    const ingestBankBatch = vi.fn<LocalSyncTarget['ingestBankBatch']>(
+      (payload) => ({
+        status: 'duplicate',
+        batchId: payload.batchId,
+        receivedAt: 1735030950000,
+        accountCount: payload.accounts.length,
+        transactionCount: payload.accounts.reduce(
+          (sum, acc) => sum + acc.txns.length,
+          0,
+        ),
+      }),
+    )
+
+    const collector = createCollector({
+      secretStore: store,
+      profileBaseDir: tempProfileDir,
+      now: () => new Date('2026-12-24T10:00:00.000Z'),
+      localSyncTarget: {
+        computeSyncPlan,
+        ingestBankBatch,
+      },
+      createScraperFn: ((options: { startDate: Date }) => ({
+        onProgress: () => {},
+        scrape: () =>
+          Promise.resolve(buildFixtureScrapeResult('max', options.startDate)),
+      })) as unknown as CreateCollectorOptions['createScraperFn'],
+    })
+
+    await collector.saveProviderCredentials('max', {
+      username: 'demo-user',
+      password: 'demo-password',
+    })
+
+    const incremental = await collector.runSync({
+      provider: 'max',
+      mode: 'incremental',
+      batchId: 'inc-sync-001',
+    })
+    expect(incremental).toMatchObject({
+      status: 'duplicate',
+      provider: 'max',
+      syncKind: 'incremental',
+      startDate: '2026-11-24',
+      batchId: 'inc-sync-001',
+    })
+
+    const backfill = await collector.runSync({
+      provider: 'max',
+      mode: 'backfill',
+      batchId: 'backfill-sync-001',
+    })
+    expect(backfill).toMatchObject({
+      status: 'duplicate',
+      provider: 'max',
+      syncKind: 'backfill',
+      startDate: '2025-12-24',
+      batchId: 'backfill-sync-001',
+    })
+    expect(computeSyncPlan).not.toHaveBeenCalled()
+  })
+
+  it('throws clear errors when localSyncTarget is missing or reports a conflict', async () => {
+    const store = new InMemorySecretStore()
+    const collectorWithoutTarget = createCollector({
+      secretStore: store,
+      profileBaseDir: tempProfileDir,
+    })
+
+    await expect(collectorWithoutTarget.fetchSyncPlan('hapoalim')).rejects.toThrow(
+      /Local sync target is not configured/,
+    )
+
+    const failedEvents: Array<SyncProgressEvent> = []
+    await expect(
+      collectorWithoutTarget.runSync({
+        provider: 'hapoalim',
+        mode: 'fixture',
+        batchId: 'missing-target-001',
+        onProgress: (event) => failedEvents.push(event),
+      }),
+    ).rejects.toThrow(/Local sync target is not configured/)
+    expect(failedEvents.at(-1)?.stage).toBe('failed')
+
+    const conflictCollector = createCollector({
+      secretStore: store,
+      profileBaseDir: tempProfileDir,
+      localSyncTarget: {
+        computeSyncPlan: () => ({ generatedAt: 0, providers: [] }),
+        ingestBankBatch: (payload) => ({
+          status: 'conflict',
+          batchId: payload.batchId,
+          receivedAt: 0,
+          accountCount: 0,
+          transactionCount: 0,
+        }),
+      },
+    })
+
+    await expect(
+      conflictCollector.runSync({
+        provider: 'max',
+        mode: 'fixture',
+        batchId: 'conflict-batch-001',
+      }),
+    ).rejects.toThrow(/Batch ID conflict/)
   })
 })
 

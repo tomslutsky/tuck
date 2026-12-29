@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createLocalBackend } from '@famfin/backend'
-import { fetchSyncPlan, resetBrowserSession } from '@famfin/collector'
+import { resetBrowserSession } from '@famfin/collector'
 import { getFamfinBatchJsonSchema, parseFamfinBatch } from '@famfin/shared'
 import { CompanyTypes, SCRAPERS } from 'israeli-bank-scrapers'
 import collectorPackage from 'israeli-bank-scrapers/package.json' with { type: 'json' }
@@ -19,7 +19,7 @@ import { createFictionalScrapeResult } from './fixture.ts'
 import { sanitizeScraperResultToPayload } from './payload.ts'
 import { runProviderScrape } from './scraper.ts'
 import { validateIngestEndpointUrl } from './security.ts'
-import { uploadRawIngestionPayload } from './upload.ts'
+import { fetchSyncPlan, uploadRawIngestionPayload } from './upload.ts'
 import type { CreateScraperFn } from './scraper.ts'
 
 export function parseCliArgs(argv: ReadonlyArray<string>, now = new Date()) {

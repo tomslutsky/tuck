@@ -5,16 +5,10 @@ import type { RawIngestionPayload } from '@famfin/shared'
 export type RawIngestionProvider = RawIngestionPayload['source']['provider']
 
 export const DEFAULT_KEYCHAIN_SERVICE = 'com.famfin.collector'
-export const INGEST_CONFIG_ACCOUNT = 'ingest-config'
 const MANIFEST_ACCOUNT = '__famfin_accounts__'
 const SAFE_KEYCHAIN_IDENTIFIER_RE = /^[A-Za-z0-9._:-]+$/
 
 const VALID_PROVIDER_SET = new Set<string>(RAW_INGESTION_PROVIDERS)
-
-export interface IngestConfig {
-  token: string
-  url: string
-}
 
 export interface SecretStore {
   get: (account: string) => Promise<string | null>
@@ -242,38 +236,6 @@ export class InMemorySecretStore implements SecretStore {
 
 export function providerAccountKey(provider: RawIngestionProvider) {
   return `provider:${provider}`
-}
-
-export async function loadIngestConfig(
-  store: SecretStore,
-) {
-  const raw = await store.get(INGEST_CONFIG_ACCOUNT)
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw) as Partial<IngestConfig>
-    if (typeof parsed.token !== 'string' || typeof parsed.url !== 'string') {
-      return null
-    }
-    return { token: parsed.token, url: parsed.url }
-  } catch {
-    return null
-  }
-}
-
-export async function saveIngestConfigToStore(
-  store: SecretStore,
-  config: IngestConfig,
-) {
-  await store.set(
-    INGEST_CONFIG_ACCOUNT,
-    JSON.stringify({ token: config.token, url: config.url }),
-  )
-}
-
-export async function deleteIngestConfigFromStore(
-  store: SecretStore,
-) {
-  await store.delete(INGEST_CONFIG_ACCOUNT)
 }
 
 export async function loadProviderCredentials(

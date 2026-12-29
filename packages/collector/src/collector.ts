@@ -11,23 +11,13 @@ import { ScraperErrorTypes } from 'israeli-bank-scrapers/lib/scrapers/errors.js'
 import collectorPackage from 'israeli-bank-scrapers/package.json' with { type: 'json' }
 import { z } from 'zod'
 import { resolveBrowserExecutablePath } from './browser.ts'
-import {
-  exchangeCompanionLinkCode,
-  fetchSyncPlan as fetchSyncPlanHttp,
-  signInCompanion,
-  uploadRawIngestion,
-  validateIngestEndpointUrl,
-} from './client.ts'
 import { buildFixtureScrapeResult } from './fixture.ts'
 import { PersistentHapoalim } from './hapoalim.ts'
 import {
   MacOsKeychainStore,
-  deleteIngestConfigFromStore,
   deleteProviderCredentialsFromStore,
   listConfiguredProviders,
-  loadIngestConfig,
   loadProviderCredentials,
-  saveIngestConfigToStore,
   saveProviderCredentialsToStore,
 } from './keychain.ts'
 import { sanitizeScraperResultToPayload } from './payload.ts'
@@ -50,10 +40,8 @@ import type {
 } from 'israeli-bank-scrapers'
 import type { PersistentHapoalimOptions } from './hapoalim.ts'
 import type {
-  ExchangeLinkCodeOptions,
   RawIngestionProvider,
   RunSyncOptions,
-  SignInAndProvisionOptions,
   SyncProgressEvent,
 } from './index.ts'
 import type { SecretStore } from './keychain.ts'
@@ -92,13 +80,12 @@ export interface LocalSyncTarget {
 export interface CreateCollectorOptions {
   secretStore?: SecretStore
   profileBaseDir?: string
-  fetchFn?: typeof fetch
   createScraperFn?: typeof createScraper
   createHapoalimScraperFn?: (options: PersistentHapoalimOptions) => ScraperLike
   now?: () => Date
   /** Optional resolver for the Chromium executable used by bank scrapers. */
   getBrowserExecutablePath?: () => string | undefined
-  /** When set, sync plans and ingestion go directly to the local SQLite backend instead of HTTP. */
+  /** Target local SQLite backend for sync plans and raw batch ingestion. */
   localSyncTarget?: LocalSyncTarget
 }
 
@@ -129,7 +116,6 @@ export function createCollector(
   const secretStore: SecretStore =
     options.secretStore ?? new MacOsKeychainStore()
   const profileBaseDir = options.profileBaseDir ?? getDefaultProfileBaseDir()
-  const fetchFn = options.fetchFn
   const createScraperFn = options.createScraperFn ?? createScraper
   const createHapoalimScraperFn =
     options.createHapoalimScraperFn ??
@@ -154,41 +140,8 @@ export function createCollector(
   }
 
   async function getConfigStatus() {
-    const [ingestConfig, configuredProviders] = await Promise.all([
-      localSyncTarget ? Promise.resolve(null) : loadIngestConfig(secretStore),
-      listConfiguredProviders(secretStore),
-    ])
-    if (localSyncTarget) {
-      return {
-        hasIngestToken: true,
-        ingestUrl: 'local://sqlite',
-        configuredProviders,
-      }
-    }
-    return {
-      hasIngestToken: Boolean(ingestConfig?.token),
-      ingestUrl: ingestConfig?.url ?? null,
-      configuredProviders,
-    }
-  }
-
-  async function saveIngestConfig(config: {
-    token: string
-    url: string
-  }) {
-    const validatedUrl = validateIngestEndpointUrl(config.url)
-    const token = config.token.trim()
-    if (!token) {
-      throw new Error('Ingestion token is required')
-    }
-    await saveIngestConfigToStore(secretStore, {
-      token,
-      url: validatedUrl.toString(),
-    })
-  }
-
-  async function deleteIngestConfig() {
-    await deleteIngestConfigFromStore(secretStore)
+    const configuredProviders = await listConfiguredProviders(secretStore)
+    return { configuredProviders }
   }
 
   async function saveProviderCredentials(
@@ -233,21 +186,12 @@ export function createCollector(
     if (provider) {
       assertValidProvider(provider)
     }
-    if (localSyncTarget) {
-      return await localSyncTarget.computeSyncPlan(provider)
-    }
-    const ingestConfig = await loadIngestConfig(secretStore)
-    if (!ingestConfig || !ingestConfig.token || !ingestConfig.url) {
+    if (!localSyncTarget) {
       throw new Error(
-        'Ingestion config is not set. Save ingest URL and token first.',
+        'Local sync target is not configured. Provide localSyncTarget when creating the collector.',
       )
     }
-    return fetchSyncPlanHttp({
-      ingestUrl: ingestConfig.url,
-      token: ingestConfig.token,
-      provider,
-      fetchFn,
-    })
+    return await localSyncTarget.computeSyncPlan(provider)
   }
 
   async function runSync(runOptions: RunSyncOptions) {
@@ -279,16 +223,9 @@ export function createCollector(
 
       emit('planning', `Planning sync for ${provider}`)
 
-      const ingestConfig = localSyncTarget
-        ? null
-        : await loadIngestConfig(secretStore)
-      if (
-        !dryRun &&
-        !localSyncTarget &&
-        (!ingestConfig || !ingestConfig.token || !ingestConfig.url)
-      ) {
+      if (!dryRun && !localSyncTarget) {
         throw new Error(
-          'Ingestion config is not set. Save ingest URL and token first.',
+          'Local sync target is not configured. Provide localSyncTarget when creating the collector.',
         )
       }
 
@@ -308,19 +245,8 @@ export function createCollector(
           (CARD_PROVIDERS.has(provider) ? DEFAULT_FUTURE_MONTHS : 0)
       } else if (mode === 'incremental') {
         syncKind = 'incremental'
-      } else if (
-        mode === 'auto' &&
-        !runOptions.startDate &&
-        (localSyncTarget || ingestConfig)
-      ) {
-        const plan = localSyncTarget
-          ? await localSyncTarget.computeSyncPlan(provider)
-          : await fetchSyncPlanHttp({
-              ingestUrl: ingestConfig!.url,
-              token: ingestConfig!.token,
-              provider,
-              fetchFn,
-            })
+      } else if (mode === 'auto' && !runOptions.startDate && localSyncTarget) {
+        const plan = await localSyncTarget.computeSyncPlan(provider)
         const providerPlan = plan.providers.find(
           (entry) => entry.provider === provider,
         )
@@ -381,45 +307,22 @@ export function createCollector(
       }
 
       emit('uploading', `Saving sanitized batch for ${provider}`)
-      let uploaded: {
-        status: 'ingested' | 'duplicate'
-        batchId: string
-        receivedAt: number
-        accountCount: number
-        transactionCount: number
-      }
-      if (localSyncTarget) {
-        const res = await localSyncTarget.ingestBankBatch(payload)
-        if (res.status === 'conflict') {
-          throw new Error('Batch ID conflict with existing records')
-        }
-        uploaded = {
-          status: res.status,
-          batchId: res.batchId,
-          receivedAt: res.receivedAt,
-          accountCount: res.accountCount,
-          transactionCount: res.transactionCount,
-        }
-      } else {
-        uploaded = await uploadRawIngestion({
-          ingestUrl: ingestConfig!.url,
-          token: ingestConfig!.token,
-          payload,
-          fetchFn,
-        })
+      const res = await localSyncTarget!.ingestBankBatch(payload)
+      if (res.status === 'conflict') {
+        throw new Error('Batch ID conflict with existing records')
       }
 
       emit('completed', `Sync completed for ${provider}`)
       return {
-        status: uploaded.status,
+        status: res.status,
         provider,
         syncKind,
         startDate,
-        batchId: uploaded.batchId,
-        accountCount: uploaded.accountCount,
-        transactionCount: uploaded.transactionCount,
+        batchId: res.batchId,
+        accountCount: res.accountCount,
+        transactionCount: res.transactionCount,
         futureDebitCount,
-        receivedAt: uploaded.receivedAt,
+        receivedAt: res.receivedAt,
       }
     } catch (error) {
       const message =
@@ -581,53 +484,6 @@ export function createCollector(
     return result
   }
 
-  async function signInAndProvisionKey(
-    signInOptions: SignInAndProvisionOptions,
-  ) {
-    const authRes = await signInCompanion({
-      serverUrl: signInOptions.serverUrl,
-      username: signInOptions.username,
-      password: signInOptions.password,
-      deviceLabel: signInOptions.deviceLabel,
-      fetchFn,
-    })
-
-    const validatedIngestUrl = validateIngestEndpointUrl(authRes.ingestUrl)
-    await saveIngestConfigToStore(secretStore, {
-      token: authRes.apiKey,
-      url: validatedIngestUrl.toString(),
-    })
-
-    return {
-      keyPrefix: authRes.keyPrefix,
-      householdId: authRes.householdId,
-      ingestUrl: validatedIngestUrl.toString(),
-    }
-  }
-
-  async function exchangeLinkCodeAndSave(
-    exchangeOptions: ExchangeLinkCodeOptions,
-  ) {
-    const authRes = await exchangeCompanionLinkCode({
-      siteUrl: exchangeOptions.siteUrl,
-      code: exchangeOptions.code,
-      deviceLabel: exchangeOptions.deviceLabel,
-      fetchFn,
-    })
-
-    const validatedIngestUrl = validateIngestEndpointUrl(authRes.ingestUrl)
-    await saveIngestConfigToStore(secretStore, {
-      token: authRes.apiKey,
-      url: validatedIngestUrl.toString(),
-    })
-
-    return {
-      keyPrefix: authRes.keyPrefix,
-      householdId: authRes.householdId,
-      ingestUrl: validatedIngestUrl.toString(),
-    }
-  }
-
   async function testProviderCredentials(
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
@@ -662,10 +518,6 @@ export function createCollector(
   return {
     listProviders,
     getConfigStatus,
-    saveIngestConfig,
-    signInAndProvisionKey,
-    exchangeLinkCodeAndSave,
-    deleteIngestConfig,
     saveProviderCredentials,
     testProviderCredentials,
     deleteProviderCredentials,

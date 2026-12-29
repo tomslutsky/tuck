@@ -66,7 +66,6 @@ export function buildProviderStates({
   const planByProvider = new Map(
     (plans ?? []).map((plan) => [plan.provider, plan] as const),
   )
-  const connected = Boolean(config?.hasIngestToken && config?.ingestUrl)
 
   return providers.map((provider) => {
     const plan = planByProvider.get(provider.id)
@@ -82,7 +81,7 @@ export function buildProviderStates({
       hasCredentials,
       manualLogin,
       isActive: hasCredentials || manualLogin || hasSyncHistory(plan),
-      canSync: connected && (hasCredentials || manualLogin),
+      canSync: hasCredentials || manualLogin,
     }
   })
 }

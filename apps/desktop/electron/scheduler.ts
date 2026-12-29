@@ -232,8 +232,7 @@ export function createCompanionScheduler(
       const collector = options.getCollector()
       const configStatus = await collector.getConfigStatus()
 
-      const hasBankProviders =
-        configStatus.hasIngestToken && configStatus.configuredProviders.length > 0
+      const hasBankProviders = configStatus.configuredProviders.length > 0
 
       if (!hasBankProviders && !options.onPostBankSync) {
         if (params.manualTrigger) {

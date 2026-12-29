@@ -5,10 +5,9 @@ import {
   DEFAULT_KEYCHAIN_SERVICE,
   InMemorySecretStore,
   MacOsKeychainStore,
+  deleteProviderCredentialsFromStore,
   listConfiguredProviders,
-  loadIngestConfig,
   loadProviderCredentials,
-  saveIngestConfigToStore,
   saveProviderCredentialsToStore,
 } from './keychain.ts'
 import type { ChildProcess } from 'node:child_process'
@@ -134,26 +133,26 @@ describe('MacOsKeychainStore', () => {
 
   it('returns null when an account is not found and ignores not-found on delete', async () => {
     const { store } = createMockKeychainHarness()
-    expect(await store.get('ingest-config')).toBeNull()
-    await expect(store.delete('ingest-config')).resolves.toBeUndefined()
+    expect(await store.get('provider:hapoalim')).toBeNull()
+    await expect(store.delete('provider:hapoalim')).resolves.toBeUndefined()
   })
 
   it('tracks configured accounts across set and delete', async () => {
     const { store } = createMockKeychainHarness()
-    await store.set('ingest-config', JSON.stringify({ token: 't', url: 'https://demo.convex.site' }))
+    await store.set('provider:leumi', JSON.stringify({ username: 'u', password: 'p' }))
     await store.set('provider:hapoalim', JSON.stringify({ userCode: 'u', password: 'p' }))
     await store.set('provider:max', JSON.stringify({ username: 'u', password: 'p' }))
 
     expect(await store.listAccounts()).toEqual([
-      'ingest-config',
       'provider:hapoalim',
+      'provider:leumi',
       'provider:max',
     ])
 
     await store.delete('provider:max')
     expect(await store.listAccounts()).toEqual([
-      'ingest-config',
       'provider:hapoalim',
+      'provider:leumi',
     ])
     expect(await store.get('provider:max')).toBeNull()
   })
@@ -167,13 +166,9 @@ describe('MacOsKeychainStore', () => {
 })
 
 describe('InMemorySecretStore and typed helpers', () => {
-  it('stores and lists ingest config and provider credentials', async () => {
+  it('stores, lists, and deletes provider credentials', async () => {
     const store = new InMemorySecretStore()
 
-    await saveIngestConfigToStore(store, {
-      token: 'ingest-token-123',
-      url: 'https://demo.convex.site/api/v1/raw-ingestions',
-    })
     await saveProviderCredentialsToStore(store, 'hapoalim', {
       userCode: 'demo',
       password: 'secret',
@@ -183,14 +178,14 @@ describe('InMemorySecretStore and typed helpers', () => {
       password: 'secret2',
     })
 
-    expect(await loadIngestConfig(store)).toEqual({
-      token: 'ingest-token-123',
-      url: 'https://demo.convex.site/api/v1/raw-ingestions',
-    })
     expect(await loadProviderCredentials(store, 'hapoalim')).toEqual({
       userCode: 'demo',
       password: 'secret',
     })
     expect(await listConfiguredProviders(store)).toEqual(['hapoalim', 'leumi'])
+
+    await deleteProviderCredentialsFromStore(store, 'leumi')
+    expect(await loadProviderCredentials(store, 'leumi')).toBeNull()
+    expect(await listConfiguredProviders(store)).toEqual(['hapoalim'])
   })
 })
