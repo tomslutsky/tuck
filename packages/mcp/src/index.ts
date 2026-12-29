@@ -6,7 +6,10 @@ export { createFamFinMcpServer } from './server.ts'
 export type {
   FamFinReadAdapter,
   HouseholdOverviewResult,
+  ProposeTransactionUpdateItemInput,
+  ProposeTransactionUpdatesInput,
   SanitizedAccountDto,
+  SanitizedCategoryRuleDto,
   SanitizedEarmarkDto,
   SanitizedMonthlyCashFlowDto,
   SanitizedPensionOverviewDto,
@@ -15,3 +18,12 @@ export type {
   SearchTransactionsFilter,
   SearchTransactionsResult,
 } from './adapter.ts'
+export type {
+  DataSyncTargetToken,
+  ProposeCashflowTargetsInput,
+  ProposeCategoryRuleInput,
+  ProposeDataSyncInput,
+  ProposeEarmarkChangeInput,
+  ProposeEquityGrantUpdateInput,
+  ProposeSettingsUpdateInput,
+} from './proposals.ts'

@@ -110,4 +110,78 @@ describe('codex app-server notification mapping', () => {
       }),
     ).toContain('2026-11')
   })
+
+  it('extracts structured proposal payloads even when JSON exceeds 1200 chars', () => {
+    const items = Array.from({ length: 6 }, (_, i) => ({
+      transactionId: `tx-${i + 1}`,
+      date: '2026-11-10',
+      description: `TOKYO MERCHANT ${i + 1}`,
+      provider: 'hapoalim',
+      accountAlias: 'account #1',
+      chargedAmount: -100,
+      chargedCurrency: 'ILS',
+      amountIls: -100,
+      before: {
+        category: 'לא מסווג',
+        categorySource: 'uncategorized',
+        oneOff: false,
+        excluded: false,
+        earmarkId: null,
+        earmarkName: null,
+        notes: null,
+      },
+      after: {
+        category: 'לא מסווג',
+        categorySource: 'uncategorized',
+        oneOff: true,
+        excluded: false,
+        earmarkId: null,
+        earmarkName: null,
+        notes: null,
+      },
+      patch: { oneOff: true },
+    }))
+    const proposalPayload = {
+      kind: 'famfin.proposal/v1',
+      action: 'batch_update_transactions',
+      proposalId: 'prop-codex-large',
+      reason: 'סימון הוצאות יפן כחד-פעמיות',
+      summary: 'סימון הוצאות יפן כחד-פעמיות (6 תנועות)',
+      totalAmountIls: -600,
+      currencyTotals: { ILS: -600 },
+      itemCount: 6,
+      items,
+    }
+    const rawText = JSON.stringify(proposalPayload, null, 2)
+    expect(rawText.length).toBeGreaterThan(1200)
+
+    const mapped = mapAppServerNotification(
+      'item/completed',
+      {
+        threadId: 't1',
+        turnId: 'u1',
+        item: {
+          id: 'call-prop',
+          type: 'mcpToolCall',
+          server: 'famfin',
+          tool: 'propose_transaction_updates',
+          status: 'completed',
+          result: { content: [{ type: 'text', text: rawText }] },
+        },
+      },
+      'run-prop',
+    )
+
+    expect(mapped?.type).toBe('tool_call')
+    if (
+      mapped?.type === 'tool_call' &&
+      mapped.proposal?.action === 'batch_update_transactions'
+    ) {
+      expect(mapped.proposal.proposalId).toBe('prop-codex-large')
+      expect(mapped.proposal.items).toHaveLength(6)
+      expect(mapped.outputSummary?.length).toBeLessThanOrEqual(1205)
+    } else {
+      throw new Error('Expected batch_update_transactions proposal')
+    }
+  })
 })

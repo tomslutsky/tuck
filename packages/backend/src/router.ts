@@ -2,8 +2,10 @@ import {
   EQUITY_GRANT_TYPES,
   EQUITY_TRANCHE_STATUSES,
   RAW_INGESTION_PROVIDERS,
+  assistantProposalSchema,
   famfinBatchSchema,
   getFamfinBatchJsonSchema,
+  proposalResolutionSchema,
   rawIngestionPayloadSchema,
   rawIngestionProviderSchema,
 } from '@famfin/shared'
@@ -16,6 +18,7 @@ import {
   getAssistantThread,
   listAssistantThreads,
   renameAssistantThread,
+  updateProposalResolution,
 } from './assistant.ts'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import {
@@ -49,6 +52,7 @@ import {
   upsertEquityGrant,
 } from './investments.ts'
 import {
+  batchUpdateTransactions,
   deleteCategoryRule,
   getMonthlySpendingSummary,
   getTransactionStats,
@@ -71,6 +75,7 @@ import {
   scenarioParamsSchema,
   upsertScenario,
 } from './projections.ts'
+import { applyProposal, undoProposal } from './proposals.ts'
 import { ingestRawBankPayload } from './reconciliation.ts'
 import { parseXlsxTable } from './schwabXlsx.ts'
 import { endpoint, revisionSubscription, router } from './server.ts'
@@ -191,6 +196,28 @@ export const appRouter = router({
       )
       .mutation(({ ctx, input }) =>
         ctx.runMutation(updateTransactionHousehold, input),
+      ),
+
+    batchUpdateTransactions: endpoint
+      .input(
+        z.object({
+          updates: z
+            .array(
+              z.object({
+                transactionId: z.string().min(1),
+                category: z.string().nullable().optional(),
+                notes: z.string().nullable().optional(),
+                excluded: z.boolean().nullable().optional(),
+                oneOff: z.boolean().nullable().optional(),
+                earmarkId: z.string().nullable().optional(),
+              }),
+            )
+            .min(1)
+            .max(500),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(batchUpdateTransactions, input),
       ),
 
     reclassifyHouseholdTransactions: endpoint.mutation(({ ctx }) =>
@@ -799,6 +826,43 @@ export const appRouter = router({
       .mutation(({ ctx, input }) =>
         ctx.runMutation(deleteAssistantThread, input),
       ),
+
+    updateProposalResolution: endpoint
+      .input(
+        z.object({
+          threadId: z.string().min(1),
+          messageId: z.string().min(1),
+          proposalId: z.string().min(1),
+          resolution: proposalResolutionSchema,
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(updateProposalResolution, input),
+      ),
+  }),
+
+  proposals: router({
+    execute: endpoint
+      .input(
+        z.object({
+          threadId: z.string().min(1).optional(),
+          messageId: z.string().min(1).optional(),
+          proposal: assistantProposalSchema,
+          selectedKeys: z.array(z.string()).optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(applyProposal, input)),
+
+    undo: endpoint
+      .input(
+        z.object({
+          threadId: z.string().min(1).optional(),
+          messageId: z.string().min(1).optional(),
+          proposalId: z.string().min(1),
+          resolution: proposalResolutionSchema,
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(undoProposal, input)),
   }),
 })
 

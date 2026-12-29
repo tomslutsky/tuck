@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
+import { parseAssistantProposal } from '@famfin/shared'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type {
   AgentProviderStatus,
@@ -27,7 +28,16 @@ export const FAMFIN_DEVELOPER_INSTRUCTIONS = [
   '- Reply in concise, well-structured Hebrew (using clean Markdown headings, bullet lists, and tables when comparing numbers) unless the user writes in English.',
   '- Keep ILS/USD amounts, dates, and signs unambiguous.',
   '- Respect FamFin financial rules: exclude unvested RSUs from current wealth, separate transfers/settlements and one-offs from operating monthly spending, and cite data freshness or caveats when relevant.',
-  '- Real financial records (accounts, transactions, investments, pension, settings) are strictly read-only. You may ONLY create, update, or delete hypothetical trial scenarios via `upsert_scenario` and `delete_scenario` when the user explores options or asks to compare alternatives. Never attempt shell or filesystem operations.',
+  '- Human-confirmed actions (`propose_*` tools): You CAN help the user update real household data safely via interactive Confirmation Cards. Always inspect current data with read tools first (`search_transactions`, `list_category_rules`, `list_earmarks`, `get_monthly_cashflow`, `get_investments_and_equity`), then call the matching `propose_*` tool:',
+  '  * `propose_transaction_updates` — mark expenses one-off / remove from monthly cashflow ("להוציא מהתזרים" / "לסמן כחד-פעמי" -> `oneOff: true`), recategorize, exclude/include, assign earmarks, or add notes.',
+  '  * `propose_category_rule` — create, update, or delete merchant categorization rules (so future & past charges auto-classify).',
+  '  * `propose_cashflow_targets` — set or clear monthly category spending targets.',
+  '  * `propose_earmark_change` — create/update checking earmarks (מעטפות בעו״ש), override a single month contribution, or delete an earmark.',
+  '  * `propose_settings_update` — update cashflow settings (emergency floor, salary day, expected income, variable budget, planned savings) and planning assumptions (current rent, marginal/capital-gains/gemel tax rates).',
+  '  * `propose_data_sync` — offer a one-click refresh for stale BOI FX rates, Yahoo Finance quotes, IBKR Flex, or connected Israeli banks/cards.',
+  '  * `propose_equity_grant_update` — update RSU/equity grant price, Section 102 lockup date, share counts, or notes using its opaque `grantRowId`.',
+  '  NEVER tell the user you lack permission to perform any of these actions, NEVER substitute `upsert_scenario` for a real data update request, and NEVER claim changes were already applied before the user clicks Approve on the card.',
+  '- You may directly create, update, or delete hypothetical trial scenarios via `upsert_scenario` and `delete_scenario` ONLY when the user is exploring hypothetical "what-if" options or scenario comparisons. Never attempt shell or filesystem operations.',
 ].join('\n')
 
 function tomlString(value: string) {
@@ -42,28 +52,31 @@ function summarizeJson(value: unknown, maxLen = 600) {
   return `${raw.slice(0, maxLen)}\n…`
 }
 
-function extractMcpToolOutputText(result: unknown): string | undefined {
-  if (!result || typeof result !== 'object') return summarizeJson(result)
-  const record = result as Record<string, unknown>
-  if (Array.isArray(record.content)) {
-    const texts = record.content
-      .map((part) => {
-        if (
-          part &&
-          typeof part === 'object' &&
-          'text' in part &&
-          typeof (part as { text?: unknown }).text === 'string'
-        ) {
-          return (part as { text: string }).text
-        }
-        return null
-      })
-      .filter((t): t is string => t !== null)
-    if (texts.length > 0) {
-      return summarizeJson(texts.join('\n'), 1200)
+function extractRawMcpToolOutputText(result: unknown): string | undefined {
+  if (result === undefined || result === null) return undefined
+  if (typeof result === 'string') return result
+  if (typeof result === 'object') {
+    const record = result as Record<string, unknown>
+    if (Array.isArray(record.content)) {
+      const texts = record.content
+        .map((part) => {
+          if (
+            part &&
+            typeof part === 'object' &&
+            'text' in part &&
+            typeof (part as { text?: unknown }).text === 'string'
+          ) {
+            return (part as { text: string }).text
+          }
+          return null
+        })
+        .filter((t): t is string => t !== null)
+      if (texts.length > 0) {
+        return texts.join('\n')
+      }
     }
   }
-  return summarizeJson(result, 1200)
+  return JSON.stringify(result, null, 2)
 }
 
 export function buildTurnPromptText(
@@ -174,6 +187,10 @@ export function mapAppServerNotification(
             ? 'completed'
             : 'running'
 
+      const rawOutput = extractRawMcpToolOutputText(item.result)
+      const proposal =
+        status === 'completed' ? parseAssistantProposal(rawOutput) : undefined
+
       return {
         type: 'tool_call',
         runId,
@@ -182,8 +199,9 @@ export function mapAppServerNotification(
         toolName,
         status,
         argsSummary: summarizeJson(item.arguments, 400),
-        outputSummary: extractMcpToolOutputText(item.result),
+        outputSummary: summarizeJson(rawOutput, 1200),
         error: errorMsg,
+        ...(proposal ? { proposal } : {}),
       }
     }
   }

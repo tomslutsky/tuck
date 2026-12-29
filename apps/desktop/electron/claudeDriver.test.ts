@@ -260,6 +260,99 @@ describe('claudeDriver', () => {
         },
       ])
     })
+
+    it('extracts structured proposal payloads from large tool_result blocks', () => {
+      const parser = createClaudeStreamParser('run-prop')
+      parser.feedLine(
+        JSON.stringify({
+          type: 'assistant',
+          message: {
+            id: 'msg-prop',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_prop',
+                name: 'mcp__famfin__propose_transaction_updates',
+                input: { reason: 'יפן', updates: [] },
+              },
+            ],
+          },
+        }),
+      )
+
+      const items = Array.from({ length: 6 }, (_, i) => ({
+        transactionId: `tx-${i + 1}`,
+        date: '2026-11-10',
+        description: `KYOTO SHOP ${i + 1}`,
+        provider: 'hapoalim',
+        accountAlias: 'account #1',
+        chargedAmount: -150,
+        chargedCurrency: 'ILS',
+        amountIls: -150,
+        before: {
+          category: 'לא מסווג',
+          categorySource: 'uncategorized',
+          oneOff: false,
+          excluded: false,
+          earmarkId: null,
+          earmarkName: null,
+          notes: null,
+        },
+        after: {
+          category: 'לא מסווג',
+          categorySource: 'uncategorized',
+          oneOff: true,
+          excluded: false,
+          earmarkId: null,
+          earmarkName: null,
+          notes: null,
+        },
+        patch: { oneOff: true },
+      }))
+      const rawText = JSON.stringify(
+        {
+          kind: 'famfin.proposal/v1',
+          action: 'batch_update_transactions',
+          proposalId: 'prop-claude-large',
+          reason: 'סימון הוצאות קיוטו כחד-פעמיות',
+          summary: 'סימון הוצאות קיוטו כחד-פעמיות (6 תנועות)',
+          totalAmountIls: -900,
+          currencyTotals: { ILS: -900 },
+          itemCount: 6,
+          items,
+        },
+        null,
+        2,
+      )
+      expect(rawText.length).toBeGreaterThan(1200)
+
+      const events = parser.feedLine(
+        JSON.stringify({
+          type: 'user',
+          message: {
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_prop',
+                content: [{ type: 'text', text: rawText }],
+              },
+            ],
+          },
+        }),
+      )
+
+      expect(events).toHaveLength(1)
+      expect(events[0].type).toBe('tool_call')
+      if (
+        events[0].type === 'tool_call' &&
+        events[0].proposal?.action === 'batch_update_transactions'
+      ) {
+        expect(events[0].proposal.proposalId).toBe('prop-claude-large')
+        expect(events[0].proposal.items).toHaveLength(6)
+      } else {
+        throw new Error('Expected batch_update_transactions proposal')
+      }
+    })
   })
 
   describe('MCP config generation and cleanup', () => {

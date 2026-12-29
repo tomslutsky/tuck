@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
+import { parseAssistantProposal } from '@famfin/shared'
 import {
   FAMFIN_DEVELOPER_INSTRUCTIONS,
   buildTurnPromptText,
@@ -105,8 +106,9 @@ function summarizeJson(value: unknown, maxLen = 600) {
   return `${raw.slice(0, maxLen)}\n…`
 }
 
-function extractToolResultText(content: unknown): string | undefined {
-  if (typeof content === 'string') return summarizeJson(content, 1200)
+function extractRawToolResultText(content: unknown): string | undefined {
+  if (content === undefined || content === null) return undefined
+  if (typeof content === 'string') return content
   if (Array.isArray(content)) {
     const texts = content
       .map((part) => {
@@ -122,10 +124,10 @@ function extractToolResultText(content: unknown): string | undefined {
       })
       .filter((t): t is string => t !== null)
     if (texts.length > 0) {
-      return summarizeJson(texts.join('\n'), 1200)
+      return texts.join('\n')
     }
   }
-  return summarizeJson(content, 1200)
+  return JSON.stringify(content, null, 2)
 }
 
 export function stripFamfinMcpPrefix(toolName: string) {
@@ -626,7 +628,11 @@ export function createClaudeStreamParser(runId: string): ClaudeStreamParser {
               : `tool-result-${Date.now()}`
           const toolName = toolNamesById.get(toolUseId) ?? 'tool'
           const isError = block.is_error === true
-          const summary = extractToolResultText(block.content)
+          const rawOutput = extractRawToolResultText(block.content)
+          const summary = summarizeJson(rawOutput, 1200)
+          const proposal = !isError
+            ? parseAssistantProposal(rawOutput)
+            : undefined
           events.push({
             type: 'tool_call',
             runId,
@@ -636,6 +642,7 @@ export function createClaudeStreamParser(runId: string): ClaudeStreamParser {
             status: isError ? 'error' : 'completed',
             outputSummary: isError ? undefined : summary,
             error: isError ? (summary ?? 'Tool execution error') : undefined,
+            ...(proposal ? { proposal } : {}),
           })
         }
         return events

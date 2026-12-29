@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto'
+import {
+  assistantProposalSchema,
+  proposalResolutionSchema,
+} from '@famfin/shared'
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assistantMessages, assistantThreads } from './schema.ts'
 import { defineMutation, defineQuery } from './server.ts'
+import type { ProposalResolution } from '@famfin/shared'
 
 export const assistantTurnPartSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -13,6 +18,8 @@ export const assistantTurnPartSchema = z.discriminatedUnion('kind', [
     argsSummary: z.string().optional(),
     outputSummary: z.string().optional(),
     error: z.string().optional(),
+    proposal: assistantProposalSchema.optional(),
+    proposalResolution: proposalResolutionSchema.optional(),
   }),
   z.object({
     kind: z.literal('reasoning'),
@@ -394,5 +401,70 @@ export const deleteAssistantThread = defineMutation(
       deleted: true,
       providerSessionId: existing.providerSessionId ?? undefined,
     }
+  },
+)
+
+export interface UpdateProposalResolutionInput {
+  threadId: string
+  messageId: string
+  proposalId: string
+  resolution: ProposalResolution
+}
+
+export const updateProposalResolution = defineMutation(
+  (ctx, input: UpdateProposalResolutionInput) => {
+    const thread = ctx.db
+      .select({ id: assistantThreads.id })
+      .from(assistantThreads)
+      .where(
+        and(
+          eq(assistantThreads.id, input.threadId),
+          eq(assistantThreads.householdId, ctx.householdId),
+        ),
+      )
+      .get()
+    if (!thread) return { updated: false }
+
+    const msg = ctx.db
+      .select()
+      .from(assistantMessages)
+      .where(
+        and(
+          eq(assistantMessages.id, input.messageId),
+          eq(assistantMessages.threadId, input.threadId),
+        ),
+      )
+      .get()
+    if (!msg) return { updated: false }
+
+    const parts = parseAssistantPartsJson(msg.partsJson)
+    let matched = false
+    const nextParts = parts.map((part) => {
+      if (
+        part.kind === 'tool' &&
+        part.proposal?.proposalId === input.proposalId
+      ) {
+        matched = true
+        return {
+          ...part,
+          proposalResolution: input.resolution,
+        }
+      }
+      return part
+    })
+
+    if (!matched) return { updated: false }
+
+    const now = Date.now()
+    ctx.db
+      .update(assistantMessages)
+      .set({
+        partsJson: serializeAssistantPartsJson(nextParts),
+        updatedAt: now,
+      })
+      .where(eq(assistantMessages.id, msg.id))
+      .run()
+
+    return { updated: true }
   },
 )

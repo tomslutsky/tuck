@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   compareScenarios,
   computeSyncPlan,
@@ -5,9 +6,29 @@ import {
   getNetWealthBreakdown,
   getPensionOverview,
   getPortfolioOverview,
+  getTransactionsByIds,
   listAccounts,
+  listCashflowEarmarks,
+  listCategoryRules,
   listTransactions,
 } from '@famfin/backend'
+import { FAMFIN_PROPOSAL_KIND } from '@famfin/shared'
+import {
+  buildCashflowTargetsProposal,
+  buildCategoryRuleProposal,
+  buildDataSyncProposal,
+  buildEarmarkChangeProposal,
+  buildEquityGrantUpdateProposal,
+  buildSettingsUpdateProposal,
+} from './proposals.ts'
+import type {
+  ProposeCashflowTargetsInput,
+  ProposeCategoryRuleInput,
+  ProposeDataSyncInput,
+  ProposeEarmarkChangeInput,
+  ProposeEquityGrantUpdateInput,
+  ProposeSettingsUpdateInput,
+} from './proposals.ts'
 import type {
   AccountSummaryDto,
   CashflowEarmarkDto,
@@ -23,7 +44,22 @@ import type {
   TransactionItemDto,
   UpsertScenarioInput,
 } from '@famfin/backend'
-import type { RawIngestionProvider } from '@famfin/shared'
+import type {
+  BatchUpdateTransactionsProposal,
+  DeleteCategoryRuleProposal,
+  DeleteEarmarkProposal,
+  RawIngestionProvider,
+  RunDataSyncProposal,
+  SetCategoryTargetsProposal,
+  SetEarmarkOverrideProposal,
+  TransactionHouseholdPatch,
+  TransactionProposalState,
+  TransactionUpdateProposalItem,
+  UpdateEquityGrantProposal,
+  UpdateHouseholdSettingsProposal,
+  UpsertCategoryRuleProposal,
+  UpsertEarmarkProposal,
+} from '@famfin/shared'
 
 /**
  * Redacts potential PII/identifiers from free-text bank descriptions:
@@ -82,6 +118,7 @@ export interface SanitizedAccountDto {
 }
 
 export interface SanitizedTransactionDto {
+  id: string
   date: string
   processedDate: string
   provider: RawIngestionProvider
@@ -122,7 +159,17 @@ export interface SearchTransactionsResult {
 }
 
 export interface SanitizedEarmarkDto
-  extends Omit<CashflowEarmarkDto, 'id' | 'notes'> {}
+  extends Omit<CashflowEarmarkDto, 'notes'> {}
+
+export interface ProposeTransactionUpdateItemInput
+  extends TransactionHouseholdPatch {
+  transactionId: string
+}
+
+export interface ProposeTransactionUpdatesInput {
+  reason: string
+  updates: Array<ProposeTransactionUpdateItemInput>
+}
 
 export interface SanitizedMonthlyCashFlowDto
   extends Omit<MonthlyCashFlowDto, 'earmarks' | 'openInstallments' | 'excluded'> {
@@ -137,6 +184,14 @@ export interface SanitizedMonthlyCashFlowDto
   excluded: Omit<MonthlyCashFlowDto['excluded'], 'items'> & {
     items: Array<Omit<MonthlyCashFlowDto['excluded']['items'][number], 'id'>>
   }
+}
+
+export interface SanitizedCategoryRuleDto {
+  id: string
+  matchKey: string
+  sampleDescription: string
+  category: string
+  excluded: boolean
 }
 
 export interface SanitizedPortfolioOverviewDto {
@@ -175,11 +230,14 @@ export interface SanitizedPortfolioOverviewDto {
   fxRates: PortfolioOverviewDto['fxRates']
   symbolPrices: PortfolioOverviewDto['symbolPrices']
   equityGrants: Array<{
+    grantRowId: string
     provider: 'schwab' | 'trustee'
     grantAlias: string
     employerSymbol: string
     grantType: string
     grantDate?: string
+    grantPrice?: number
+    grantPriceCurrency?: string
     totalShares: number
     vestedShares: number
     unvestedShares: number
@@ -292,11 +350,34 @@ export interface FamFinReadAdapter {
   getMonthlyCashFlow: (month?: string) => SanitizedMonthlyCashFlowDto
   listAccounts: () => Array<SanitizedAccountDto>
   listEarmarks: () => Array<SanitizedEarmarkDto>
+  listCategoryRules: () => Array<SanitizedCategoryRuleDto>
   getInvestmentsAndEquity: () => SanitizedPortfolioOverviewDto
   getPensionOverview: () => SanitizedPensionOverviewDto
   searchTransactions: (
     filter: SearchTransactionsFilter,
   ) => SearchTransactionsResult
+  proposeTransactionUpdates: (
+    input: ProposeTransactionUpdatesInput,
+  ) => BatchUpdateTransactionsProposal
+  proposeCategoryRule: (
+    input: ProposeCategoryRuleInput,
+  ) => UpsertCategoryRuleProposal | DeleteCategoryRuleProposal
+  proposeCashflowTargets: (
+    input: ProposeCashflowTargetsInput,
+  ) => SetCategoryTargetsProposal
+  proposeEarmarkChange: (
+    input: ProposeEarmarkChangeInput,
+  ) =>
+    | UpsertEarmarkProposal
+    | SetEarmarkOverrideProposal
+    | DeleteEarmarkProposal
+  proposeSettingsUpdate: (
+    input: ProposeSettingsUpdateInput,
+  ) => UpdateHouseholdSettingsProposal
+  proposeDataSync: (input: ProposeDataSyncInput) => RunDataSyncProposal
+  proposeEquityGrantUpdate: (
+    input: ProposeEquityGrantUpdateInput,
+  ) => UpdateEquityGrantProposal
 }
 
 export interface FamFinScenarioWriteAdapter {
@@ -321,13 +402,21 @@ function buildFxLookup(portfolio: PortfolioOverviewDto) {
   return map
 }
 
+function normalizeCurrencyCode(currency: string | undefined) {
+  const trimmed = (currency ?? 'ILS').trim()
+  if (!trimmed || trimmed === '₪' || trimmed.toUpperCase() === 'NIS') {
+    return 'ILS'
+  }
+  return trimmed.toUpperCase()
+}
+
 function toIls(
   amount: number,
   currency: string | undefined,
   fxRates: Record<string, { rate: number; asOfDate: string }>,
   missingCurrencies: Set<string>,
 ) {
-  const code = (currency ?? 'ILS').toUpperCase()
+  const code = normalizeCurrencyCode(currency)
   if (code === 'ILS') return amount
   const quote = fxRates[code]
   if (!quote) {
@@ -358,7 +447,7 @@ function effectiveCategory(tx: TransactionItemDto): {
 }
 
 function sanitizeEarmark(item: CashflowEarmarkDto): SanitizedEarmarkDto {
-  const { id: _id, notes: _notes, ...rest } = item
+  const { notes: _notes, ...rest } = item
   return rest
 }
 
@@ -388,6 +477,7 @@ function sanitizeTransaction(
   const cat = effectiveCategory(tx)
   const excluded = tx.household?.excluded ?? tx.autoExcluded ?? false
   return {
+    id: tx.id,
     date: tx.date,
     processedDate: tx.processedDate,
     provider: tx.provider,
@@ -631,6 +721,16 @@ export function createBackendReadAdapter(
       )
     },
 
+    listCategoryRules() {
+      return runQuery(listCategoryRules).map((r) => ({
+        id: r.id,
+        matchKey: redactSensitiveText(r.matchKey),
+        sampleDescription: redactSensitiveText(r.sampleDescription),
+        category: r.category,
+        excluded: Boolean(r.excluded),
+      }))
+    },
+
     getInvestmentsAndEquity() {
       const portfolio = runQuery(getPortfolioOverview)
       const acctAlias = createAliasMap('brokerage')
@@ -672,11 +772,14 @@ export function createBackendReadAdapter(
         fxRates: portfolio.fxRates,
         symbolPrices: portfolio.symbolPrices,
         equityGrants: portfolio.equityGrants.map((g) => ({
+          grantRowId: g.id,
           provider: g.provider,
           grantAlias: grantAlias(g.grantId),
           employerSymbol: g.employerSymbol,
           grantType: g.grantType,
           grantDate: g.grantDate,
+          grantPrice: g.grantPrice,
+          grantPriceCurrency: g.grantPriceCurrency,
           totalShares: g.totalShares,
           vestedShares: g.vestedShares,
           unvestedShares: g.unvestedShares,
@@ -769,7 +872,7 @@ export function createBackendReadAdapter(
         }
 
         matched.push(tx)
-        const curr = tx.chargedCurrency.toUpperCase()
+        const curr = normalizeCurrencyCode(tx.chargedCurrency)
         const bucket = (totalsByCurrency[curr] ??= {
           net: 0,
           outflows: 0,
@@ -791,6 +894,250 @@ export function createBackendReadAdapter(
         totalsByCurrency,
         transactions: slice,
       }
+    },
+
+    proposeTransactionUpdates(input) {
+      const reason = redactSensitiveText(input.reason)
+      if (!reason) {
+        throw new Error('Proposal reason is required')
+      }
+      if (input.updates.length === 0) {
+        throw new Error('At least one transaction update is required')
+      }
+      if (input.updates.length > 200) {
+        throw new Error(
+          'Cannot propose updates for more than 200 transactions at once',
+        )
+      }
+
+      const seenTxIds = new Set<string>()
+      for (const upd of input.updates) {
+        const id = upd.transactionId.trim()
+        if (!id) {
+          throw new Error('Each update must include a non-empty transactionId')
+        }
+        if (seenTxIds.has(id)) {
+          throw new Error(`Duplicate transactionId in proposal: ${id}`)
+        }
+        seenTxIds.add(id)
+
+        const hasChange =
+          upd.oneOff !== undefined ||
+          upd.category !== undefined ||
+          upd.excluded !== undefined ||
+          upd.earmarkId !== undefined ||
+          upd.notes !== undefined
+        if (!hasChange) {
+          throw new Error(
+            `Update for transaction ${id} must specify at least one field to change`,
+          )
+        }
+      }
+
+      const transactionIds = Array.from(seenTxIds)
+      const fetched = runQuery(getTransactionsByIds, { transactionIds })
+      const txById = new Map(fetched.map((t) => [t.id, t]))
+      const missingTxIds = transactionIds.filter((id) => !txById.has(id))
+      if (missingTxIds.length > 0) {
+        throw new Error(`Transactions not found: ${missingTxIds.join(', ')}`)
+      }
+
+      const earmarks = runQuery(listCashflowEarmarks)
+      const earmarkById = new Map(earmarks.map((e) => [e.id, e.name]))
+      const missingEarmarkIds: Array<string> = []
+      for (const upd of input.updates) {
+        if (typeof upd.earmarkId === 'string' && upd.earmarkId.trim()) {
+          const eid = upd.earmarkId.trim()
+          if (!earmarkById.has(eid)) {
+            missingEarmarkIds.push(eid)
+          }
+        }
+      }
+      if (missingEarmarkIds.length > 0) {
+        throw new Error(
+          `Earmark not found: ${Array.from(new Set(missingEarmarkIds)).join(', ')}`,
+        )
+      }
+
+      const portfolio = runQuery(getPortfolioOverview)
+      const fxRates = buildFxLookup(portfolio)
+      const missingCurrencies = new Set<string>()
+      const aliasFor = createAliasMap('account')
+
+      let totalAmountIls = 0
+      const currencyTotals: Record<string, number> = {}
+      const items: Array<TransactionUpdateProposalItem> = []
+
+      for (const upd of input.updates) {
+        const tx = txById.get(upd.transactionId.trim())!
+        const currency = normalizeCurrencyCode(
+          tx.chargedCurrency ?? tx.originalCurrency,
+        )
+        const amountIls = round2(
+          toIls(tx.chargedAmount, currency, fxRates, missingCurrencies),
+        )
+        totalAmountIls = round2(totalAmountIls + amountIls)
+        currencyTotals[currency] = round2(
+          (currencyTotals[currency] ?? 0) + tx.chargedAmount,
+        )
+
+        const beforeCat = effectiveCategory(tx)
+        const beforeExcluded = tx.household?.excluded ?? tx.autoExcluded ?? false
+        const beforeOneOff = Boolean(tx.household?.oneOff)
+        const beforeEarmarkId = tx.household?.earmarkId ?? null
+        const beforeNotes = tx.household?.notes
+          ? redactSensitiveText(tx.household.notes)
+          : null
+
+        const before: TransactionProposalState = {
+          category: beforeCat.category,
+          categorySource: beforeCat.source,
+          oneOff: beforeOneOff,
+          excluded: beforeExcluded,
+          earmarkId: beforeEarmarkId,
+          earmarkName: beforeEarmarkId
+            ? (earmarkById.get(beforeEarmarkId) ?? null)
+            : null,
+          notes: beforeNotes,
+        }
+
+        const sanitizedPatch: TransactionHouseholdPatch = {
+          ...(upd.oneOff !== undefined ? { oneOff: upd.oneOff } : {}),
+          ...(upd.category !== undefined
+            ? {
+                category:
+                  upd.category === null
+                    ? null
+                    : upd.category.trim() || null,
+              }
+            : {}),
+          ...(upd.excluded !== undefined ? { excluded: upd.excluded } : {}),
+          ...(upd.earmarkId !== undefined
+            ? {
+                earmarkId:
+                  upd.earmarkId === null
+                    ? null
+                    : upd.earmarkId.trim() || null,
+              }
+            : {}),
+          ...(upd.notes !== undefined
+            ? {
+                notes:
+                  upd.notes === null
+                    ? null
+                    : redactSensitiveText(upd.notes) || null,
+              }
+            : {}),
+        }
+
+        const nextHouseholdCat =
+          sanitizedPatch.category !== undefined
+            ? sanitizedPatch.category
+            : (tx.household?.category ?? null)
+        let afterCat: {
+          category: string
+          source: TransactionProposalState['categorySource']
+        }
+        if (nextHouseholdCat) {
+          afterCat = { category: nextHouseholdCat, source: 'household' }
+        } else if (tx.autoCategory) {
+          afterCat = {
+            category: tx.autoCategory,
+            source: tx.autoCategorySource ?? 'heuristic',
+          }
+        } else {
+          afterCat = { category: 'לא מסווג', source: 'uncategorized' }
+        }
+
+        const afterOneOff =
+          sanitizedPatch.oneOff !== undefined
+            ? sanitizedPatch.oneOff
+            : beforeOneOff
+        const afterExcluded =
+          sanitizedPatch.excluded !== undefined
+            ? sanitizedPatch.excluded
+            : beforeExcluded
+        const afterEarmarkId =
+          sanitizedPatch.earmarkId !== undefined
+            ? sanitizedPatch.earmarkId
+            : beforeEarmarkId
+        const afterNotes =
+          sanitizedPatch.notes !== undefined ? sanitizedPatch.notes : beforeNotes
+
+        const after: TransactionProposalState = {
+          category: afterCat.category,
+          categorySource: afterCat.source,
+          oneOff: afterOneOff,
+          excluded: afterExcluded,
+          earmarkId: afterEarmarkId,
+          earmarkName: afterEarmarkId
+            ? (earmarkById.get(afterEarmarkId) ?? null)
+            : null,
+          notes: afterNotes,
+        }
+
+        items.push({
+          transactionId: tx.id,
+          date: tx.date,
+          description: redactSensitiveText(tx.description),
+          provider: tx.provider,
+          accountAlias: aliasFor(`${tx.provider}:${tx.accountNumber}`),
+          chargedAmount: tx.chargedAmount,
+          chargedCurrency: currency,
+          amountIls,
+          before,
+          after,
+          patch: sanitizedPatch,
+        })
+      }
+
+      const warnings: Array<string> = []
+      if (missingCurrencies.size > 0) {
+        warnings.push(
+          `Missing ILS FX rates for: ${Array.from(missingCurrencies).join(', ')}.`,
+        )
+      }
+
+      return {
+        kind: FAMFIN_PROPOSAL_KIND,
+        action: 'batch_update_transactions',
+        proposalId: randomUUID(),
+        reason,
+        summary: `${reason} (${items.length} תנועות)`,
+        totalAmountIls,
+        currencyTotals,
+        itemCount: items.length,
+        items,
+        ...(warnings.length > 0 ? { warnings } : {}),
+      }
+    },
+
+    proposeCategoryRule(input) {
+      return buildCategoryRuleProposal(runQuery, redactSensitiveText, input)
+    },
+
+    proposeCashflowTargets(input) {
+      return buildCashflowTargetsProposal(runQuery, redactSensitiveText, input)
+    },
+
+    proposeEarmarkChange(input) {
+      return buildEarmarkChangeProposal(runQuery, redactSensitiveText, input)
+    },
+
+    proposeSettingsUpdate(input) {
+      return buildSettingsUpdateProposal(runQuery, redactSensitiveText, input)
+    },
+
+    proposeDataSync(input) {
+      return buildDataSyncProposal(runQuery, redactSensitiveText, input)
+    },
+
+    proposeEquityGrantUpdate(input) {
+      return buildEquityGrantUpdateProposal(
+        runQuery,
+        redactSensitiveText,
+        input,
+      )
     },
   }
 }

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { AssistantComposer } from '~/components/AssistantComposer'
 import { AssistantMarkdown } from '~/components/AssistantMarkdown'
+import { AssistantProposalCard } from '~/components/AssistantProposalCard'
 import {
   LiveThinkingRow,
   WorkLogGroup,
@@ -69,15 +70,20 @@ import {
   saveAssistantPreferences,
   subscribeAssistantPreferences,
 } from '~/lib/assistantPrefs'
+import { executeProposal } from '~/lib/proposalExecutor'
 import {
   useAppendAssistantTurn,
   useAssistantThread,
   useAssistantThreads,
   useDeleteAssistantThread,
   useFinalizeAssistantMessage,
+  useUndoProposal,
+  useUpdateProposalResolution,
 } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
 import type { AssistantTurnPartDto } from '@famfin/backend'
+import type { AssistantProposal, ProposalResolution } from '@famfin/shared'
+import type { SyncItemRunState } from '~/lib/proposalExecutor'
 import type {
   AgentProvider,
   AssistantEffort,
@@ -124,9 +130,17 @@ const TOOL_LABELS: Record<string, string> = {
   get_monthly_cashflow: 'תזרים חודשי',
   list_accounts: 'חשבונות וכרטיסים',
   list_earmarks: 'מעטפות בעו״ש',
+  list_category_rules: 'כללי סיווג קיימים',
   get_investments_and_equity: 'השקעות ומניות עובדים',
   get_pension_overview: 'פנסיה, השתלמות וגמל',
   search_transactions: 'חיפוש תנועות',
+  propose_transaction_updates: 'הכנת הצעת עדכון תנועות',
+  propose_category_rule: 'הכנת הצעת כלל סיווג',
+  propose_cashflow_targets: 'הכנת הצעת יעדי קטגוריות',
+  propose_earmark_change: 'הכנת הצעת שינוי מעטפה',
+  propose_settings_update: 'הכנת הצעת עדכון הגדרות',
+  propose_data_sync: 'הכנת הצעת רענון נתונים',
+  propose_equity_grant_update: 'הכנת הצעת עדכון מענק מניות',
 }
 
 function loadPanelWidth() {
@@ -188,15 +202,27 @@ function extractFinalText(parts: Array<AssistantTurnPartDto>, fallback = '') {
   return fallback
 }
 
+type ToolPart = Extract<AssistantTurnPartDto, { kind: 'tool' }>
+
 type RenderSegment =
   | { type: 'activity'; key: string; items: Array<ActivityPart> }
   | { type: 'message'; key: string; part: MessagePart }
+  | {
+      type: 'proposal'
+      key: string
+      proposal: AssistantProposal
+      resolution?: ProposalResolution
+    }
 
 function groupTurnParts(
   parts: Array<AssistantTurnPartDto>,
 ): Array<RenderSegment> {
   const segments: Array<RenderSegment> = []
   let currentActivity: Array<ActivityPart> = []
+  let pendingProposals: Array<{
+    proposal: AssistantProposal
+    resolution?: ProposalResolution
+  }> = []
 
   const flushActivity = () => {
     if (currentActivity.length > 0) {
@@ -207,6 +233,17 @@ function groupTurnParts(
       })
       currentActivity = []
     }
+    if (pendingProposals.length > 0) {
+      for (const entry of pendingProposals) {
+        segments.push({
+          type: 'proposal',
+          key: `proposal-${entry.proposal.proposalId}`,
+          proposal: entry.proposal,
+          resolution: entry.resolution,
+        })
+      }
+      pendingProposals = []
+    }
   }
 
   for (const part of parts) {
@@ -215,6 +252,12 @@ function groupTurnParts(
       segments.push({ type: 'message', key: part.itemId, part })
     } else {
       currentActivity.push(part)
+      if (part.kind === 'tool' && part.proposal) {
+        pendingProposals.push({
+          proposal: part.proposal,
+          resolution: part.proposalResolution,
+        })
+      }
     }
   }
   flushActivity()
@@ -433,7 +476,35 @@ function CopyAnswerButton({ text }: { text: string }) {
   )
 }
 
-const ChatTurnRow = memo(function ChatTurnRow({ turn }: { turn: ChatTurn }) {
+const ChatTurnRow = memo(function ChatTurnRow({
+  turn,
+  localResolutions,
+  onApproveProposal,
+  onDismissProposal,
+  onUndoProposal,
+}: {
+  turn: ChatTurn
+  localResolutions: Record<string, ProposalResolution>
+  onApproveProposal: (
+    messageId: string,
+    proposal: AssistantProposal,
+    selectedKeys: Array<string> | undefined,
+    onSyncItemState?: (
+      targetId: string,
+      state: SyncItemRunState,
+      detail?: string,
+    ) => void,
+  ) => Promise<void>
+  onDismissProposal: (
+    messageId: string,
+    proposal: AssistantProposal,
+  ) => Promise<void>
+  onUndoProposal: (
+    messageId: string,
+    proposal: AssistantProposal,
+    resolution: ProposalResolution,
+  ) => Promise<void>
+}) {
   if (turn.role === 'user') {
     return (
       <div className="group/user flex w-full min-w-0 flex-col items-end gap-1">
@@ -468,6 +539,26 @@ const ChatTurnRow = memo(function ChatTurnRow({ turn }: { turn: ChatTurn }) {
               isLive={isStreaming && idx === segments.length - 1}
               startedAt={turn.startedAt}
               toolLabels={TOOL_LABELS}
+            />
+          ) : seg.type === 'proposal' ? (
+            <AssistantProposalCard
+              key={seg.key}
+              proposal={seg.proposal}
+              resolution={
+                localResolutions[seg.proposal.proposalId] ?? seg.resolution
+              }
+              onApprove={(proposal, selectedKeys, onSyncItemState) =>
+                onApproveProposal(
+                  turn.id,
+                  proposal,
+                  selectedKeys,
+                  onSyncItemState,
+                )
+              }
+              onDismiss={(proposal) => onDismissProposal(turn.id, proposal)}
+              onUndo={(proposal, resolution) =>
+                onUndoProposal(turn.id, proposal, resolution)
+              }
             />
           ) : seg.part.text ? (
             <div key={seg.key} className="w-full min-w-0 py-0.5">
@@ -611,20 +702,20 @@ function applyEventToParts(
     const idx = next.findIndex(
       (p) => p.kind === 'tool' && p.itemId === event.itemId,
     )
-    const part: Extract<ActivityPart, { kind: 'tool' }> = {
+    const prev = idx >= 0 ? (next[idx] as ToolPart) : undefined
+    const part: ToolPart = {
       kind: 'tool',
       itemId: event.itemId,
       toolName: event.toolName,
       status: event.status,
-      argsSummary: event.argsSummary,
-      outputSummary: event.outputSummary,
-      error: event.error,
+      argsSummary: event.argsSummary ?? prev?.argsSummary,
+      outputSummary: event.outputSummary ?? prev?.outputSummary,
+      error: event.error ?? prev?.error,
+      proposal: event.proposal ?? prev?.proposal,
+      proposalResolution: prev?.proposalResolution,
     }
     if (idx >= 0) {
-      next[idx] = {
-        ...(next[idx] as Extract<ActivityPart, { kind: 'tool' }>),
-        ...part,
-      }
+      next[idx] = part
     } else {
       next.push(part)
     }
@@ -658,6 +749,14 @@ export function AssistantPanel({
   const appendTurnMutation = useAppendAssistantTurn()
   const finalizeMessageMutation = useFinalizeAssistantMessage()
   const deleteThreadMutation = useDeleteAssistantThread()
+  const undoProposalMutation = useUndoProposal()
+  const updateProposalResolutionMutation = useUpdateProposalResolution()
+
+  const [localResolutions, setLocalResolutions] = useState<
+    Record<string, ProposalResolution>
+  >({})
+  const localResolutionsRef = useRef<Record<string, ProposalResolution>>({})
+  localResolutionsRef.current = localResolutions
 
   const [status, setStatus] = useState<AssistantStatus | null>(null)
   const [isRechecking, setIsRechecking] = useState(false)
@@ -881,7 +980,15 @@ export function AssistantPanel({
       const current = activeRunRef.current
       if (!current) return
       const durationMs = Date.now() - current.startedAt
-      const finalParts = current.parts
+      const finalParts = current.parts.map((part) => {
+        if (part.kind === 'tool' && part.proposal) {
+          const localRes = localResolutionsRef.current[part.proposal.proposalId]
+          if (localRes) {
+            return { ...part, proposalResolution: localRes }
+          }
+        }
+        return part
+      })
       const finalText = extractFinalText(finalParts)
       const sessionId = opts?.providerSessionId ?? current.providerSessionId
       activeRunRef.current = null
@@ -1119,6 +1226,99 @@ export function AssistantPanel({
       .find((m) => m.role === 'user')
     return lastUser?.text ?? null
   }, [])
+
+  const persistProposalResolution = useCallback(
+    async (
+      messageId: string,
+      proposalId: string,
+      resolution: ProposalResolution,
+    ) => {
+      setLocalResolutions((prev) => ({ ...prev, [proposalId]: resolution }))
+      const threadId = activeThread?.id ?? activeRunRef.current?.threadId
+      if (!threadId) return
+      // If the turn is still streaming, finalizeRun will persist localResolutions into parts_json.
+      if (activeRunRef.current?.runId === messageId) return
+      await updateProposalResolutionMutation.mutateAsync({
+        threadId,
+        messageId,
+        proposalId,
+        resolution,
+      })
+    },
+    [activeThread?.id, updateProposalResolutionMutation],
+  )
+
+  const handleApproveProposal = useCallback(
+    async (
+      messageId: string,
+      proposal: AssistantProposal,
+      selectedKeys: Array<string> | undefined,
+      onSyncItemState?: (
+        targetId: string,
+        state: SyncItemRunState,
+        detail?: string,
+      ) => void,
+    ) => {
+      const threadId = activeThread?.id ?? activeRunRef.current?.threadId
+      const isLiveStreaming = activeRunRef.current?.runId === messageId
+      const resolution = await executeProposal({
+        threadId: isLiveStreaming ? undefined : threadId,
+        messageId: isLiveStreaming ? undefined : messageId,
+        proposal,
+        selectedKeys,
+        onSyncItemState,
+      })
+
+      setLocalResolutions((prev) => ({
+        ...prev,
+        [proposal.proposalId]: resolution,
+      }))
+
+      // For async client actions (run_data_sync), persist resolution explicitly
+      // once the message is finalized in SQLite.
+      if (proposal.action === 'run_data_sync' && !isLiveStreaming && threadId) {
+        await updateProposalResolutionMutation.mutateAsync({
+          threadId,
+          messageId,
+          proposalId: proposal.proposalId,
+          resolution,
+        })
+      }
+    },
+    [activeThread?.id, updateProposalResolutionMutation],
+  )
+
+  const handleDismissProposal = useCallback(
+    async (messageId: string, proposal: AssistantProposal) => {
+      await persistProposalResolution(messageId, proposal.proposalId, {
+        status: 'dismissed',
+        updatedAt: Date.now(),
+      })
+    },
+    [persistProposalResolution],
+  )
+
+  const handleUndoProposal = useCallback(
+    async (
+      messageId: string,
+      proposal: AssistantProposal,
+      resolution: ProposalResolution,
+    ) => {
+      const threadId = activeThread?.id ?? activeRunRef.current?.threadId
+      const isLiveStreaming = activeRunRef.current?.runId === messageId
+      const { resolution: reverted } = await undoProposalMutation.mutateAsync({
+        threadId: isLiveStreaming ? undefined : threadId,
+        messageId: isLiveStreaming ? undefined : messageId,
+        proposalId: proposal.proposalId,
+        resolution,
+      })
+      setLocalResolutions((prev) => ({
+        ...prev,
+        [proposal.proposalId]: reverted,
+      }))
+    },
+    [activeThread?.id, undoProposalMutation],
+  )
 
   const [copiedThreadId, setCopiedThreadId] = useState(false)
 
@@ -1382,7 +1582,13 @@ export function AssistantPanel({
                       messageId={turn.id}
                       scrollAnchor={turn.role === 'user'}
                     >
-                      <ChatTurnRow turn={turn} />
+                      <ChatTurnRow
+                        turn={turn}
+                        localResolutions={localResolutions}
+                        onApproveProposal={handleApproveProposal}
+                        onDismissProposal={handleDismissProposal}
+                        onUndoProposal={handleUndoProposal}
+                      />
                     </MessageScrollerItem>
                   ))}
                 </MessageScrollerContent>

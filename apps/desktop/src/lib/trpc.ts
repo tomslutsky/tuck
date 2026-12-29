@@ -460,6 +460,14 @@ export function useUpdateTransactionHousehold() {
   })
 }
 
+export function useBatchUpdateTransactions() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.ledger.batchUpdateTransactions.mutate>[0],
+    ) => trpc.ledger.batchUpdateTransactions.mutate(input),
+  })
+}
+
 export function useReclassifyTransactions() {
   return useMutation({
     mutationFn: () => trpc.ledger.reclassifyHouseholdTransactions.mutate(),
@@ -580,5 +588,31 @@ export function useDeleteAssistantThread() {
   return useMutation({
     mutationFn: (threadId: string) =>
       trpc.assistant.deleteThread.mutate({ threadId }),
+  })
+}
+
+export function useUpdateProposalResolution() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<
+        typeof trpc.assistant.updateProposalResolution.mutate
+      >[0],
+    ) => trpc.assistant.updateProposalResolution.mutate(input),
+  })
+}
+
+export function useApplyProposal() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.proposals.execute.mutate>[0],
+    ) => trpc.proposals.execute.mutate(input),
+  })
+}
+
+export function useUndoProposal() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.proposals.undo.mutate>[0],
+    ) => trpc.proposals.undo.mutate(input),
   })
 }

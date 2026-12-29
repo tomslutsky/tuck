@@ -4,10 +4,11 @@ import {
   classifyTransactionHeuristic,
   normalizeMerchantKey,
 } from '@famfin/shared'
-import { and, desc, eq, gte, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
 import { fromMinorUnits, fromOptionalMinorUnits } from './money.ts'
 import {
+  cashflowEarmarks,
   categoryRules,
   normalizedAccounts,
   normalizedTransactions,
@@ -16,6 +17,7 @@ import { defineMutation, defineQuery } from './server.ts'
 import type {
   AutoClassificationResult,
   RawIngestionProvider,
+  TransactionHouseholdOverlaySnapshot,
 } from '@famfin/shared'
 import type { SQL } from 'drizzle-orm'
 
@@ -134,6 +136,24 @@ export interface UpdateTransactionHouseholdInput {
   oneOff?: boolean
   earmarkId?: string | null
   applyToSimilar?: boolean
+}
+
+export interface BatchTransactionUpdateItemInput {
+  transactionId: string
+  category?: string | null
+  notes?: string | null
+  excluded?: boolean | null
+  oneOff?: boolean | null
+  earmarkId?: string | null
+}
+
+export interface BatchUpdateTransactionsInput {
+  updates: Array<BatchTransactionUpdateItemInput>
+}
+
+export interface BatchUpdateTransactionsResult {
+  updatedCount: number
+  previousStates: Array<TransactionHouseholdOverlaySnapshot>
 }
 
 const NON_SPENDING_CATEGORIES = new Set<string>(
@@ -303,6 +323,26 @@ export const listTransactions = defineQuery(
       )
       .slice(0, limit)
       .map(mapTransactionRow)
+  },
+)
+
+export const getTransactionsByIds = defineQuery(
+  (ctx, input: { transactionIds: Array<string> }) => {
+    const uniqueIds = Array.from(
+      new Set(input.transactionIds.map((id) => id.trim()).filter(Boolean)),
+    )
+    if (uniqueIds.length === 0) return []
+    const rows = ctx.db
+      .select()
+      .from(normalizedTransactions)
+      .where(
+        and(
+          eq(normalizedTransactions.householdId, ctx.householdId),
+          inArray(normalizedTransactions.id, uniqueIds),
+        ),
+      )
+      .all()
+    return rows.map(mapTransactionRow)
   },
 )
 
@@ -694,6 +734,125 @@ export const updateTransactionHousehold = defineMutation(
     }
 
     return null
+  },
+)
+
+export const batchUpdateTransactions = defineMutation(
+  (ctx, input: BatchUpdateTransactionsInput): BatchUpdateTransactionsResult => {
+    if (input.updates.length === 0) {
+      throw new Error('At least one transaction update is required')
+    }
+    if (input.updates.length > 500) {
+      throw new Error('Cannot batch update more than 500 transactions at once')
+    }
+
+    const uniqueIds = Array.from(
+      new Set(input.updates.map((u) => u.transactionId.trim()).filter(Boolean)),
+    )
+    if (uniqueIds.length !== input.updates.length) {
+      throw new Error('Duplicate or empty transactionId in batch update')
+    }
+
+    const requestedEarmarkIds = Array.from(
+      new Set(
+        input.updates
+          .map((u) => (typeof u.earmarkId === 'string' ? u.earmarkId.trim() : ''))
+          .filter(Boolean),
+      ),
+    )
+
+    if (requestedEarmarkIds.length > 0) {
+      const foundEarmarks = ctx.db
+        .select({ id: cashflowEarmarks.id })
+        .from(cashflowEarmarks)
+        .where(
+          and(
+            eq(cashflowEarmarks.householdId, ctx.householdId),
+            inArray(cashflowEarmarks.id, requestedEarmarkIds),
+          ),
+        )
+        .all()
+      const foundEarmarkSet = new Set(foundEarmarks.map((e) => e.id))
+      const missingEarmarks = requestedEarmarkIds.filter(
+        (id) => !foundEarmarkSet.has(id),
+      )
+      if (missingEarmarks.length > 0) {
+        throw new Error(
+          `Earmark not found: ${missingEarmarks.join(', ')}`,
+        )
+      }
+    }
+
+    const existingRows = ctx.db
+      .select()
+      .from(normalizedTransactions)
+      .where(
+        and(
+          eq(normalizedTransactions.householdId, ctx.householdId),
+          inArray(normalizedTransactions.id, uniqueIds),
+        ),
+      )
+      .all()
+
+    const byId = new Map(existingRows.map((row) => [row.id, row]))
+    const missingIds = uniqueIds.filter((id) => !byId.has(id))
+    if (missingIds.length > 0) {
+      throw new Error(`Transactions not found: ${missingIds.join(', ')}`)
+    }
+
+    const now = Date.now()
+    const previousStates: Array<TransactionHouseholdOverlaySnapshot> = []
+
+    for (const item of input.updates) {
+      const existing = byId.get(item.transactionId)!
+      previousStates.push({
+        transactionId: existing.id,
+        householdCategory: existing.householdCategory,
+        householdNotes: existing.householdNotes,
+        householdExcluded: existing.householdExcluded,
+        householdOneOff: existing.householdOneOff,
+        householdEarmarkId: existing.householdEarmarkId,
+      })
+
+      const nextCategory =
+        item.category !== undefined
+          ? item.category?.trim() || null
+          : existing.householdCategory
+      const nextNotes =
+        item.notes !== undefined
+          ? item.notes?.trim() || null
+          : existing.householdNotes
+      const nextExcluded =
+        item.excluded !== undefined ? item.excluded : existing.householdExcluded
+      const nextOneOff =
+        item.oneOff !== undefined
+          ? item.oneOff === true
+            ? true
+            : null
+          : existing.householdOneOff
+      const nextEarmarkId =
+        item.earmarkId !== undefined
+          ? item.earmarkId?.trim() || null
+          : existing.householdEarmarkId
+
+      ctx.db
+        .update(normalizedTransactions)
+        .set({
+          householdCategory: nextCategory,
+          householdNotes: nextNotes,
+          householdExcluded: nextExcluded,
+          householdOneOff: nextOneOff,
+          householdEarmarkId: nextEarmarkId,
+          updatedAt: now,
+        })
+        .where(eq(normalizedTransactions.id, existing.id))
+        .run()
+    }
+
+    return {
+      updatedCount: input.updates.length,
+      previousStates,
+    }
   },
 )
 

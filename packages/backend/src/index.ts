@@ -7,6 +7,7 @@ import {
   getAssistantThread,
   listAssistantThreads,
   renameAssistantThread,
+  updateProposalResolution,
 } from './assistant.ts'
 import { createFileBlobStore, createInMemoryBlobStore } from './blobStore.ts'
 import {
@@ -46,9 +47,11 @@ import {
   upsertEquityGrant,
 } from './investments.ts'
 import {
+  batchUpdateTransactions,
   deleteCategoryRule,
   getMonthlySpendingSummary,
   getTransactionStats,
+  getTransactionsByIds,
   listAccounts,
   listCategoryRules,
   listTransactions,
@@ -76,6 +79,7 @@ import {
   scenarioParamsSchema,
   upsertScenario,
 } from './projections.ts'
+import { applyProposal, undoProposal } from './proposals.ts'
 import {
   RECONCILER_VERSION,
   computeDedupKey,
@@ -108,6 +112,7 @@ import type {
   AssistantThreadSummaryDto,
   AssistantTurnPartDto,
   FinalizeAssistantMessageInput,
+  UpdateProposalResolutionInput,
 } from './assistant.ts'
 import type { BlobStore } from './blobStore.ts'
 import type {
@@ -144,6 +149,9 @@ import type {
 } from './investments.ts'
 import type {
   AccountSummaryDto,
+  BatchTransactionUpdateItemInput,
+  BatchUpdateTransactionsInput,
+  BatchUpdateTransactionsResult,
   CategoryRuleDto,
   HouseholdAnnotationDto,
   ListTransactionsInput,
@@ -174,6 +182,12 @@ import type {
   ScenarioProjectionResultDto,
   UpsertScenarioInput,
 } from './projections.ts'
+import type {
+  ApplyProposalInput,
+  ApplyProposalResult,
+  UndoProposalInput,
+  UndoProposalResult,
+} from './proposals.ts'
 import type {
   DedupKeyInput,
   IngestRawBankPayloadInput,
@@ -212,7 +226,9 @@ import type {
 
 export {
   appendAssistantTurn,
+  applyProposal,
   appRouter,
+  batchUpdateTransactions,
   compareScenarios,
   computeDedupKey,
   computeRawPayloadHash,
@@ -249,6 +265,7 @@ export {
   getPlanningProfile,
   getPortfolioOverview,
   getTransactionStats,
+  getTransactionsByIds,
   IBKR_FLEX_TOKEN_SECRET_KEY,
   ingestRawBankPayload,
   ingestSchwabCollection,
@@ -282,9 +299,11 @@ export {
   storeSymbolPrices,
   toMinorUnits,
   toOptionalMinorUnits,
+  undoProposal,
   updateCashflowSettings,
   updateIbkrSyncState,
   updatePlanningProfile,
+  updateProposalResolution,
   updateTransactionHousehold,
   uploadInvestmentExport,
   uploadMaslekaXmls,
@@ -298,6 +317,8 @@ export type {
   ActionCtx,
   ActionDef,
   AppendAssistantTurnInput,
+  ApplyProposalInput,
+  ApplyProposalResult,
   AppRouter,
   AssistantMessageDto,
   AssistantThreadDetailDto,
@@ -309,6 +330,9 @@ export type {
   BackendRunner,
   BackendRunnerDeps,
   BackendSecretStore,
+  BatchTransactionUpdateItemInput,
+  BatchUpdateTransactionsInput,
+  BatchUpdateTransactionsResult,
   BlobStore,
   BoiRateQuote,
   BrokeragePositionTaxDto,
@@ -375,9 +399,12 @@ export type {
   TransactionPageCursor,
   TransactionPageResult,
   TransactionStatsInput,
+  UndoProposalInput,
+  UndoProposalResult,
   UpcomingDebitDto,
   UpdateCashflowSettingsInput,
   UpdatePlanningProfileInput,
+  UpdateProposalResolutionInput,
   UpdateTransactionHouseholdInput,
   UploadMaslekaResult,
   UpsertCashflowEarmarkInput,

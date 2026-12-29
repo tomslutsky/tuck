@@ -1126,17 +1126,25 @@ export const listCashflowEarmarks = defineQuery((ctx) => {
     .where(eq(cashflowEarmarks.householdId, ctx.householdId))
     .all()
 
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    status: row.status as 'active' | 'paused' | 'completed',
-    targetAmount: fromOptionalMinorUnits(row.targetAmountMinor) ?? null,
-    targetDate: row.targetDate ?? null,
-    monthlyContribution: fromMinorUnits(row.monthlyContributionMinor),
-    initialBalance: fromMinorUnits(row.initialBalanceMinor),
-    startMonth: row.startMonth,
-    notes: row.notes ?? null,
-  }))
+  return rows.map((row) => {
+    const rawOverrides = parseEarmarkMonthOverridesJson(row.monthOverridesJson)
+    const monthOverrides: Record<string, number> = {}
+    for (const [k, minor] of Object.entries(rawOverrides)) {
+      monthOverrides[k] = fromMinorUnits(minor)
+    }
+    return {
+      id: row.id,
+      name: row.name,
+      status: row.status as 'active' | 'paused' | 'completed',
+      targetAmount: fromOptionalMinorUnits(row.targetAmountMinor) ?? null,
+      targetDate: row.targetDate ?? null,
+      monthlyContribution: fromMinorUnits(row.monthlyContributionMinor),
+      initialBalance: fromMinorUnits(row.initialBalanceMinor),
+      startMonth: row.startMonth,
+      monthOverrides,
+      notes: row.notes ?? null,
+    }
+  })
 })
 
 // ---------------------------------------------------------------------------

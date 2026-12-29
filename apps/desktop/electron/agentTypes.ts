@@ -1,3 +1,5 @@
+import type { AssistantProposal } from '@famfin/shared'
+
 export type AgentProvider = 'codex' | 'claude'
 
 export type AgentProviderPreference = 'auto' | AgentProvider
@@ -95,6 +97,7 @@ export type AssistantStreamEvent =
       argsSummary?: string
       outputSummary?: string
       error?: string
+      proposal?: AssistantProposal
     }
   | {
       type: 'message_delta'
