@@ -122,7 +122,7 @@ function showSummaryNotification(summary: ScheduleRunSummary) {
           ? `${summary.succeeded} מתוך ${summary.totalProviders} ספקים סונכרנו. ${summary.failed} ספקים דורשים בדיקה או אימות.`
           : `הסנכרון היומי לא הושלם (${summary.failed} ספקים). ייתכן שנדרש אימות SMS או חיבור לאינטרנט.`
       new Notification({
-        title: 'FamFin · נדרשת תשומת לב בסנכרון',
+        title: 'Tuck · נדרשת תשומת לב בסנכרון',
         body,
       }).show()
       return
@@ -130,7 +130,7 @@ function showSummaryNotification(summary: ScheduleRunSummary) {
 
     if (summary.missedCatchUp && summary.succeeded > 0) {
       new Notification({
-        title: 'FamFin · הושלמו ימים חסרים',
+        title: 'Tuck · הושלמו ימים חסרים',
         body: `הסנכרון האוטומטי השלים בהצלחה ${summary.succeeded} ספקים.`,
         silent: true,
       }).show()

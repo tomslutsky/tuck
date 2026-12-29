@@ -484,7 +484,7 @@ function BatchJsonPanel({ onDone }: { onDone: () => void }) {
       clearFile()
     } catch (err) {
       setError(
-        formatValidationError(err, 'אירעה שגיאה בעת קליטת הקובץ ל־FamFin.'),
+        formatValidationError(err, 'אירעה שגיאה בעת קליטת הקובץ ל־Tuck.'),
       )
     }
   }
@@ -651,7 +651,7 @@ function BatchJsonPanel({ onDone }: { onDone: () => void }) {
           ) : (
             <FileUp data-icon="inline-start" />
           )}
-          ייבוא ל־FamFin
+          ייבוא ל־Tuck
         </Button>
         {receipt ? (
           <Button variant="ghost" onClick={onDone}>
@@ -928,7 +928,7 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
       setReceipt(result)
     } catch (err) {
       setError(
-        formatValidationError(err, 'לא הצלחנו לייבא את הנתונים ל־FamFin.'),
+        formatValidationError(err, 'לא הצלחנו לייבא את הנתונים ל־Tuck.'),
       )
     }
   }
@@ -1443,7 +1443,7 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
           ) : (
             <FileUp data-icon="inline-start" />
           )}
-          ייבוא ל־FamFin
+          ייבוא ל־Tuck
         </Button>
         {receipt ? (
           <Button variant="ghost" onClick={onDone}>

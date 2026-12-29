@@ -336,7 +336,7 @@ export function CredentialsForm({
                     להסיר את פרטי ההתחברות של {displayName}?
                   </AlertDialogTitle>
                   <AlertDialogDescription>
-                    הפרטים יימחקו מהמחשב. נתונים שכבר סונכרנו ל־FamFin יישמרו.
+                    הפרטים יימחקו מהמחשב. נתונים שכבר סונכרנו ל־Tuck יישמרו.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>

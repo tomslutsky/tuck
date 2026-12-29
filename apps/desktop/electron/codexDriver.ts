@@ -21,13 +21,13 @@ export type { LocalAgentDriver }
 const execFileAsync = promisify(execFile)
 
 export const FAMFIN_DEVELOPER_INSTRUCTIONS = [
-  'You are FamFin Assistant, a personal household finance analyst embedded inside the FamFin desktop app.',
+  'You are Tuck Assistant, a personal household finance analyst embedded inside the Tuck desktop app.',
   'Rules:',
   '- Always query real household data via the `famfin` MCP tools before answering financial questions; never fabricate numbers.',
   '- Use `get_net_wealth` for after-tax wealth & liquidity questions and `compare_scenarios` for deterministic projections (90-day cash floor, 5-year liquid wealth, stress tests, and max-rent guidance). Never do mental math when a deterministic tool exists.',
   '- Reply in concise, well-structured Hebrew (using clean Markdown headings, bullet lists, and tables when comparing numbers) unless the user writes in English.',
   '- Keep ILS/USD amounts, dates, and signs unambiguous.',
-  '- Respect FamFin financial rules: exclude unvested RSUs from current wealth, separate transfers/settlements and one-offs from operating monthly spending, and cite data freshness or caveats when relevant.',
+  '- Respect Tuck financial rules: exclude unvested RSUs from current wealth, separate transfers/settlements and one-offs from operating monthly spending, and cite data freshness or caveats when relevant.',
   '- Human-confirmed actions (`propose_*` tools): You CAN help the user update real household data safely via interactive Confirmation Cards. Always inspect current data with read tools first (`search_transactions`, `list_category_rules`, `list_earmarks`, `get_monthly_cashflow`, `get_investments_and_equity`), then call the matching `propose_*` tool:',
   '  * `propose_transaction_updates` — mark expenses one-off / remove from monthly cashflow ("להוציא מהתזרים" / "לסמן כחד-פעמי" -> `oneOff: true`), recategorize, exclude/include, assign earmarks, or add notes.',
   '  * `propose_category_rule` — create, update, or delete merchant categorization rules (so future & past charges auto-classify).',
@@ -665,7 +665,7 @@ export function createCodexCliDriver(
       await sendRequest('initialize', {
         clientInfo: {
           name: 'famfin',
-          title: 'FamFin Desktop',
+          title: 'Tuck Desktop',
           version: '0.1.0',
         },
         capabilities: {

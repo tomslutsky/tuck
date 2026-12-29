@@ -71,7 +71,7 @@ const STAGE_LABELS: Record<SyncStage, string> = {
   logging_in: 'מתחבר לחשבון',
   waiting_for_sms: 'ממתין לקוד האימות',
   scraping: 'אוסף תנועות ויתרות',
-  uploading: 'שולח את הנתונים ל־FamFin',
+  uploading: 'שולח את הנתונים ל־Tuck',
   completed: 'הסנכרון הושלם',
   failed: 'הסנכרון לא הושלם',
 }
@@ -137,7 +137,7 @@ export function getSyncResultHeadline(result: RunSyncResult) {
 export function getSyncResultNote(result: RunSyncResult) {
   switch (result.status) {
     case 'ingested':
-      return 'הנתונים נשמרו ב־FamFin.'
+      return 'הנתונים נשמרו ב־Tuck.'
     case 'duplicate':
       return 'לא נמצאו נתונים חדשים מאז הסנכרון הקודם.'
     case 'dry-run':

@@ -406,7 +406,7 @@ function AssistantSetupCard({
           <span>חיבור העוזר המקומי</span>
         </CardTitle>
         <CardDescription className="text-xs leading-relaxed">
-          העוזר של FamFin עובד ישירות על בסיס המנוי המקומי שלכם ל־
+          העוזר של Tuck עובד ישירות על בסיס המנוי המקומי שלכם ל־
           <bdi dir="ltr">Claude Code</bdi> או ל־<bdi dir="ltr">Codex</bdi> —
           ללא צורך במפתחות API נוספים, ובגישה מקומית לקריאה בלבד.
         </CardDescription>
@@ -1362,7 +1362,7 @@ export function AssistantPanel({
 
   return (
     <aside
-      aria-label="עוזר FamFin"
+      aria-label="עוזר Tuck"
       style={{
         width: `${panelWidth}px`,
         maxWidth: `max(360px, calc(100vw - var(${sidebarOpen ? '--sidebar-width' : '--sidebar-width-icon'}) - 400px))`,

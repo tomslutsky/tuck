@@ -1,6 +1,6 @@
 {
   "name": "@famfin/desktop",
-  "description": "FamFin local-first household finance desktop application",
+  "description": "Tuck local-first household finance desktop application",
   "author": "FamFin",
   "private": true,
   "version": "0.1.0",

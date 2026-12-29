@@ -13,10 +13,10 @@ import {
   Sparkles,
   Tags,
   TrendingUp,
-  WalletCards,
 } from 'lucide-react'
 import { AssistantPanel } from '~/components/AssistantPanel'
 import { SyncStatus } from '~/components/SyncStatus'
+import { TuckLogo } from '~/components/TuckLogo'
 import { Button } from '~/components/ui/button'
 import { Separator } from '~/components/ui/separator'
 import {
@@ -126,7 +126,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pageLabel =
     groups
       .flatMap<{ to: string; label: string }>(({ items }) => [...items])
-      .find(({ to }) => to === current)?.label ?? 'FamFin'
+      .find(({ to }) => to === current)?.label ?? 'Tuck'
   const reserveTrafficLights = useMacTrafficLightsInset()
   const [assistantOpen, setAssistantOpen] = useState(false)
   const handleCloseAssistant = useCallback(() => setAssistantOpen(false), [])
@@ -159,12 +159,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             to="/"
             className="app-no-drag flex min-w-0 items-center gap-2 rounded-md py-1 text-sidebar-foreground transition-opacity hover:opacity-85 group-data-[collapsible=icon]:hidden"
           >
-            <div className="flex aspect-square size-6 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <WalletCards className="size-3.5" />
-            </div>
-            <span className="truncate text-sm font-semibold tracking-tight">
-              FamFin
-            </span>
+            <TuckLogo />
           </Link>
 
           <SidebarTrigger
@@ -232,7 +227,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   <Sparkles data-icon="inline-start" />
                   <span>עוזר</span>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">עוזר FamFin (⌘J)</TooltipContent>
+                <TooltipContent side="bottom">עוזר Tuck (⌘J)</TooltipContent>
               </Tooltip>
             </div>
           </div>

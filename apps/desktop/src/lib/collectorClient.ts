@@ -8,7 +8,7 @@ export function isElectronBridgeAvailable() {
 export function getBridge() {
   if (!isElectronBridgeAvailable() || !window.famfin) {
     throw new Error(
-      'גשר ה־Electron אינו זמין. יש להפעיל את אפליקציית FamFin השולחנית.',
+      'גשר ה־Electron אינו זמין. יש להפעיל את אפליקציית Tuck השולחנית.',
     )
   }
   return window.famfin

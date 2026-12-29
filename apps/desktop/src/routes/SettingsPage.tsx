@@ -556,7 +556,7 @@ export function SettingsPage() {
               <FieldContent>
                 <FieldLabel htmlFor="schedule-enabled">סנכרון ברקע</FieldLabel>
                 <FieldDescription>
-                  FamFin תמשיך לפעול אחרי סגירת החלון.
+                  Tuck תמשיך לפעול אחרי סגירת החלון.
                 </FieldDescription>
               </FieldContent>
               <Switch
@@ -618,7 +618,7 @@ export function SettingsPage() {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="schedule-open-at-login">
-                  הפעלת FamFin בכניסה למחשב
+                  הפעלת Tuck בכניסה למחשב
                 </FieldLabel>
               </FieldContent>
               <Switch

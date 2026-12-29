@@ -71,7 +71,7 @@ export function DashboardPage({
           <AlertDescription>
             {syncPlanQuery.error instanceof Error
               ? syncPlanQuery.error.message
-              : 'בדקו את החיבור ל־FamFin בהגדרות ונסו שוב.'}
+              : 'בדקו את החיבור ל־Tuck בהגדרות ונסו שוב.'}
           </AlertDescription>
         </Alert>
       )}

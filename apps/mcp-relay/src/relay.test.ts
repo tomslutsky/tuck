@@ -540,6 +540,8 @@ async function runOAuthPkceFlow(
   expect(authPageRes.status).toBe(200)
   expect(authPageRes.headers.get('x-frame-options')).toBe('DENY')
   const html = await authPageRes.text()
+  expect(html).toContain('<title>Tuck Relay · Authorize Read-Only Access</title>')
+  expect(html).toContain('<h1>Authorize Tuck Read-Only Snapshot</h1>')
   expect(html).toContain('ChatGPT Mobile Test')
   expect(html).toContain('name="passphrase"')
 

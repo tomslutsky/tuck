@@ -157,7 +157,7 @@ function renderAuthorizePage(params: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>FamFin Relay · Authorize Read-Only Access</title>
+  <title>Tuck Relay · Authorize Read-Only Access</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; }
     main { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; max-width: 420px; width: 100%; padding: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
@@ -172,8 +172,8 @@ function renderAuthorizePage(params: {
 </head>
 <body>
   <main>
-    <h1>Authorize FamFin Read-Only Snapshot</h1>
-    <p><strong>${escapeHtml(params.clientName)}</strong> is requesting read-only access (<code>${escapeHtml(params.scope)}</code>) to your published FamFin snapshot.</p>
+    <h1>Authorize Tuck Read-Only Snapshot</h1>
+    <p><strong>${escapeHtml(params.clientName)}</strong> is requesting read-only access (<code>${escapeHtml(params.scope)}</code>) to your published Tuck snapshot.</p>
     ${errorBanner}
     <form method="POST" action="/oauth/authorize">
       <input type="hidden" name="response_type" value="code" />

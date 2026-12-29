@@ -59,7 +59,7 @@ function getTrpcBridge() {
   const bridge = (window as unknown as { famfinTrpc?: FamFinTrpcBridge })
     .famfinTrpc
   if (!bridge) {
-    throw new Error('FamFin tRPC IPC bridge is not available')
+    throw new Error('Tuck tRPC IPC bridge is not available')
   }
   return bridge
 }

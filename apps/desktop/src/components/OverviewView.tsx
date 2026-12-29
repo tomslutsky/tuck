@@ -643,7 +643,7 @@ export function OverviewView() {
         <section className="flex flex-col gap-6 rounded-xl border bg-card p-5 @lg/page:p-7">
           <div className="flex flex-col gap-1.5">
             <h2 className="text-xl font-semibold tracking-tight @lg/page:text-2xl">
-              ברוכים הבאים ל־FamFin
+              ברוכים הבאים ל־Tuck
             </h2>
             <p className="text-sm text-muted-foreground">
               כל הנתונים הפיננסיים שלכם נשארים מקומיים על המחשב. כך מתחילים:

@@ -55,7 +55,9 @@ const execFileAsync = promisify(execFile)
 const RENDERER_DEV_URL = process.env.ELECTRON_RENDERER_URL
 const isDev = Boolean(RENDERER_DEV_URL)
 
-// Unify userData across packaged FamFin.app, dev mode, CLI, and standalone MCP
+app.setName('Tuck')
+
+// Keep the existing data directory across Tuck.app, dev mode, CLI, and standalone MCP
 // (with safe legacy fallback to `@famfin/desktop` if an existing DB lives there).
 app.setPath('userData', resolveFamFinDataDir())
 
@@ -166,10 +168,6 @@ async function openMacOsTerminalWithCommand(command: string) {
     command,
   ])
 }
-
-// 16x16 monochrome template PNG for macOS menu bar tray
-const TRAY_ICON_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAO0lEQVR4nGNgGKzgPw5MtkaiDcKniKABxNiAVw02CWLFsErg8jf9DCDbC2QHIiEFJKcDshISIYMGIQAAhdVTrTSpkR8AAAAASUVORK5CYII='
 
 const WINDOW_BG_LIGHT = '#ffffff'
 const WINDOW_BG_DARK = '#0d1012'
@@ -475,17 +473,21 @@ function showMainWindow() {
 
 function createTray() {
   if (tray) return tray
-  const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL)
+  const iconDir = app.isPackaged
+    ? process.resourcesPath
+    : path.join(app.getAppPath(), 'build')
+  // Electron loads the adjacent trayTemplate@2x.png for Retina displays.
+  const icon = nativeImage.createFromPath(path.join(iconDir, 'trayTemplate.png'))
   if (process.platform === 'darwin') {
     icon.setTemplateImage(true)
   }
 
   tray = new Tray(icon)
-  tray.setToolTip('FamFin · ניהול משק בית מקומי')
+  tray.setToolTip('Tuck')
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: 'פתח את FamFin',
+      label: 'פתח את Tuck',
       click: () => {
         showMainWindow()
       },
@@ -882,7 +884,7 @@ function createMainWindow() {
     height: 840,
     minWidth: 960,
     minHeight: 640,
-    title: 'FamFin · ניהול משק בית',
+    title: 'Tuck · ניהול משק בית',
     backgroundColor: getWindowBackgroundColor(),
     ...(isMac
       ? {
@@ -959,6 +961,9 @@ app.on('before-quit', () => {
 })
 
 app.whenReady().then(async () => {
+  if (!app.isPackaged && process.platform === 'darwin') {
+    app.dock?.setIcon(path.join(app.getAppPath(), 'build', 'icon.png'))
+  }
   nativeTheme.on('updated', () => {
     syncWindowBackgroundColors()
   })
