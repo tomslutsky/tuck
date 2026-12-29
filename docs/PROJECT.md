@@ -1,6 +1,6 @@
 # FamFin · Project status
 
-**28 December 2026 · Local-first Electron architecture (SQLite + Drizzle + stateless query/mutation/action backend + tRPC IPC)**
+**29 December 2026 · Local-first Electron architecture (SQLite + Drizzle + stateless query/mutation/action backend + tRPC IPC)**
 
 [Domain model](DOMAIN_MODEL.md) · [Architecture options](ARCHITECTURE_OPTIONS.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
@@ -25,7 +25,9 @@ FamFin is a standalone, local-first Electron desktop application (`apps/desktop`
 | Model and architecture | Coordinator | [Options compared](ARCHITECTURE_OPTIONS.md) | Preserve original conclusions, explain corrections and constrain the audience of every result. |
 | Evidence removal | Tom and coordinator | Open | Clarify how removing a source affects derived facts and saved work. |
 | Connector extensibility | Coordinator | Implemented ([Roadmap](ROADMAP.md#connector-extensibility-planned-no-managed-plugin-host)) | Versioned `famfin.batch/v1` contracts (`bank/v1`..`market/v1`), JSON Schema export, `sync.ingestBatch`, `famfin ingest` / `famfin schema` CLI, and desktop `famfin-batch.json` + CSV/Excel preset mapper UI. |
-| Agent & MCP integration | Tom and coordinator | Phase 1 implemented ([D20](DECISIONS.md#d20--embedded-local-agent-assistant-over-a-shared-read-only-mcp-tool-layer)) | Read-only privacy-hardened `packages/mcp` server (7 tools, opaque aliases, PII redaction), persistent `codex app-server` JSON-RPC streaming driver with startup preloading, SQLite-backed `assistant_threads`/`assistant_messages`, docked Hebrew RTL shadcn panel (`⌘J`), and `/settings` default model/effort prefs. Phase 2 (`apps/mcp-relay` for 24/7 ChatGPT mobile) deferred. |
+| Agent & MCP integration | Tom and coordinator | Phase 1 + Human-Confirmed Actions implemented ([D20](DECISIONS.md#d20--embedded-local-agent-assistant-over-a-shared-read-only-mcp-tool-layer), [D21](DECISIONS.md#d21--human-confirmed-agent-actions-famfinproposalv1-over-read-only-mcp)) | Read-only `packages/mcp` server (read tools + 7 `propose_*` tools), **Codex** + **Claude Code** local drivers with T3-Code-style setup, SQLite-backed threads, inline Confirmation Cards with atomic Execute & Undo (`32b1383`, 134/134 tests). Phase 2 (`apps/mcp-relay`) deferred. |
+| Scenarios & tax-aware wealth | Tom and coordinator | Implemented (`c17bbf9`, `f6369dc`) | Net-of-tax wealth estimates (`wealthTax.ts`), saved Baseline-vs-Trial scenarios (`projections.ts`, `ScenariosView.tsx`), and MCP scenario comparison tools. |
+| Friend-ready & macOS packaging | Coordinator | Implemented (`5b72153`) | Global Chromium browser detection/picker, first-run onboarding & empty states, unsigned macOS `arm64` `.dmg` via `electron-builder` (`npm run package:mac`, `docs/PACKAGING.md`). |
 
 Earlier work includes the [two opening experiences](ux/BRIEF.md), [ways to begin](ux/FIRST_USE.md) and the [working direction](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The walkthroughs exercise behavior before visual design. They cannot establish that the product meets its usability targets.
 
