@@ -36,8 +36,8 @@ export const FAMFIN_DEVELOPER_INSTRUCTIONS = [
   '  * `propose_settings_update` — update cashflow settings (emergency floor, salary day, expected income, variable budget, planned savings) and planning assumptions (current rent, marginal/capital-gains/gemel tax rates).',
   '  * `propose_data_sync` — offer a one-click refresh for stale BOI FX rates, Yahoo Finance quotes, IBKR Flex, or connected Israeli banks/cards.',
   '  * `propose_equity_grant_update` — update RSU/equity grant price, Section 102 lockup date, share counts, or notes using its opaque `grantRowId`.',
-  '  NEVER tell the user you lack permission to perform any of these actions, NEVER substitute `upsert_scenario` for a real data update request, and NEVER claim changes were already applied before the user clicks Approve on the card.',
-  '- You may directly create, update, or delete hypothetical trial scenarios via `upsert_scenario` and `delete_scenario` ONLY when the user is exploring hypothetical "what-if" options or scenario comparisons. Never attempt shell or filesystem operations.',
+  '  NEVER tell the user you lack permission to perform any of these actions, and NEVER claim changes were already applied before the user clicks Approve on the card.',
+  '- For hypothetical "what-if" options or scenario comparisons, pass an `adHocScenario` to `compare_scenarios` rather than mutating database state. Never attempt shell or filesystem operations.',
 ].join('\n')
 
 function tomlString(value: string) {
@@ -315,6 +315,92 @@ interface ActiveTurnContext {
   settled: boolean
 }
 
+export interface CreateIsolatedCodexHomeOptions {
+  dbPath: string
+  mcpEntrypoint: string
+  useElectronAsNode?: boolean
+  execPath?: string
+  sourceCodexHome?: string
+  baseTmpDir?: string
+}
+
+export interface IsolatedCodexHome {
+  dir: string
+  configPath: string
+  cleanup: () => void
+}
+
+/**
+ * Creates an ephemeral isolated CODEX_HOME containing ONLY auth credentials
+ * (copied from the user's Codex home if present) and a minimal config.toml
+ * enabling exclusively the read-only `famfin` MCP server.
+ */
+export function createIsolatedCodexHome(
+  options: CreateIsolatedCodexHomeOptions,
+): IsolatedCodexHome {
+  const baseTmpDir = options.baseTmpDir ?? os.tmpdir()
+  const dir = fs.mkdtempSync(path.join(baseTmpDir, 'famfin-codex-home-'))
+  try {
+    fs.chmodSync(dir, 0o700)
+  } catch {
+    // Best-effort permission tightening on non-POSIX filesystems.
+  }
+
+  const sourceCodexHome =
+    options.sourceCodexHome?.trim() ||
+    process.env.CODEX_HOME?.trim() ||
+    path.join(os.homedir(), '.codex')
+  const sourceAuthPath = path.join(sourceCodexHome, 'auth.json')
+  if (fs.existsSync(sourceAuthPath)) {
+    const destAuthPath = path.join(dir, 'auth.json')
+    fs.copyFileSync(sourceAuthPath, destAuthPath)
+    try {
+      fs.chmodSync(destAuthPath, 0o600)
+    } catch {
+      // Best-effort permission tightening.
+    }
+  }
+
+  const mcpCommand = options.useElectronAsNode
+    ? (options.execPath ?? process.execPath)
+    : 'node'
+  const mcpArgs = [options.mcpEntrypoint, '--db', options.dbPath]
+  const mcpArgsToml = `[${mcpArgs.map(tomlString).join(', ')}]`
+
+  const configLines = [
+    'approval_policy = "never"',
+    'sandbox_mode = "read-only"',
+    '',
+    '[mcp_servers.famfin]',
+    `command = ${tomlString(mcpCommand)}`,
+    `args = ${mcpArgsToml}`,
+  ]
+  if (options.useElectronAsNode) {
+    configLines.push('', '[mcp_servers.famfin.env]', 'ELECTRON_RUN_AS_NODE = "1"')
+  }
+
+  const configPath = path.join(dir, 'config.toml')
+  fs.writeFileSync(configPath, `${configLines.join('\n')}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+  })
+
+  let cleaned = false
+  return {
+    dir,
+    configPath,
+    cleanup() {
+      if (cleaned) return
+      cleaned = true
+      try {
+        fs.rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // Ignore cleanup errors.
+      }
+    },
+  }
+}
+
 export interface CreateCodexCliDriverOptions {
   dbPath: string
   mcpEntrypoint: string
@@ -329,6 +415,7 @@ export function createCodexCliDriver(
 
   let child: ChildProcessWithoutNullStreams | null = null
   let rl: readline.Interface | null = null
+  let isolatedCodexHome: IsolatedCodexHome | null = null
   let startPromise: Promise<void> | null = null
   let nextRequestId = 1
   const pendingRpc = new Map<number, PendingRpc>()
@@ -348,6 +435,8 @@ export function createCodexCliDriver(
     rl?.close()
     rl = null
     child = null
+    isolatedCodexHome?.cleanup()
+    isolatedCodexHome = null
     startPromise = null
     cachedStatus = null
     statusInFlight = null
@@ -502,14 +591,12 @@ export function createCodexCliDriver(
       }
 
       const cwd = ensureSandboxDir()
-      const mcpCommand = options.useElectronAsNode ? process.execPath : 'node'
-      const mcpArgs = [
-        options.mcpEntrypoint,
-        '--db',
-        options.dbPath,
-        '--allow-scenario-writes',
-      ]
-      const mcpArgsToml = `[${mcpArgs.map(tomlString).join(', ')}]`
+      isolatedCodexHome?.cleanup()
+      isolatedCodexHome = createIsolatedCodexHome({
+        dbPath: options.dbPath,
+        mcpEntrypoint: options.mcpEntrypoint,
+        useElectronAsNode: options.useElectronAsNode,
+      })
 
       const args: Array<string> = [
         'app-server',
@@ -518,15 +605,7 @@ export function createCodexCliDriver(
         'approval_policy="never"',
         '-c',
         'sandbox_mode="read-only"',
-        '-c',
-        `mcp_servers.famfin.command=${tomlString(mcpCommand)}`,
-        '-c',
-        `mcp_servers.famfin.args=${mcpArgsToml}`,
       ]
-
-      if (options.useElectronAsNode) {
-        args.push('-c', 'mcp_servers.famfin.env={ELECTRON_RUN_AS_NODE="1"}')
-      }
 
       const cliDir = path.dirname(cliPath)
       const currentPath = process.env.PATH ?? ''
@@ -537,7 +616,6 @@ export function createCodexCliDriver(
         'LANG',
         'LC_ALL',
         'TMPDIR',
-        'CODEX_HOME',
         'XDG_CONFIG_HOME',
         'XDG_DATA_HOME',
         'XDG_CACHE_HOME',
@@ -546,6 +624,7 @@ export function createCodexCliDriver(
         PATH: currentPath.includes(cliDir)
           ? currentPath
           : `${cliDir}${path.delimiter}${currentPath}`,
+        CODEX_HOME: isolatedCodexHome.dir,
       }
       for (const key of ALLOWED_ENV_KEYS) {
         const val = process.env[key]

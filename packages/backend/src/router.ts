@@ -781,6 +781,7 @@ export const appRouter = router({
         z.object({
           threadId: z.string().min(1).optional(),
           title: z.string().max(120).optional(),
+          provider: z.enum(['codex', 'claude']).optional(),
           userMessageId: z.string().min(1),
           assistantMessageId: z.string().min(1),
           prompt: z.string().min(1),

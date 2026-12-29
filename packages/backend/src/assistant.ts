@@ -199,6 +199,7 @@ export const getAssistantThread = defineQuery(
 export interface AppendAssistantTurnInput {
   threadId?: string
   title?: string
+  provider?: 'codex' | 'claude'
   userMessageId: string
   assistantMessageId: string
   prompt: string
@@ -243,7 +244,7 @@ export const appendAssistantTurn = defineMutation(
           id: threadId,
           householdId: ctx.householdId,
           title: derivedTitle,
-          provider: 'codex',
+          provider: input.provider ?? 'codex',
           model: input.model ?? null,
           effort: input.effort ?? null,
           pinned: 0,
@@ -255,6 +256,7 @@ export const appendAssistantTurn = defineMutation(
       ctx.db
         .update(assistantThreads)
         .set({
+          ...(input.provider ? { provider: input.provider } : {}),
           model: input.model ?? undefined,
           effort: input.effort ?? undefined,
           updatedAt: now,
@@ -293,6 +295,7 @@ export const appendAssistantTurn = defineMutation(
 
     return { threadId }
   },
+  { domain: 'assistant' },
 )
 
 export interface FinalizeAssistantMessageInput {
@@ -352,6 +355,7 @@ export const finalizeAssistantMessage = defineMutation(
 
     return { updated: true }
   },
+  { domain: 'assistant' },
 )
 
 export const renameAssistantThread = defineMutation(
@@ -370,6 +374,7 @@ export const renameAssistantThread = defineMutation(
       .run()
     return { ok: true }
   },
+  { domain: 'assistant' },
 )
 
 export const deleteAssistantThread = defineMutation(
@@ -402,6 +407,7 @@ export const deleteAssistantThread = defineMutation(
       providerSessionId: existing.providerSessionId ?? undefined,
     }
   },
+  { domain: 'assistant' },
 )
 
 export interface UpdateProposalResolutionInput {
@@ -467,4 +473,5 @@ export const updateProposalResolution = defineMutation(
 
     return { updated: true }
   },
+  { domain: 'assistant' },
 )

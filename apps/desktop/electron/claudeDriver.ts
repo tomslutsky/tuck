@@ -159,12 +159,7 @@ export function buildClaudeMcpConfig(
   options: CreateClaudeCliDriverOptions,
 ): ClaudeMcpConfigFile {
   const command = options.useElectronAsNode ? process.execPath : 'node'
-  const args = [
-    options.mcpEntrypoint,
-    '--db',
-    options.dbPath,
-    '--allow-scenario-writes',
-  ]
+  const args = [options.mcpEntrypoint, '--db', options.dbPath]
   return {
     mcpServers: {
       famfin: {
@@ -180,7 +175,7 @@ export function buildClaudeMcpConfig(
 
 export function writeTempMcpConfig(
   config: ClaudeMcpConfigFile,
-  baseDir = path.join(os.tmpdir(), 'famfin-agent-sandbox'),
+  baseDir = os.tmpdir(),
 ) {
   fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 })
   const token = crypto.randomBytes(8).toString('hex')
@@ -894,7 +889,7 @@ export function createClaudeCliDriver(
 
       const cwd = ensureSandboxDir()
       const mcpConfig = buildClaudeMcpConfig(options)
-      const tempConfig = writeTempMcpConfig(mcpConfig, cwd)
+      const tempConfig = writeTempMcpConfig(mcpConfig)
       const promptText = buildTurnPromptText(input.prompt, input.viewContext)
       const args = buildClaudeArgs({
         prompt: promptText,

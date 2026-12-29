@@ -1156,14 +1156,18 @@ export function AssistantPanel({
     const runId = `run-${now}-${Math.random().toString(36).slice(2, 7)}`
     const userMessageId = `user-${runId}`
     const canReuseSession =
-      !activeThread?.model ||
-      activeProviderModels.some((m) => m.id === activeThread.model)
+      (!activeThread?.provider ||
+        !activeProvider ||
+        activeThread.provider === activeProvider) &&
+      (!activeThread?.model ||
+        activeProviderModels.some((m) => m.id === activeThread.model))
     const existingSessionId = canReuseSession
       ? activeThread?.providerSessionId
       : undefined
 
     const { threadId } = await appendTurnMutation.mutateAsync({
       threadId: resolvedThreadId ?? undefined,
+      provider: activeProvider ?? undefined,
       userMessageId,
       assistantMessageId: runId,
       prompt,

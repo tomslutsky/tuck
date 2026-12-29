@@ -367,16 +367,22 @@ describe('claudeDriver', () => {
         mcpServers: {
           famfin: {
             command: process.execPath,
-            args: [
-              '/app/famfin-mcp.mjs',
-              '--db',
-              '/tmp/test-famfin.db',
-              '--allow-scenario-writes',
-            ],
+            args: ['/app/famfin-mcp.mjs', '--db', '/tmp/test-famfin.db'],
             env: { ELECTRON_RUN_AS_NODE: '1' },
           },
         },
       })
+
+      // Default location is os.tmpdir(), NOT inside famfin-agent-sandbox cwd
+      const defaultTemp = writeTempMcpConfig(config)
+      try {
+        expect(path.dirname(defaultTemp.filePath)).toBe(os.tmpdir())
+        expect(defaultTemp.filePath).not.toContain('famfin-agent-sandbox')
+        expect(fs.existsSync(defaultTemp.filePath)).toBe(true)
+      } finally {
+        defaultTemp.cleanup()
+        expect(fs.existsSync(defaultTemp.filePath)).toBe(false)
+      }
 
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-test-'))
       try {

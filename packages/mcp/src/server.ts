@@ -2,10 +2,7 @@ import { scenarioParamsSchema } from '@famfin/backend'
 import { rawIngestionProviderSchema } from '@famfin/shared'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import type {
-  FamFinReadAdapter,
-  FamFinScenarioWriteAdapter,
-} from './adapter.ts'
+import type { FamFinReadAdapter } from './adapter.ts'
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -38,15 +35,7 @@ function toolError(error: unknown, fallback: string) {
   }
 }
 
-export interface CreateFamFinMcpServerOptions {
-  /** Optional scoped writer for trial scenarios ONLY (enabled only for local desktop assistant). */
-  scenarioWriter?: FamFinScenarioWriteAdapter
-}
-
-export function createFamFinMcpServer(
-  adapter: FamFinReadAdapter,
-  options: CreateFamFinMcpServerOptions = {},
-) {
+export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
   const server = new McpServer(
     {
       name: 'famfin',
@@ -574,64 +563,6 @@ export function createFamFinMcpServer(
       }
     },
   )
-
-  if (options.scenarioWriter) {
-    const writer = options.scenarioWriter
-
-    server.registerTool(
-      'upsert_scenario',
-      {
-        title: 'Create or Update Trial Scenario',
-        description:
-          'Creates or updates a saved trial scenario in FamFin (e.g. a rental apartment option or temporary investment pause) so it appears side-by-side in the Comparisons screen. Matches by `id` or exact `name`. Never modifies real accounts, transactions, or settings.',
-        inputSchema: {
-          id: z.string().min(1).optional(),
-          name: z
-            .string()
-            .trim()
-            .min(1)
-            .max(100)
-            .describe('Clear Hebrew or English name, e.g. "דירה ברמת גן — 8,500 ₪".'),
-          kind: z.enum(['rental', 'custom']).optional(),
-          notes: z.string().max(500).nullable().optional(),
-          params: scenarioParamsSchema,
-        },
-        annotations: {
-          readOnlyHint: false,
-          destructiveHint: false,
-          idempotentHint: true,
-          openWorldHint: false,
-        },
-      },
-      async (args) =>
-        jsonResult(
-          writer.upsertScenario({
-            ...args,
-            createdBy: 'assistant',
-          }),
-        ),
-    )
-
-    server.registerTool(
-      'delete_scenario',
-      {
-        title: 'Delete Trial Scenario',
-        description:
-          'Deletes a saved trial scenario by `id` or exact `name`. Never affects real household financial data.',
-        inputSchema: {
-          id: z.string().min(1).optional(),
-          name: z.string().trim().min(1).max(100).optional(),
-        },
-        annotations: {
-          readOnlyHint: false,
-          destructiveHint: true,
-          idempotentHint: true,
-          openWorldHint: false,
-        },
-      },
-      async (args) => jsonResult(writer.deleteScenario(args)),
-    )
-  }
 
   return server
 }

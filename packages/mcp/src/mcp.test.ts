@@ -2,9 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  createBackendDb,
   createLocalBackend,
   createReadOnlyBackend,
-  createScenarioScopedBackend,
 } from '@famfin/backend'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -421,20 +421,30 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     }
   })
 
-  it('exposes scoped scenario write tools only when scenarioWriter is provided', async () => {
+  it('strictly opens SQLite readonly with zero write tools registered', async () => {
     const dbPath = await createSeededTempDb()
-    const scoped = createScenarioScopedBackend({ dbPath })
-    const adapter = createBackendReadAdapter(scoped.runQuery)
-    const server = createFamFinMcpServer(adapter, {
-      scenarioWriter: {
-        upsertScenario: scoped.upsertScenario,
-        deleteScenario: scoped.deleteScenario,
-      },
-    })
+    const roDb = createBackendDb({ dbPath, readonly: true })
+    try {
+      expect(roDb.sqlite.readonly).toBe(true)
+      expect(() =>
+        roDb.writeTransaction(() => {
+          // should never run
+        }),
+      ).toThrow('read-only')
+      expect(() =>
+        roDb.sqlite.exec("DELETE FROM households WHERE id = 'none'"),
+      ).toThrow(/readonly/i)
+    } finally {
+      roDb.close()
+    }
+
+    const readOnly = createReadOnlyBackend({ dbPath })
+    const adapter = createBackendReadAdapter(readOnly.runQuery)
+    const server = createFamFinMcpServer(adapter)
 
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair()
-    const client = new Client({ name: 'test-client-rw', version: '1.0.0' })
+    const client = new Client({ name: 'test-client-ro-invariant', version: '1.0.0' })
 
     await Promise.all([
       server.connect(serverTransport),
@@ -444,45 +454,56 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     try {
       const { tools } = await client.listTools()
       const names = tools.map((t) => t.name)
-      expect(names).toContain('upsert_scenario')
-      expect(names).toContain('delete_scenario')
+      expect(names).not.toContain('upsert_scenario')
+      expect(names).not.toContain('delete_scenario')
+      expect(names).toContain('compare_scenarios')
+      for (const tool of tools) {
+        expect(tool.annotations?.readOnlyHint).toBe(true)
+        expect(tool.annotations?.destructiveHint).toBe(false)
+      }
 
-      const upsertedRes = await client.callTool({
-        name: 'upsert_scenario',
-        arguments: {
-          name: 'דירה לדוגמה',
-          kind: 'rental',
-          params: { version: 1, monthlyRentDeltaIls: 1300, oneOffMoveCostIls: 6000 },
-        },
-      })
-      const upserted = JSON.parse(
-        (upsertedRes.content as Array<{ text: string }>)[0].text,
-      )
-      expect(upserted.name).toBe('דירה לדוגמה')
-      expect(upserted.createdBy).toBe('assistant')
-
+      // Ad-hoc scenario comparison still works read-only without mutating DB
       const cmpRes = await client.callTool({
         name: 'compare_scenarios',
-        arguments: { asOfDate: '2026-11-15' },
+        arguments: {
+          asOfDate: '2026-11-15',
+          adHocScenario: {
+            name: 'דירה לדוגמה',
+            kind: 'rental',
+            params: { version: 1, monthlyRentDeltaIls: 1300, oneOffMoveCostIls: 6000 },
+          },
+        },
       })
       const cmp = JSON.parse(
         (cmpRes.content as Array<{ text: string }>)[0].text,
       )
       expect(cmp.scenarios).toHaveLength(1)
       expect(cmp.scenarios[0].name).toBe('דירה לדוגמה')
-
-      const delRes = await client.callTool({
-        name: 'delete_scenario',
-        arguments: { id: upserted.id },
-      })
-      const del = JSON.parse(
-        (delRes.content as Array<{ text: string }>)[0].text,
-      )
-      expect(del.deleted).toBe(true)
     } finally {
       await client.close()
       await server.close()
-      scoped.close()
+      readOnly.close()
+    }
+  })
+
+  it('preserves normalized matchKey without redacting it in propose_category_rule while redacting sampleDescription', async () => {
+    const dbPath = await createSeededTempDb()
+    const readOnly = createReadOnlyBackend({ dbPath })
+    const adapter = createBackendReadAdapter(readOnly.runQuery)
+
+    try {
+      const prop = adapter.proposeCategoryRule({
+        reason: 'סיווג חנות',
+        mode: 'upsert',
+        matchKey: '  WOLT TEL AVIV 9876543  ',
+        category: 'מסעדות',
+      })
+      expect(prop.action).toBe('upsert_category_rule')
+      expect(prop.matchKey).toBe('wolt tel aviv')
+      expect(prop.matchKey).not.toContain('[REDACTED')
+      expect(prop.sampleDescription).toContain('[REDACTED-ID]')
+    } finally {
+      readOnly.close()
     }
   })
 })

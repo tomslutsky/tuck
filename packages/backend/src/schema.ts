@@ -1,6 +1,7 @@
 import {
   index,
   integer,
+  primaryKey,
   real,
   sqliteTable,
   text,
@@ -76,9 +77,10 @@ export const normalizedAccounts = sqliteTable(
     earliestCoveredDate: text('earliest_covered_date'),
     latestCoveredDate: text('latest_covered_date'),
     lastSuccessfulSyncAt: integer('last_successful_sync_at').notNull(),
-    lastBatchId: text('last_batch_id')
-      .notNull()
-      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    lastBatchId: text('last_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => [
@@ -119,12 +121,14 @@ export const normalizedTransactions = sqliteTable(
     autoCategory: text('auto_category'),
     autoCategorySource: text('auto_category_source'), // 'rule' | 'heuristic' | 'provider'
     autoExcluded: integer('auto_excluded', { mode: 'boolean' }),
-    firstSeenBatchId: text('first_seen_batch_id')
-      .notNull()
-      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
-    lastSeenBatchId: text('last_seen_batch_id')
-      .notNull()
-      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    firstSeenBatchId: text('first_seen_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
+    lastSeenBatchId: text('last_seen_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
     firstSeenAt: integer('first_seen_at').notNull(),
     lastSeenAt: integer('last_seen_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
@@ -133,7 +137,10 @@ export const normalizedTransactions = sqliteTable(
     householdNotes: text('household_notes'),
     householdExcluded: integer('household_excluded', { mode: 'boolean' }),
     householdOneOff: integer('household_one_off', { mode: 'boolean' }),
-    householdEarmarkId: text('household_earmark_id'),
+    householdEarmarkId: text('household_earmark_id').references(
+      () => cashflowEarmarks.id,
+      { onDelete: 'set null' },
+    ),
   },
   (table) => [
     uniqueIndex('uidx_txns_household_provider_acct_dedup').on(
@@ -158,6 +165,7 @@ export const normalizedTransactions = sqliteTable(
       table.merchantKey,
     ),
     index('idx_txns_household_status').on(table.householdId, table.status),
+    index('idx_txns_household_earmark_id').on(table.householdEarmarkId),
   ],
 )
 
@@ -202,9 +210,10 @@ export const normalizedBrokerageAccounts = sqliteTable(
     earliestCoveredDate: text('earliest_covered_date'),
     latestCoveredDate: text('latest_covered_date'),
     lastSuccessfulSyncAt: integer('last_successful_sync_at').notNull(),
-    lastBatchId: text('last_batch_id')
-      .notNull()
-      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    lastBatchId: text('last_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => [
@@ -231,9 +240,10 @@ export const normalizedCashBalances = sqliteTable(
     settledCashMinor: integer('settled_cash_minor'),
     accruedDividendsMinor: integer('accrued_dividends_minor'),
     asOfDate: text('as_of_date').notNull(),
-    lastBatchId: text('last_batch_id')
-      .notNull()
-      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    lastBatchId: text('last_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => [
@@ -269,9 +279,10 @@ export const normalizedPositions = sqliteTable(
     unrealizedPnlMinor: integer('unrealized_pnl_minor'),
     asOfDate: text('as_of_date').notNull(),
     restrictionStatus: text('restriction_status').notNull().default('sellable'),
-    lastBatchId: text('last_batch_id')
-      .notNull()
-      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    lastBatchId: text('last_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => [
@@ -307,12 +318,14 @@ export const normalizedBrokerageActivities = sqliteTable(
     feeMinor: integer('fee_minor'),
     fxRateToBase: real('fx_rate_to_base'),
     description: text('description').notNull(),
-    firstSeenBatchId: text('first_seen_batch_id')
-      .notNull()
-      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
-    lastSeenBatchId: text('last_seen_batch_id')
-      .notNull()
-      .references(() => rawIngestionBatches.id, { onDelete: 'cascade' }),
+    firstSeenBatchId: text('first_seen_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
+    lastSeenBatchId: text('last_seen_batch_id').references(
+      () => rawIngestionBatches.id,
+      { onDelete: 'set null' },
+    ),
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => [
@@ -654,5 +667,23 @@ export const assistantMessages = sqliteTable(
       table.threadId,
       table.createdAt,
     ),
+  ],
+)
+
+export const proposalExecutions = sqliteTable(
+  'proposal_executions',
+  {
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    proposalId: text('proposal_id').notNull(),
+    /** 'applied' | 'undone' */
+    status: text('status').notNull(),
+    appliedAt: integer('applied_at').notNull(),
+    undoneAt: integer('undone_at'),
+    undoSnapshotJson: text('undo_snapshot_json'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.householdId, table.proposalId] }),
   ],
 )

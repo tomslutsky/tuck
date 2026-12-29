@@ -481,20 +481,34 @@ describe('Local-first FamFin Backend', () => {
     const inspectRulesQuery = defineQuery((ctx) => {
       const raw = ctx as unknown as Record<string, unknown>
       const rows = ctx.db.select().from(categoryRules).all()
-      let writeBlocked = false
-      try {
-        ;(ctx.db as unknown as { insert: (t: unknown) => unknown }).insert(
-          categoryRules,
-        )
-      } catch {
-        writeBlocked = true
+      const countBuilder = ctx.db.$count(categoryRules)
+      const forbiddenProps = [
+        '$client',
+        'session',
+        'insert',
+        'update',
+        'delete',
+        'run',
+        'all',
+        'get',
+        'values',
+        'transaction',
+      ] as const
+      const blockedProps: Array<string> = []
+      for (const prop of forbiddenProps) {
+        try {
+          void (ctx.db as unknown as Record<string, unknown>)[prop]
+        } catch {
+          blockedProps.push(prop)
+        }
       }
       return {
         householdId: ctx.householdId,
         ruleCount: rows.length,
+        hasCountBuilder: Boolean(countBuilder),
         hasFetch: 'fetch' in raw,
         hasSecrets: 'secrets' in raw,
-        writeBlocked,
+        blockedProps,
       }
     })
 
@@ -624,25 +638,40 @@ describe('Local-first FamFin Backend', () => {
       type: 'subscription',
       signal: abortController.signal,
       batchIndex: 0,
-    })) as AsyncIterable<number>
+    })) as AsyncIterable<{ revision: number; domains?: ReadonlyArray<string> }>
     const iter = stream[Symbol.asyncIterator]()
-    const receivedRevisions: Array<number> = []
+    const receivedEvents: Array<{
+      revision: number
+      domains?: ReadonlyArray<string>
+    }> = []
     const readerDone = (async () => {
       while (true) {
         const next = await iter.next()
         if (next.done) break
-        receivedRevisions.push(next.value)
+        receivedEvents.push(next.value)
       }
     })()
 
-    // 1. query: read-only, no fetch/secrets, blocks writes, does not advance revision
+    // 1. query: read-only allowlist, no fetch/secrets, blocks writes/$client/session, does not advance revision
     const revStart = backend.backendDb.getRevision()
     const inspect = await testCaller.readInspect()
     expect(inspect.householdId).toBeTruthy()
     expect(inspect.ruleCount).toBe(0)
+    expect(inspect.hasCountBuilder).toBe(true)
     expect(inspect.hasFetch).toBe(false)
     expect(inspect.hasSecrets).toBe(false)
-    expect(inspect.writeBlocked).toBe(true)
+    expect(inspect.blockedProps).toEqual([
+      '$client',
+      'session',
+      'insert',
+      'update',
+      'delete',
+      'run',
+      'all',
+      'get',
+      'values',
+      'transaction',
+    ])
     expect(backend.backendDb.getRevision()).toBe(revStart)
 
     // 2. mutation rollback: throws -> SQLite rolls back and revision does NOT advance
@@ -693,12 +722,92 @@ describe('Local-first FamFin Backend', () => {
     const revAfterBulk = backend.backendDb.getRevision()
     expect(revAfterBulk).toBe(revAfterAction + 1)
 
+    // 6. Assistant mutations emit domain-scoped commit event ('assistant')
+    await caller.assistant.appendTurn({
+      userMessageId: 'rev-u1',
+      assistantMessageId: 'rev-a1',
+      prompt: 'בדיקת דומיין',
+    })
+    const revAfterAssistant = backend.backendDb.getRevision()
+    expect(revAfterAssistant).toBe(revAfterBulk + 1)
+
     // Allow microtasks to flush to the async iterator, then abort cleanly
     await new Promise((resolve) => setTimeout(resolve, 10))
     abortController.abort()
     await readerDone
 
-    expect(receivedRevisions).toEqual([revAfterAction, revAfterBulk])
+    expect(receivedEvents).toEqual([
+      { revision: revAfterAction },
+      { revision: revAfterBulk },
+      { revision: revAfterAssistant, domains: ['assistant'] },
+    ])
+  })
+
+  it('preserves normalized rows and household annotations when raw_ingestion_batches are pruned, and sets household_earmark_id to null on earmark deletion', async () => {
+    const { backend, caller } = setup()
+
+    await caller.sync.ingestBankBatch(
+      makeBankPayload({
+        batchId: 'prune-test-batch',
+        accounts: [
+          {
+            accountNumber: '12-345-67890',
+            currency: 'ILS',
+            balance: 15000,
+            txns: [
+              {
+                type: 'normal',
+                identifier: 'prune-tx-1',
+                date: '2026-12-05',
+                processedDate: '2026-12-05',
+                originalAmount: -250,
+                originalCurrency: 'ILS',
+                chargedAmount: -250,
+                chargedCurrency: 'ILS',
+                description: 'שופרסל דיל',
+                status: 'completed',
+              },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const earmark = await caller.cashflow.upsertEarmark({
+      name: 'חופשה',
+      monthlyContribution: 500,
+      startMonth: '2026-12',
+    })
+    const [tx] = await caller.ledger.listTransactions({})
+    await caller.ledger.updateTransactionHousehold({
+      transactionId: tx.id,
+      category: 'חופשה',
+      notes: 'שמירה חשובה',
+      oneOff: true,
+      earmarkId: earmark.id,
+    })
+
+    // Prune all raw_ingestion_batches rows directly in SQLite
+    backend.backendDb.sqlite.exec('DELETE FROM raw_ingestion_batches')
+
+    // Normalized accounts, transactions, and household overlays MUST survive with null batch IDs
+    const accountsAfter = await caller.ledger.listAccounts()
+    expect(accountsAfter).toHaveLength(1)
+    const txnsAfter = await caller.ledger.listTransactions({})
+    expect(txnsAfter).toHaveLength(1)
+    expect(txnsAfter[0].household).toEqual({
+      category: 'חופשה',
+      notes: 'שמירה חשובה',
+      oneOff: true,
+      earmarkId: earmark.id,
+    })
+
+    // Deleting cashflow_earmarks directly via SQL sets household_earmark_id to NULL via FK ON DELETE SET NULL
+    backend.backendDb.sqlite.exec('DELETE FROM cashflow_earmarks')
+    const txnsAfterEarmarkDel = await caller.ledger.listTransactions({})
+    expect(txnsAfterEarmarkDel).toHaveLength(1)
+    expect(txnsAfterEarmarkDel[0].household?.earmarkId).toBeUndefined()
+    expect(txnsAfterEarmarkDel[0].household?.notes).toBe('שמירה חשובה')
   })
 
   it('reconciles IBKR closed positions and removed cash balances on newer snapshots without letting older snapshots delete newer state', async () => {

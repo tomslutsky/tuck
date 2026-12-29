@@ -1,7 +1,13 @@
 import { callTRPCProcedure, getTRPCErrorFromUnknown } from '@trpc/server'
 import { ipcMain } from 'electron'
 import type { AnyTRPCRouter } from '@trpc/server'
-import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
+import type {
+  Event as ElectronEvent,
+  IpcMainEvent,
+  IpcMainInvokeEvent,
+  WebContents,
+  WebContentsDidStartNavigationEventParams,
+} from 'electron'
 
 export const TRPC_IPC_CHANNELS = {
   request: 'famfin:trpc:request',
@@ -84,7 +90,10 @@ export function registerTrpcIpcHandler<TRouter extends AnyTRPCRouter>(
     if (hookedWebContents.has(wc.id)) return
     hookedWebContents.add(wc.id)
 
-    const onReset = () => {
+    const onReset = (
+      details: ElectronEvent<WebContentsDidStartNavigationEventParams>,
+    ) => {
+      if (details.isSameDocument || !details.isMainFrame) return
       cleanupAllForWebContents(wc.id)
     }
     const onDestroyed = () => {
@@ -92,7 +101,9 @@ export function registerTrpcIpcHandler<TRouter extends AnyTRPCRouter>(
       hookedWebContents.delete(wc.id)
     }
 
-    // Abort all subscriptions on reload / navigation so no backend live queries leak.
+    // Abort all subscriptions on full main-frame reload / navigation so no
+    // backend live queries leak, while keeping subscriptions alive across SPA
+    // hash / same-document navigations.
     wc.on('did-start-navigation', onReset)
     wc.once('destroyed', onDestroyed)
   }

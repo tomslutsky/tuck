@@ -8,7 +8,27 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 
 export type BackendDrizzleDb = BetterSQLite3Database<typeof schema>
 
-export type CommitListener = (revision: number) => void
+export type CommitDomain =
+  | 'assistant'
+  | 'ledger'
+  | 'cashflow'
+  | 'investments'
+  | 'pension'
+  | 'planning'
+  | 'sync'
+  | 'fx'
+
+export interface CommitEvent {
+  readonly revision: number
+  readonly domains?: ReadonlyArray<CommitDomain>
+}
+
+export interface WriteTransactionOptions {
+  readonly domain?: CommitDomain
+  readonly domains?: ReadonlyArray<CommitDomain>
+}
+
+export type CommitListener = (event: CommitEvent) => void
 
 export interface BackendDatabase {
   readonly sqlite: Database.Database
@@ -20,9 +40,10 @@ export interface BackendDatabase {
    * Nested calls use SQLite savepoints via `better-sqlite3` and only notify
    * listeners when the outermost transaction commits. Rollbacks never notify.
    */
-  writeTransaction: <T>(fn: (db: BackendDrizzleDb) => T) => T
-  /** Notifies in-process listeners when an external process (e.g. local MCP) commits a write. */
-  notifyExternalCommit: () => void
+  writeTransaction: <T>(
+    fn: (db: BackendDrizzleDb) => T,
+    options?: WriteTransactionOptions,
+  ) => T
   onCommit: (listener: CommitListener) => () => void
   close: () => void
 }
@@ -74,26 +95,47 @@ export function createBackendDb(
 
   let revision = 0
   let txDepth = 0
+  let pendingDomains = new Set<CommitDomain>()
+  let pendingUntagged = false
   const listeners = new Set<CommitListener>()
 
   const runInTransaction = sqlite.transaction((fn: () => unknown) => fn())
 
-  function notifyListeners() {
+  function notifyListeners(domains?: ReadonlyArray<CommitDomain>) {
     revision += 1
-    const currentRev = revision
+    const event: CommitEvent =
+      domains && domains.length > 0
+        ? { revision, domains: [...domains] }
+        : { revision }
     for (const listener of listeners) {
       try {
-        listener(currentRev)
+        listener(event)
       } catch {
         // Isolate listener errors from committed writes.
       }
     }
   }
 
-  function writeTransaction<T>(fn: (txDb: BackendDrizzleDb) => T) {
+  function writeTransaction<T>(
+    fn: (txDb: BackendDrizzleDb) => T,
+    txOptions?: WriteTransactionOptions,
+  ) {
     if (isReadOnly) {
       throw new Error('Cannot execute writeTransaction on a read-only database')
     }
+    if (txDepth === 0) {
+      pendingDomains = new Set<CommitDomain>()
+      pendingUntagged = false
+    }
+    const specifiedDomains: Array<CommitDomain> = []
+    if (txOptions?.domain) specifiedDomains.push(txOptions.domain)
+    if (txOptions?.domains) specifiedDomains.push(...txOptions.domains)
+    if (specifiedDomains.length === 0) {
+      pendingUntagged = true
+    } else {
+      for (const d of specifiedDomains) pendingDomains.add(d)
+    }
+
     txDepth += 1
     let committed = false
     try {
@@ -106,8 +148,15 @@ export function createBackendDb(
       return result
     } finally {
       txDepth -= 1
-      if (committed && txDepth === 0) {
-        notifyListeners()
+      if (txDepth === 0) {
+        const committedDomains = pendingUntagged
+          ? undefined
+          : Array.from(pendingDomains)
+        pendingDomains = new Set<CommitDomain>()
+        pendingUntagged = false
+        if (committed) {
+          notifyListeners(committedDomains)
+        }
       }
     }
   }
@@ -117,7 +166,6 @@ export function createBackendDb(
     db,
     getRevision: () => revision,
     writeTransaction,
-    notifyExternalCommit: notifyListeners,
     onCommit(listener: CommitListener) {
       listeners.add(listener)
       return () => {

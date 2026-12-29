@@ -13,6 +13,8 @@ import type {
   AccountSummaryDto,
   AppRouter,
   CategoryRuleDto,
+  CommitDomain,
+  CommitEvent,
   CompareScenariosInput,
   IbkrConnectionDto,
   MonthlyCashFlowDto,
@@ -181,24 +183,147 @@ export const backendKeys = {
     ['backend', 'assistantThread', threadId] as const,
 }
 
+const DOMAIN_QUERY_KEYS: Record<
+  CommitDomain,
+  ReadonlyArray<ReadonlyArray<unknown>>
+> = {
+  assistant: [
+    ['backend', 'assistantThreads'],
+    ['backend', 'assistantThread'],
+  ],
+  ledger: [
+    ['backend', 'accounts'],
+    ['backend', 'transactions'],
+    ['backend', 'transactionsPage'],
+    ['backend', 'stats'],
+    ['backend', 'rules'],
+    ['backend', 'monthlySpending'],
+    ['backend', 'monthlyCashFlow'],
+    ['backend', 'netWealth'],
+    ['backend', 'scenarioComparison'],
+  ],
+  cashflow: [
+    ['backend', 'monthlyCashFlow'],
+    ['backend', 'cashflowEarmarks'],
+    ['backend', 'scenarioComparison'],
+  ],
+  investments: [
+    ['backend', 'portfolio'],
+    ['backend', 'ibkrConnection'],
+    ['backend', 'netWealth'],
+    ['backend', 'scenarioComparison'],
+  ],
+  pension: [
+    ['backend', 'pension'],
+    ['backend', 'netWealth'],
+    ['backend', 'scenarioComparison'],
+  ],
+  planning: [
+    ['backend', 'planningProfile'],
+    ['backend', 'netWealth'],
+    ['backend', 'scenarios'],
+    ['backend', 'scenarioComparison'],
+  ],
+  fx: [
+    ['backend', 'portfolio'],
+    ['backend', 'netWealth'],
+    ['backend', 'scenarioComparison'],
+  ],
+  sync: [backendKeys.all],
+}
+
+const RESUBSCRIBE_BASE_MS = 250
+const RESUBSCRIBE_MAX_MS = 5000
+
 /**
- * Opens one global subscription to `sync.onRevision` and invalidates all
- * mounted backend TanStack queries whenever a SQLite write transaction commits.
+ * Opens one global subscription to `sync.onRevision` with automatic backoff
+ * resubscription on error/complete and domain-scoped TanStack Query invalidation.
  */
 export function useBackendSync() {
   const queryClient = useQueryClient()
 
   useEffect(() => {
+    let disposed = false
     let lastRevision = -1
-    const sub = trpc.sync.onRevision.subscribe(undefined, {
-      onData(revision: number) {
-        if (revision > lastRevision) {
-          lastRevision = revision
+    let retryAttempt = 0
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    let currentSub: { unsubscribe: () => void } | null = null
+
+    const invalidateForDomains = (domains?: ReadonlyArray<CommitDomain>) => {
+      if (!domains || domains.length === 0) {
+        void queryClient.invalidateQueries({ queryKey: backendKeys.all })
+        return
+      }
+      const keysToInvalidate: Array<ReadonlyArray<unknown>> = []
+      const seen = new Set<string>()
+      for (const domain of domains) {
+        const mapped = DOMAIN_QUERY_KEYS[domain]
+        if (!mapped) {
+          void queryClient.invalidateQueries({ queryKey: backendKeys.all })
+          return
+        }
+        for (const key of mapped) {
+          const serialized = JSON.stringify(key)
+          if (!seen.has(serialized)) {
+            seen.add(serialized)
+            keysToInvalidate.push(key)
+          }
+        }
+      }
+      for (const queryKey of keysToInvalidate) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
+    }
+
+    const scheduleResubscribe = () => {
+      if (disposed || retryTimer !== null) return
+      const delay = Math.min(
+        RESUBSCRIBE_MAX_MS,
+        RESUBSCRIBE_BASE_MS * 2 ** retryAttempt,
+      )
+      retryAttempt += 1
+      retryTimer = setTimeout(() => {
+        retryTimer = null
+        if (disposed) return
+        if (lastRevision >= 0) {
           void queryClient.invalidateQueries({ queryKey: backendKeys.all })
         }
-      },
-    })
-    return () => sub.unsubscribe()
+        connect()
+      }, delay)
+    }
+
+    const connect = () => {
+      if (disposed) return
+      currentSub = trpc.sync.onRevision.subscribe(undefined, {
+        onData(event: CommitEvent) {
+          retryAttempt = 0
+          if (event.revision > lastRevision) {
+            lastRevision = event.revision
+            invalidateForDomains(event.domains)
+          }
+        },
+        onError() {
+          currentSub = null
+          scheduleResubscribe()
+        },
+        onComplete() {
+          currentSub = null
+          scheduleResubscribe()
+        },
+      })
+    }
+
+    connect()
+
+    return () => {
+      disposed = true
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer)
+        retryTimer = null
+      }
+      currentSub?.unsubscribe()
+      currentSub = null
+    }
   }, [queryClient])
 }
 

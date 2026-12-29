@@ -180,10 +180,17 @@ export function buildCategoryRuleProposal(
   }
 
   if (input.mode === 'delete') {
+    const normalizedInputKey = input.matchKey
+      ? normalizeMerchantKey(input.matchKey)
+      : undefined
     const targetRule = input.ruleId
       ? rules.find((r) => r.id === input.ruleId)
-      : input.matchKey
-        ? rules.find((r) => r.matchKey === input.matchKey?.trim().toLowerCase())
+      : normalizedInputKey
+        ? rules.find(
+            (r) =>
+              r.matchKey === normalizedInputKey ||
+              r.matchKey === input.matchKey?.trim().toLowerCase(),
+          )
         : undefined
     if (!targetRule) {
       throw new Error('Category rule not found')
@@ -198,7 +205,7 @@ export function buildCategoryRuleProposal(
       reason,
       summary: `מחיקת כלל סיווג עבור ${redact(targetRule.sampleDescription)}`,
       ruleId: targetRule.id,
-      matchKey: redact(targetRule.matchKey),
+      matchKey: targetRule.matchKey,
       sampleDescription: redact(targetRule.sampleDescription),
       category: targetRule.category,
       excluded: Boolean(targetRule.excluded),
@@ -212,7 +219,7 @@ export function buildCategoryRuleProposal(
     throw new Error('Category is required when upserting a category rule')
   }
 
-  let matchKey = input.matchKey?.trim().toLowerCase() ?? ''
+  let matchKey = input.matchKey ? normalizeMerchantKey(input.matchKey) : ''
   let sampleDescription = ''
 
   if (input.transactionId) {
@@ -231,7 +238,7 @@ export function buildCategoryRuleProposal(
         ? `${redact(tx.description)} (${redact(matchKey.split(' | ')[1])})`
         : redact(tx.description)
   } else if (matchKey) {
-    sampleDescription = redact(matchKey)
+    sampleDescription = redact(input.matchKey ?? matchKey)
   } else {
     throw new Error(
       'Provide either transactionId or matchKey when upserting a category rule',
@@ -249,7 +256,7 @@ export function buildCategoryRuleProposal(
     reason,
     summary: `${existing ? 'עדכון' : 'יצירת'} כלל סיווג: ${sampleDescription} → ${category}`,
     mode: existing ? 'update' : 'create',
-    matchKey: redact(matchKey),
+    matchKey,
     sampleDescription,
     category,
     excluded,

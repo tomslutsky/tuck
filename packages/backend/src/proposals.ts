@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   classifyTransactionHeuristic,
   normalizeMerchantKey,
+  proposalUndoSnapshotSchema,
 } from '@famfin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
 import {
@@ -29,6 +30,7 @@ import {
   equityGrants,
   normalizedTransactions,
   planningProfile,
+  proposalExecutions,
 } from './schema.ts'
 import { defineMutation } from './server.ts'
 import { DEFAULT_PLANNING_PROFILE } from './wealthTax.ts'
@@ -62,7 +64,20 @@ export interface UndoProposalInput {
 }
 
 export interface UndoProposalResult {
+  alreadyUndone: boolean
   resolution: ProposalResolution
+}
+
+function parseUndoSnapshotJson(
+  raw: string | null | undefined,
+): ProposalUndoSnapshot | undefined {
+  if (!raw) return undefined
+  try {
+    const parsed = proposalUndoSnapshotSchema.safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function clampPct(value: number, min: number, max: number) {
@@ -394,6 +409,48 @@ export const applyProposal = defineMutation(
       )
     }
 
+    const existingExec = ctx.db
+      .select()
+      .from(proposalExecutions)
+      .where(
+        and(
+          eq(proposalExecutions.householdId, ctx.householdId),
+          eq(proposalExecutions.proposalId, proposal.proposalId),
+        ),
+      )
+      .get()
+
+    if (existingExec) {
+      if (existingExec.status === 'applied') {
+        const msgResolution = findExistingResolution(
+          ctx,
+          threadId,
+          messageId,
+          proposal.proposalId,
+        )
+        const storedSnapshot = parseUndoSnapshotJson(
+          existingExec.undoSnapshotJson,
+        )
+        const resolution: ProposalResolution =
+          msgResolution?.status === 'applied'
+            ? msgResolution
+            : {
+                status: 'applied',
+                updatedAt: existingExec.appliedAt,
+                ...(storedSnapshot ? { undoSnapshot: storedSnapshot } : {}),
+              }
+        persistResolutionInMessage(
+          ctx,
+          threadId,
+          messageId,
+          proposal.proposalId,
+          resolution,
+        )
+        return { alreadyApplied: true, resolution }
+      }
+      throw new Error('Proposal was already undone and cannot be re-applied')
+    }
+
     const existingResolution = findExistingResolution(
       ctx,
       threadId,
@@ -512,13 +569,18 @@ export const applyProposal = defineMutation(
       }
 
       case 'upsert_category_rule': {
+        const normalizedMatchKey = normalizeMerchantKey(proposal.matchKey)
+        if (!normalizedMatchKey) {
+          throw new Error('Invalid merchant matchKey')
+        }
+
         const existingRule = ctx.db
           .select()
           .from(categoryRules)
           .where(
             and(
               eq(categoryRules.householdId, ctx.householdId),
-              eq(categoryRules.matchKey, proposal.matchKey),
+              eq(categoryRules.matchKey, normalizedMatchKey),
             ),
           )
           .get()
@@ -543,7 +605,7 @@ export const applyProposal = defineMutation(
             .values({
               id: ruleId,
               householdId: ctx.householdId,
-              matchKey: proposal.matchKey,
+              matchKey: normalizedMatchKey,
               sampleDescription: proposal.sampleDescription,
               category: proposal.category,
               excluded: proposal.excluded ? true : null,
@@ -555,7 +617,7 @@ export const applyProposal = defineMutation(
 
         const affected = reclassifyMatchingKey(
           ctx,
-          proposal.matchKey,
+          normalizedMatchKey,
           { category: proposal.category, excluded: proposal.excluded ? true : null },
           now,
         )
@@ -563,7 +625,7 @@ export const applyProposal = defineMutation(
         undoSnapshot = {
           action: 'upsert_category_rule',
           ruleId,
-          matchKey: proposal.matchKey,
+          matchKey: normalizedMatchKey,
           previousRule: existingRule
             ? {
                 id: existingRule.id,
@@ -964,6 +1026,18 @@ export const applyProposal = defineMutation(
       }
     }
 
+    ctx.db
+      .insert(proposalExecutions)
+      .values({
+        householdId: ctx.householdId,
+        proposalId: proposal.proposalId,
+        status: 'applied',
+        appliedAt: now,
+        undoneAt: null,
+        undoSnapshotJson: JSON.stringify(undoSnapshot),
+      })
+      .run()
+
     const resolution: ProposalResolution = {
       status: 'applied',
       updatedAt: now,
@@ -987,7 +1061,53 @@ export const applyProposal = defineMutation(
 export const undoProposal = defineMutation(
   (ctx, input: UndoProposalInput): UndoProposalResult => {
     const { threadId, messageId, proposalId, resolution } = input
+
+    const existingExec = ctx.db
+      .select()
+      .from(proposalExecutions)
+      .where(
+        and(
+          eq(proposalExecutions.householdId, ctx.householdId),
+          eq(proposalExecutions.proposalId, proposalId),
+        ),
+      )
+      .get()
+
+    if (existingExec) {
+      if (existingExec.status !== 'applied') {
+        const revertedResolution: ProposalResolution = {
+          status: 'reverted',
+          updatedAt: existingExec.undoneAt ?? Date.now(),
+          selectedKeys:
+            resolution.selectedKeys ?? resolution.appliedTransactionIds,
+          resultSummary: 'השינויים בוטלו ושוחזרו למצב הקודם.',
+        }
+        persistResolutionInMessage(
+          ctx,
+          threadId,
+          messageId,
+          proposalId,
+          revertedResolution,
+        )
+        return { alreadyUndone: true, resolution: revertedResolution }
+      }
+    } else {
+      const existingMsgRes = findExistingResolution(
+        ctx,
+        threadId,
+        messageId,
+        proposalId,
+      )
+      if (existingMsgRes?.status === 'reverted') {
+        return { alreadyUndone: true, resolution: existingMsgRes }
+      }
+      if (resolution.status !== 'applied') {
+        throw new Error('Proposal is not in applied state and cannot be undone')
+      }
+    }
+
     const snapshot: ProposalUndoSnapshot | undefined =
+      parseUndoSnapshotJson(existingExec?.undoSnapshotJson) ??
       resolution.undoSnapshot ??
       (resolution.previousStates && resolution.previousStates.length > 0
         ? {
@@ -1274,6 +1394,31 @@ export const undoProposal = defineMutation(
       }
     }
 
+    if (existingExec) {
+      ctx.db
+        .update(proposalExecutions)
+        .set({ status: 'undone', undoneAt: now })
+        .where(
+          and(
+            eq(proposalExecutions.householdId, ctx.householdId),
+            eq(proposalExecutions.proposalId, proposalId),
+          ),
+        )
+        .run()
+    } else {
+      ctx.db
+        .insert(proposalExecutions)
+        .values({
+          householdId: ctx.householdId,
+          proposalId,
+          status: 'undone',
+          appliedAt: resolution.updatedAt,
+          undoneAt: now,
+          undoSnapshotJson: JSON.stringify(snapshot),
+        })
+        .run()
+    }
+
     const revertedResolution: ProposalResolution = {
       status: 'reverted',
       updatedAt: now,
@@ -1289,6 +1434,6 @@ export const undoProposal = defineMutation(
       revertedResolution,
     )
 
-    return { resolution: revertedResolution }
+    return { alreadyUndone: false, resolution: revertedResolution }
   },
 )

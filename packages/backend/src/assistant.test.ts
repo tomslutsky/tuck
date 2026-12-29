@@ -12,8 +12,9 @@ describe('assistant SQLite thread persistence', () => {
       const { threadId } = await caller.assistant.appendTurn({
         userMessageId: 'user-1',
         assistantMessageId: 'run-1',
+        provider: 'claude',
         prompt: 'איך נראה התזרים שלי החודש?',
-        model: 'gpt-6.3-astra',
+        model: 'sonnet',
         effort: 'medium',
       })
 
@@ -39,12 +40,13 @@ describe('assistant SQLite thread persistence', () => {
           },
         ],
         durationMs: 3200,
-        providerSessionId: 'codex-thread-abc',
+        providerSessionId: 'claude-session-abc',
       })
 
       const threads = await caller.assistant.listThreads()
       expect(threads).toHaveLength(1)
-      expect(threads[0].providerSessionId).toBe('codex-thread-abc')
+      expect(threads[0].provider).toBe('claude')
+      expect(threads[0].providerSessionId).toBe('claude-session-abc')
       expect(threads[0].messageCount).toBe(2)
 
       await caller.assistant.renameThread({
@@ -53,6 +55,7 @@ describe('assistant SQLite thread persistence', () => {
       })
 
       const detail = await caller.assistant.getThread({ threadId })
+      expect(detail?.provider).toBe('claude')
       expect(detail?.title).toBe('בדיקת תזרים דצמבר')
       expect(detail?.messages).toHaveLength(2)
       expect(detail?.messages[1].parts).toHaveLength(2)
@@ -61,7 +64,7 @@ describe('assistant SQLite thread persistence', () => {
       const delRes = await caller.assistant.deleteThread({ threadId })
       expect(delRes).toEqual({
         deleted: true,
-        providerSessionId: 'codex-thread-abc',
+        providerSessionId: 'claude-session-abc',
       })
       expect(await caller.assistant.listThreads()).toEqual([])
       expect(await caller.assistant.getThread({ threadId })).toBeNull()

@@ -490,4 +490,91 @@ describe('atomic proposals.apply & proposals.undo', () => {
       backend.close()
     }
   })
+
+  it('enforces exact-once apply & undo via proposal_executions even when threadId/messageId are omitted, and normalizes rule matchKey server-side', async () => {
+    const { backend, caller } = await createSeededBackend()
+    try {
+      // 1. Server-side normalizeMerchantKey in applyProposal + exact-once apply without threadId/messageId
+      const ruleProposal = {
+        kind: FAMFIN_PROPOSAL_KIND,
+        action: 'upsert_category_rule' as const,
+        proposalId: 'prop-streaming-rule-1',
+        reason: 'סיווג Wolt כמסעדות',
+        summary: 'יצירת כלל עבור WOLT',
+        mode: 'create' as const,
+        matchKey: '  WOLT TEL AVIV #998877  ',
+        sampleDescription: 'WOLT TEL AVIV',
+        category: 'מסעדות',
+        excluded: false,
+        previousCategory: null,
+        previousExcluded: null,
+        affectedCount: 2,
+        sampleTransactions: [],
+      }
+
+      const firstApply = await caller.proposals.execute({
+        proposal: ruleProposal,
+      })
+      expect(firstApply.alreadyApplied).toBe(false)
+
+      const rules = await caller.ledger.listCategoryRules()
+      expect(rules).toHaveLength(1)
+      expect(rules[0].matchKey).toBe('wolt tel aviv')
+      const txns = await caller.ledger.listTransactions({})
+      expect(txns.every((t) => t.autoCategory === 'מסעדות')).toBe(true)
+
+      // Calling execute a second time without threadId/messageId is a no-op
+      const secondApply = await caller.proposals.execute({
+        proposal: ruleProposal,
+      })
+      expect(secondApply.alreadyApplied).toBe(true)
+      expect(await caller.ledger.listCategoryRules()).toHaveLength(1)
+
+      // 2. Delete rule, then double-click Undo without threadId/messageId -> never crashes with UNIQUE constraint
+      const delProposal = {
+        kind: FAMFIN_PROPOSAL_KIND,
+        action: 'delete_category_rule' as const,
+        proposalId: 'prop-streaming-del-1',
+        reason: 'מחיקת כלל Wolt',
+        summary: 'מחיקת כלל',
+        ruleId: rules[0].id,
+        matchKey: 'wolt tel aviv',
+        sampleDescription: 'WOLT TEL AVIV',
+        category: 'מסעדות',
+        excluded: false,
+        affectedCount: 2,
+        sampleTransactions: [],
+      }
+
+      const delApply = await caller.proposals.execute({
+        proposal: delProposal,
+      })
+      expect(delApply.alreadyApplied).toBe(false)
+      expect(await caller.ledger.listCategoryRules()).toHaveLength(0)
+
+      const firstUndo = await caller.proposals.undo({
+        proposalId: delProposal.proposalId,
+        resolution: delApply.resolution,
+      })
+      expect(firstUndo.alreadyUndone).toBe(false)
+      expect(firstUndo.resolution.status).toBe('reverted')
+      expect(await caller.ledger.listCategoryRules()).toHaveLength(1)
+
+      // Second undo (double-click) is guarded by proposal_executions status !== 'applied'
+      const secondUndo = await caller.proposals.undo({
+        proposalId: delProposal.proposalId,
+        resolution: delApply.resolution,
+      })
+      expect(secondUndo.alreadyUndone).toBe(true)
+      expect(secondUndo.resolution.status).toBe('reverted')
+      expect(await caller.ledger.listCategoryRules()).toHaveLength(1)
+
+      // Attempting to re-apply an already undone proposalId is rejected
+      await expect(
+        caller.proposals.execute({ proposal: delProposal }),
+      ).rejects.toThrow('already undone')
+    } finally {
+      backend.close()
+    }
+  })
 })

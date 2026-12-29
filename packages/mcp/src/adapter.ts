@@ -40,9 +40,7 @@ import type {
   PortfolioOverviewDto,
   RunQueryFn,
   ScenarioComparisonDto,
-  ScenarioDto,
   TransactionItemDto,
-  UpsertScenarioInput,
 } from '@famfin/backend'
 import type {
   BatchUpdateTransactionsProposal,
@@ -378,14 +376,6 @@ export interface FamFinReadAdapter {
   proposeEquityGrantUpdate: (
     input: ProposeEquityGrantUpdateInput,
   ) => UpdateEquityGrantProposal
-}
-
-export interface FamFinScenarioWriteAdapter {
-  upsertScenario: (input: UpsertScenarioInput) => ScenarioDto
-  deleteScenario: (input: { id?: string; name?: string }) => {
-    deleted: boolean
-    id?: string
-  }
 }
 
 function buildFxLookup(portfolio: PortfolioOverviewDto) {

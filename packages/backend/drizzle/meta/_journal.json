@@ -57,6 +57,13 @@
       "when": 1798471912030,
       "tag": "0007_dear_captain_flint",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798538686002,
+      "tag": "0008_strong_mesmero",
+      "breakpoints": true
     }
   ]
 }

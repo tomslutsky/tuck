@@ -1,11 +1,17 @@
 import { initTRPC } from '@trpc/server'
 import type { BlobStore } from './blobStore.ts'
-import type { BackendDatabase, BackendDrizzleDb, CommitListener } from './db.ts'
+import type {
+  BackendDatabase,
+  BackendDrizzleDb,
+  CommitDomain,
+  CommitEvent,
+  CommitListener,
+} from './db.ts'
 import type { BackendSecretStore } from './secretStore.ts'
 
 export type ReadOnlyDrizzleDb = Pick<
   BackendDrizzleDb,
-  'select' | 'selectDistinct' | 'query' | '$with'
+  'select' | 'selectDistinct' | 'query' | '$with' | '$count'
 >
 
 export interface QueryCtx {
@@ -30,9 +36,15 @@ export interface QueryDef<TInput, TOutput> {
   readonly handler: (ctx: QueryCtx, input: TInput) => TOutput
 }
 
+export interface DefineMutationOptions {
+  readonly domain?: CommitDomain
+  readonly domains?: ReadonlyArray<CommitDomain>
+}
+
 export interface MutationDef<TInput, TOutput> {
   readonly kind: 'mutation'
   readonly handler: (ctx: MutationCtx, input: TInput) => TOutput
+  readonly domains?: ReadonlyArray<CommitDomain>
 }
 
 export interface ActionDef<TInput, TOutput> {
@@ -67,26 +79,34 @@ export interface BackendContext extends EndpointContext {
   readonly [ON_COMMIT]: (listener: CommitListener) => () => void
 }
 
-const FORBIDDEN_READ_ONLY_DB_PROPS = new Set<string | symbol>([
-  'insert',
-  'update',
-  'delete',
-  'transaction',
-  'run',
-  'batch',
-  'execute',
+const ALLOWED_READ_ONLY_DB_PROPS = new Set<string | symbol>([
+  'select',
+  'selectDistinct',
+  'query',
+  '$with',
+  '$count',
 ])
 
 function createReadOnlyDb(db: BackendDrizzleDb) {
   return new Proxy(db, {
     get(target, prop, receiver) {
-      if (FORBIDDEN_READ_ONLY_DB_PROPS.has(prop)) {
+      if (prop === 'then') return undefined
+      if (
+        prop === Symbol.toStringTag ||
+        prop === Symbol.for('nodejs.util.inspect.custom')
+      ) {
+        return Reflect.get(target, prop, receiver)
+      }
+      if (!ALLOWED_READ_ONLY_DB_PROPS.has(prop)) {
         throw new Error(
-          `Write operation "${String(prop)}" is not permitted inside a query context`,
+          `Operation "${String(prop)}" is not permitted inside a query context`,
         )
       }
       const value = Reflect.get(target, prop, receiver)
       return typeof value === 'function' ? value.bind(target) : value
+    },
+    has(_target, prop) {
+      return ALLOWED_READ_ONLY_DB_PROPS.has(prop)
     },
   }) as unknown as ReadOnlyDrizzleDb
 }
@@ -148,8 +168,31 @@ export function defineMutation<TInput = void, TOutput = unknown>(
     TOutput,
     'Mutation handlers must be synchronous; use defineAction for async I/O'
   >
-) {
-  return Object.freeze({ kind: 'mutation' as const, handler })
+): MutationDef<TInput, TOutput>
+export function defineMutation<TInput = void, TOutput = unknown>(
+  handler: (ctx: MutationCtx, input: TInput) => TOutput,
+  options: DefineMutationOptions,
+  ..._assertSync: AssertSync<
+    TOutput,
+    'Mutation handlers must be synchronous; use defineAction for async I/O'
+  >
+): MutationDef<TInput, TOutput>
+export function defineMutation<TInput = void, TOutput = unknown>(
+  handler: (ctx: MutationCtx, input: TInput) => TOutput,
+  optionsOrAssert?: DefineMutationOptions | string,
+): MutationDef<TInput, TOutput> {
+  const options =
+    optionsOrAssert && typeof optionsOrAssert === 'object'
+      ? optionsOrAssert
+      : undefined
+  const domains: Array<CommitDomain> = []
+  if (options?.domain) domains.push(options.domain)
+  if (options?.domains) domains.push(...options.domains)
+  return Object.freeze({
+    kind: 'mutation' as const,
+    handler,
+    ...(domains.length > 0 ? { domains: Object.freeze(domains) } : {}),
+  })
 }
 
 /**
@@ -200,16 +243,19 @@ export function createBackendRunner(deps: BackendRunnerDeps) {
         'runMutation expects a MutationDef created with defineMutation()',
       )
     }
-    return deps.backendDb.writeTransaction((txDb) => {
-      const mCtx: MutationCtx = {
-        db: txDb,
-        householdId: deps.getHouseholdId(),
-        blobs: deps.blobs,
-      }
-      const result = def.handler(mCtx, args[0] as never)
-      assertSyncMutationResult(result)
-      return result
-    })
+    return deps.backendDb.writeTransaction(
+      (txDb) => {
+        const mCtx: MutationCtx = {
+          db: txDb,
+          householdId: deps.getHouseholdId(),
+          blobs: deps.blobs,
+        }
+        const result = def.handler(mCtx, args[0] as never)
+        assertSyncMutationResult(result)
+        return result
+      },
+      def.domains ? { domains: def.domains } : undefined,
+    )
   }
 
   const runAction: RunActionFn = async (def, ...args) => {
@@ -244,10 +290,10 @@ export function createBackendRunner(deps: BackendRunnerDeps) {
 function createRevisionStream(
   onCommit: (listener: CommitListener) => () => void,
   signal?: AbortSignal,
-): AsyncIterable<number> {
+): AsyncIterable<CommitEvent> {
   return {
     [Symbol.asyncIterator]() {
-      const queue: Array<number> = []
+      const queue: Array<CommitEvent> = []
       let wake: (() => void) | null = null
       let closed = Boolean(signal?.aborted)
 
@@ -269,8 +315,8 @@ function createRevisionStream(
 
       const unsub = closed
         ? () => {}
-        : onCommit((revision) => {
-            queue.push(revision)
+        : onCommit((event) => {
+            queue.push(event)
             notify()
           })
 

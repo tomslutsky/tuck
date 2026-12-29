@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 import os from 'node:os'
 import path from 'node:path'
-import {
-  createReadOnlyBackend,
-  createScenarioScopedBackend,
-} from '@famfin/backend'
+import { createReadOnlyBackend } from '@famfin/backend'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createBackendReadAdapter } from './adapter.ts'
 import { createFamFinMcpServer } from './server.ts'
@@ -33,31 +30,15 @@ function resolveDbPath(argv: Array<string>) {
 async function main() {
   const argv = process.argv.slice(2)
   const dbPath = resolveDbPath(argv)
-  const allowScenarioWrites = argv.includes('--allow-scenario-writes')
 
-  let closeBackend: () => void
-  let server: ReturnType<typeof createFamFinMcpServer>
-  if (allowScenarioWrites) {
-    const scoped = createScenarioScopedBackend({ dbPath })
-    closeBackend = () => scoped.close()
-    const adapter = createBackendReadAdapter(scoped.runQuery)
-    server = createFamFinMcpServer(adapter, {
-      scenarioWriter: {
-        upsertScenario: scoped.upsertScenario,
-        deleteScenario: scoped.deleteScenario,
-      },
-    })
-  } else {
-    const readOnly = createReadOnlyBackend({ dbPath })
-    closeBackend = () => readOnly.close()
-    const adapter = createBackendReadAdapter(readOnly.runQuery)
-    server = createFamFinMcpServer(adapter)
-  }
+  const readOnly = createReadOnlyBackend({ dbPath })
+  const adapter = createBackendReadAdapter(readOnly.runQuery)
+  const server = createFamFinMcpServer(adapter)
   const transport = new StdioServerTransport()
 
   const shutdown = async () => {
     await server.close().catch(() => {})
-    closeBackend()
+    readOnly.close()
     process.exit(0)
   }
 

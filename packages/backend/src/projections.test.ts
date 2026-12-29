@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   compareScenarios,
   createLocalBackend,
-  createScenarioScopedBackend,
+  createReadOnlyBackend,
   deleteScenario,
   ingestRawBankPayload,
   listScenarios,
@@ -180,40 +180,44 @@ describe('Scenarios & deterministic projection engine (Slice B)', () => {
     }
   })
 
-  it('deduplicates upsertScenario by name and supports createScenarioScopedBackend', () => {
+  it('deduplicates upsertScenario by name and allows read-only scenario queries via createReadOnlyBackend', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-proj-test-'))
     tempDirs.push(dir)
     const dbPath = path.join(dir, 'famfin.db')
 
     const mainBackend = createLocalBackend({ dbPath })
-    const scoped = createScenarioScopedBackend({ dbPath })
+    const readOnly = createReadOnlyBackend({ dbPath })
 
     try {
-      const first = scoped.upsertScenario({
+      const first = mainBackend.runMutation(upsertScenario, {
         name: 'דירה בגבעתיים',
+        createdBy: 'assistant',
         params: { version: 1, monthlyRentDeltaIls: 1200 },
       })
-      const second = scoped.upsertScenario({
+      const second = mainBackend.runMutation(upsertScenario, {
         name: 'דירה בגבעתיים',
+        createdBy: 'assistant',
         params: { version: 1, monthlyRentDeltaIls: 1500 },
       })
       expect(second.id).toBe(first.id)
       expect(second.params.monthlyRentDeltaIls).toBe(1500)
 
-      const listed = mainBackend.runQuery(listScenarios)
+      const listed = readOnly.runQuery(listScenarios)
       expect(listed).toHaveLength(1)
       expect(listed[0]?.createdBy).toBe('assistant')
 
-      const del = scoped.deleteScenario({ name: 'דירה בגבעתיים' })
+      const del = mainBackend.runMutation(deleteScenario, {
+        name: 'דירה בגבעתיים',
+      })
       expect(del.deleted).toBe(true)
-      expect(mainBackend.runQuery(listScenarios)).toHaveLength(0)
+      expect(readOnly.runQuery(listScenarios)).toHaveLength(0)
 
       // Direct delete of non-existent scenario returns deleted: false
       expect(mainBackend.runMutation(deleteScenario, { id: 'missing' })).toEqual(
         { deleted: false },
       )
     } finally {
-      scoped.close()
+      readOnly.close()
       mainBackend.close()
     }
   })

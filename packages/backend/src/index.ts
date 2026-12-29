@@ -129,7 +129,11 @@ import type {
 import type {
   BackendDatabase,
   BackendDrizzleDb,
+  CommitDomain,
+  CommitEvent,
+  CommitListener,
   CreateBackendDbOptions,
+  WriteTransactionOptions,
 } from './db.ts'
 import type {
   BoiRateQuote,
@@ -202,6 +206,7 @@ import type {
   BackendContext,
   BackendRunner,
   BackendRunnerDeps,
+  DefineMutationOptions,
   EndpointContext,
   MutationCtx,
   MutationDef,
@@ -341,10 +346,14 @@ export type {
   CashflowSettingsDto,
   CashFloorProjectionDto,
   CategoryRuleDto,
+  CommitDomain,
+  CommitEvent,
+  CommitListener,
   CompareScenariosInput,
   ComputeSyncPlanInput,
   CreateBackendDbOptions,
   DedupKeyInput,
+  DefineMutationOptions,
   EndpointContext,
   EquityGrantTaxDto,
   EquityGrantTaxMethod,
@@ -409,6 +418,7 @@ export type {
   UploadMaslekaResult,
   UpsertCashflowEarmarkInput,
   UpsertScenarioInput,
+  WriteTransactionOptions,
 }
 
 export type AppRouterCaller = ReturnType<AppRouter['createCaller']>
@@ -439,62 +449,6 @@ export interface ReadOnlyBackend {
   readonly runQuery: RunQueryFn
   readonly householdId: string | null
   close: () => void
-}
-
-export interface ScenarioScopedBackend {
-  readonly runQuery: RunQueryFn
-  readonly householdId: string
-  upsertScenario: (input: UpsertScenarioInput) => ScenarioDto
-  deleteScenario: (input: { id?: string; name?: string }) => {
-    deleted: boolean
-    id?: string
-  }
-  close: () => void
-}
-
-/**
- * Opens the local SQLite database for the embedded desktop assistant MCP server:
- * - Does NOT run migrations (assumes Electron main has already booted & migrated).
- * - Exposes read queries + ONLY `upsertScenario` and `deleteScenario` mutations
- *   (structurally incapable of mutating accounts, transactions, settings, or sync data).
- */
-export function createScenarioScopedBackend(options: {
-  dbPath: string
-}): ScenarioScopedBackend {
-  const backendDb = createBackendDb({
-    dbPath: options.dbPath,
-    readonly: false,
-  })
-
-  let householdId = ''
-  const runner = createBackendRunner({
-    backendDb,
-    blobs: createInMemoryBlobStore(),
-    secrets: new InMemoryBackendSecretStore(),
-    fetch,
-    getHouseholdId: () => householdId,
-  })
-
-  const localHousehold = runner.runQuery(findLocalHousehold)
-  if (!localHousehold) {
-    backendDb.close()
-    throw new Error('FamFin household not initialized in database')
-  }
-  householdId = localHousehold.id
-
-  return {
-    runQuery: runner.runQuery,
-    householdId,
-    upsertScenario: (input) =>
-      runner.runMutation(upsertScenario, {
-        ...input,
-        createdBy: input.createdBy ?? 'assistant',
-      }),
-    deleteScenario: (input) => runner.runMutation(deleteScenario, input),
-    close() {
-      backendDb.close()
-    },
-  }
 }
 
 export function createReadOnlyBackend(options: { dbPath: string }): ReadOnlyBackend {

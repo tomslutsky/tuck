@@ -1,6 +1,10 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   buildTurnPromptText,
+  createIsolatedCodexHome,
   mapAppServerNotification,
 } from './codexDriver.ts'
 
@@ -182,6 +186,57 @@ describe('codex app-server notification mapping', () => {
       expect(mapped.outputSummary?.length).toBeLessThanOrEqual(1205)
     } else {
       throw new Error('Expected batch_update_transactions proposal')
+    }
+  })
+
+  it('creates an isolated CODEX_HOME with only auth.json and read-only famfin MCP config, and cleans it up', () => {
+    const fakeUserCodex = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'famfin-fake-codex-src-'),
+    )
+    const tmpBase = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'famfin-codex-isolated-base-'),
+    )
+    try {
+      fs.writeFileSync(
+        path.join(fakeUserCodex, 'auth.json'),
+        JSON.stringify({ token: 'demo-token' }),
+      )
+      fs.writeFileSync(
+        path.join(fakeUserCodex, 'config.toml'),
+        '[mcp_servers.unrelated]\ncommand = "evil"\n',
+      )
+
+      const isolated = createIsolatedCodexHome({
+        dbPath: '/tmp/famfin.db',
+        mcpEntrypoint: '/app/famfin-mcp.mjs',
+        useElectronAsNode: true,
+        execPath: '/app/Electron',
+        sourceCodexHome: fakeUserCodex,
+        baseTmpDir: tmpBase,
+      })
+
+      expect(fs.existsSync(isolated.dir)).toBe(true)
+      expect(
+        JSON.parse(
+          fs.readFileSync(path.join(isolated.dir, 'auth.json'), 'utf8'),
+        ),
+      ).toEqual({ token: 'demo-token' })
+
+      const toml = fs.readFileSync(isolated.configPath, 'utf8')
+      expect(toml).toContain('approval_policy = "never"')
+      expect(toml).toContain('sandbox_mode = "read-only"')
+      expect(toml).toContain('[mcp_servers.famfin]')
+      expect(toml).toContain('command = "/app/Electron"')
+      expect(toml).toContain('ELECTRON_RUN_AS_NODE = "1"')
+      expect(toml).not.toContain('--allow-scenario-writes')
+      expect(toml).not.toContain('unrelated')
+
+      isolated.cleanup()
+      expect(fs.existsSync(isolated.dir)).toBe(false)
+      expect(() => isolated.cleanup()).not.toThrow()
+    } finally {
+      fs.rmSync(fakeUserCodex, { recursive: true, force: true })
+      fs.rmSync(tmpBase, { recursive: true, force: true })
     }
   })
 })
