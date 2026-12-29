@@ -21,6 +21,8 @@ import type {
   AssistantStreamEvent,
   AssistantViewContext,
   BrowserStatus,
+  RelaySaveConfigInput,
+  RelayStatus,
 } from './agentTypes.ts'
 import type {
   ScheduleConfig,
@@ -42,6 +44,8 @@ export type {
   AssistantStreamEvent,
   AssistantViewContext,
   BrowserStatus,
+  RelaySaveConfigInput,
+  RelayStatus,
   ScheduleConfig,
   ScheduleRunError,
   ScheduleRunSummary,
@@ -79,6 +83,10 @@ export const IPC_CHANNELS = {
   assistantAbort: 'assistant:abort',
   assistantDeleteSession: 'assistant:deleteSession',
   assistantEvent: 'assistant:event',
+  relayGetStatus: 'relay:getStatus',
+  relaySaveConfig: 'relay:saveConfig',
+  relayClearConfig: 'relay:clearConfig',
+  relayPublishNow: 'relay:publishNow',
 } as const
 
 export type NativeThemeMode = 'system' | 'light' | 'dark'
@@ -132,4 +140,8 @@ export interface FamFinBridge {
   assistantAbort: (runId: string) => Promise<void>
   assistantDeleteSession: (sessionId: string) => Promise<void>
   onAssistantEvent: (cb: (event: AssistantStreamEvent) => void) => () => void
+  relayGetStatus: () => Promise<RelayStatus>
+  relaySaveConfig: (input: RelaySaveConfigInput) => Promise<RelayStatus>
+  relayClearConfig: () => Promise<RelayStatus>
+  relayPublishNow: () => Promise<RelayStatus>
 }

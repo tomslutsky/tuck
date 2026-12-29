@@ -477,7 +477,7 @@ function sanitizeAccount(
   }
 }
 
-function sanitizeTransaction(
+export function sanitizeTransaction(
   tx: TransactionItemDto,
   aliasFor: (key: string) => string,
 ): SanitizedTransactionDto {

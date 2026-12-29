@@ -4,6 +4,8 @@ export {
   redactSensitiveText,
 } from './adapter.ts'
 export { createFamFinMcpServer } from './server.ts'
+export { buildFamfinSnapshot } from './snapshotBuilder.ts'
+export type { BuildFamfinSnapshotOptions } from './snapshotBuilder.ts'
 export type {
   BackendProposalAdapter,
   BackendReadAdapter,

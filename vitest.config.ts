@@ -30,6 +30,14 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          name: 'mcp-relay',
+          include: ['apps/mcp-relay/src/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: 'collector',
           include: ['packages/collector/src/**/*.test.ts'],
           environment: 'node',

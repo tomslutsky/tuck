@@ -11,7 +11,8 @@
     "./investments": "./src/investments.ts",
     "./batchContract": "./src/batchContract.ts",
     "./importPreset": "./src/importPreset.ts",
-    "./scenarios": "./src/scenarios.ts"
+    "./scenarios": "./src/scenarios.ts",
+    "./snapshot": "./src/snapshot.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

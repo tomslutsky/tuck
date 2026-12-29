@@ -109,6 +109,13 @@ import {
 } from './server.ts'
 import { computeSyncPlan } from './syncPlan.ts'
 import {
+  acknowledgeVisitDiff,
+  computeVisitDiffChanges,
+  getVisitDiff,
+  visitBaselineSchema,
+  visitScenarioBaselineSchema,
+} from './visitDiff.ts'
+import {
   DEFAULT_PLANNING_PROFILE,
   getNetWealthBreakdown,
   getPlanningProfile,
@@ -232,6 +239,16 @@ import type {
 } from './server.ts'
 import type { ComputeSyncPlanInput } from './syncPlan.ts'
 import type {
+  AcknowledgeVisitDiffResult,
+  VisitBaseline,
+  VisitDiffChangeDto,
+  VisitDiffChangeKind,
+  VisitDiffDto,
+  VisitDiffInput,
+  VisitDiffLinkTo,
+  VisitScenarioBaseline,
+} from './visitDiff.ts'
+import type {
   BrokeragePositionTaxDto,
   EquityGrantTaxDto,
   EquityGrantTaxMethod,
@@ -243,6 +260,7 @@ import type {
 } from './wealthTax.ts'
 
 export {
+  acknowledgeVisitDiff,
   appendAssistantTurn,
   applyProposal,
   appRouter,
@@ -251,6 +269,7 @@ export {
   computeDedupKey,
   computeRawPayloadHash,
   computeSyncPlan,
+  computeVisitDiffChanges,
   convertCurrency,
   convertToIls,
   createBackendDb,
@@ -287,6 +306,7 @@ export {
   getPortfolioOverview,
   getTransactionStats,
   getTransactionsByIds,
+  getVisitDiff,
   IBKR_FLEX_TOKEN_SECRET_KEY,
   ingestRawBankPayload,
   ingestSchwabCollection,
@@ -335,10 +355,13 @@ export {
   upsertCashflowEarmark,
   upsertEquityGrant,
   upsertScenario,
+  visitBaselineSchema,
+  visitScenarioBaselineSchema,
 }
 
 export type {
   AccountSummaryDto,
+  AcknowledgeVisitDiffResult,
   ActionCtx,
   ActionDef,
   AppendAssistantTurnInput,
@@ -442,6 +465,13 @@ export type {
   UploadMaslekaResult,
   UpsertCashflowEarmarkInput,
   UpsertScenarioInput,
+  VisitBaseline,
+  VisitDiffChangeDto,
+  VisitDiffChangeKind,
+  VisitDiffDto,
+  VisitDiffInput,
+  VisitDiffLinkTo,
+  VisitScenarioBaseline,
   WriteTransactionOptions,
 }
 

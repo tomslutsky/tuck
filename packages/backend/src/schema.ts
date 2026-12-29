@@ -688,3 +688,19 @@ export const proposalExecutions = sqliteTable(
     primaryKey({ columns: [table.householdId, table.proposalId] }),
   ],
 )
+
+export const visitSnapshots = sqliteTable(
+  'visit_snapshots',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    capturedAt: integer('captured_at').notNull(),
+    version: integer('version').notNull().default(1),
+    snapshotJson: text('snapshot_json').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_visit_snapshots_household').on(table.householdId),
+  ],
+)

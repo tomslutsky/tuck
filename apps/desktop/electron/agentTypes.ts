@@ -54,6 +54,21 @@ export interface BrowserStatus {
   isCustom?: boolean
 }
 
+export interface RelayStatus {
+  configured: boolean
+  relayUrl: string | null
+  hasToken: boolean
+  autoPublish: boolean
+  lastPublishedAt: number | null
+  lastError: string | null
+}
+
+export interface RelaySaveConfigInput {
+  relayUrl: string
+  publishToken?: string
+  autoPublish: boolean
+}
+
 export interface AssistantStatusOptions {
   forceRefresh?: boolean
 }

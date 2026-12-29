@@ -11,7 +11,7 @@
     "dev": "npm -w @famfin/desktop run dev",
     "dev:desktop": "npm -w @famfin/desktop run dev",
     "doctor": "node scripts/doctor.mjs",
-    "typecheck": "npm -w @famfin/shared run typecheck && npm -w @famfin/backend run typecheck && npm -w @famfin/mcp run typecheck && npm -w @famfin/collector run typecheck && npm -w @famfin/cli run typecheck && npm -w @famfin/desktop run typecheck",
+    "typecheck": "npm -w @famfin/shared run typecheck && npm -w @famfin/backend run typecheck && npm -w @famfin/mcp run typecheck && npm -w @famfin/mcp-relay run typecheck && npm -w @famfin/collector run typecheck && npm -w @famfin/cli run typecheck && npm -w @famfin/desktop run typecheck",
     "build": "npm run typecheck && npm -w @famfin/desktop run build",
     "package:mac": "npm -w @famfin/desktop run package:mac",
     "start": "npm -w @famfin/desktop run start",

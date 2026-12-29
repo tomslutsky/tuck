@@ -25,6 +25,7 @@ import { createClaudeCliDriver, findClaudeBinary } from './claudeDriver.ts'
 import { createCodexCliDriver, findCodexBinary } from './codexDriver.ts'
 import { IPC_CHANNELS } from './ipc.ts'
 import { resolveUnpackedElectronAsset } from './packagedPaths.ts'
+import { createRelayPublisher } from './relayPublisher.ts'
 import { createCompanionScheduler } from './scheduler.ts'
 import { registerTrpcIpcHandler } from './trpcIpc.ts'
 import type { LocalAgentDriver } from './agentTypes.ts'
@@ -42,6 +43,7 @@ import type {
   AssistantStatusOptions,
   BrowserStatus,
   NativeThemeMode,
+  RelaySaveConfigInput,
   RendererRunSyncOptions,
   ScheduleConfig,
 } from './ipc.ts'
@@ -196,6 +198,11 @@ let tray: Tray | null = null
 let isQuitting = false
 
 const secretStore = new MacOsKeychainStore()
+const relayPublisher = createRelayPublisher({
+  getConfigPath: () => path.join(app.getPath('userData'), 'relay-config.json'),
+  secretStore,
+  getLocalBackend,
+})
 
 const rendererFile = path.join(__dirname, '../renderer/index.html')
 
@@ -423,6 +430,10 @@ function getScheduler() {
           caller.fx.syncSymbolPrices(),
           caller.investments.triggerIbkrSync({ force: false }),
         ])
+        const relayStatus = await relayPublisher.getStatus()
+        if (relayStatus.configured && relayStatus.autoPublish) {
+          await Promise.allSettled([relayPublisher.publishNow()])
+        }
       },
       onSyncProgress: (progressEvent) => {
         broadcastToWindows(IPC_CHANNELS.syncProgress, progressEvent)
@@ -790,6 +801,29 @@ function registerIpcHandlers() {
       ])
     },
   )
+
+  ipcMain.handle(IPC_CHANNELS.relayGetStatus, async (event) => {
+    assertAuthorizedSender(event)
+    return await relayPublisher.getStatus()
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.relaySaveConfig,
+    async (event, input: RelaySaveConfigInput) => {
+      assertAuthorizedSender(event)
+      return await relayPublisher.saveConfig(input)
+    },
+  )
+
+  ipcMain.handle(IPC_CHANNELS.relayClearConfig, async (event) => {
+    assertAuthorizedSender(event)
+    return await relayPublisher.clearConfig()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.relayPublishNow, async (event) => {
+    assertAuthorizedSender(event)
+    return await relayPublisher.publishNow()
+  })
 }
 
 function configureContentSecurityPolicy() {

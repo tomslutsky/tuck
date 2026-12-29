@@ -27,6 +27,7 @@ import type {
   ScenarioDto,
   TransactionItemDto,
   TransactionPageCursor,
+  VisitDiffDto,
 } from '@famfin/backend'
 import type { RawIngestionProvider } from '@famfin/shared'
 
@@ -181,6 +182,7 @@ export const backendKeys = {
   assistantThreads: ['backend', 'assistantThreads'] as const,
   assistantThread: (threadId: string) =>
     ['backend', 'assistantThread', threadId] as const,
+  visitDiff: ['backend', 'visitDiff'] as const,
 }
 
 const DOMAIN_QUERY_KEYS: Record<
@@ -201,34 +203,41 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'monthlyCashFlow'],
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
+    ['backend', 'visitDiff'],
   ],
   cashflow: [
     ['backend', 'monthlyCashFlow'],
     ['backend', 'cashflowEarmarks'],
     ['backend', 'scenarioComparison'],
+    ['backend', 'visitDiff'],
   ],
   investments: [
     ['backend', 'portfolio'],
     ['backend', 'ibkrConnection'],
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
+    ['backend', 'visitDiff'],
   ],
   pension: [
     ['backend', 'pension'],
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
+    ['backend', 'visitDiff'],
   ],
   planning: [
     ['backend', 'planningProfile'],
     ['backend', 'netWealth'],
     ['backend', 'scenarios'],
     ['backend', 'scenarioComparison'],
+    ['backend', 'visitDiff'],
   ],
   fx: [
     ['backend', 'portfolio'],
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
+    ['backend', 'visitDiff'],
   ],
+  visitDiff: [['backend', 'visitDiff']],
   sync: [backendKeys.all],
 }
 
@@ -739,5 +748,19 @@ export function useUndoProposal() {
     mutationFn: (
       input: Parameters<typeof trpc.proposals.undo.mutate>[0],
     ) => trpc.proposals.undo.mutate(input),
+  })
+}
+
+export function useVisitDiff() {
+  return useQuery<VisitDiffDto>({
+    queryKey: backendKeys.visitDiff,
+    queryFn: () => trpc.visitDiff.get.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useAcknowledgeVisitDiff() {
+  return useMutation({
+    mutationFn: () => trpc.visitDiff.acknowledge.mutate(),
   })
 }

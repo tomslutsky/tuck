@@ -17,6 +17,7 @@ export type CommitDomain =
   | 'planning'
   | 'sync'
   | 'fx'
+  | 'visitDiff'
 
 export interface CommitEvent {
   readonly revision: number

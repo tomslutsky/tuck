@@ -81,6 +81,10 @@ import { parseXlsxTable } from './schwabXlsx.ts'
 import { endpoint, revisionSubscription, router } from './server.ts'
 import { computeSyncPlan } from './syncPlan.ts'
 import {
+  acknowledgeVisitDiff,
+  getVisitDiff,
+} from './visitDiff.ts'
+import {
   getNetWealthBreakdown,
   getPlanningProfile,
   updatePlanningProfile,
@@ -871,6 +875,30 @@ export const appRouter = router({
         }),
       )
       .mutation(({ ctx, input }) => ctx.runMutation(undoProposal, input)),
+  }),
+
+  visitDiff: router({
+    get: endpoint
+      .input(
+        z
+          .object({
+            asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) => ctx.runQuery(getVisitDiff, input ?? {})),
+
+    acknowledge: endpoint
+      .input(
+        z
+          .object({
+            asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          })
+          .optional(),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(acknowledgeVisitDiff, input ?? {}),
+      ),
   }),
 })
 

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { isCardAccount, normalizeProviderCurrency } from '@famfin/shared'
 import { ArrowLeft, ChevronDown, ChevronLeft, CircleAlert } from 'lucide-react'
@@ -24,11 +24,13 @@ import {
 } from '~/lib/format'
 import {
   useAccounts,
+  useAcknowledgeVisitDiff,
   useIbkrConnection,
   useMonthlyCashFlow,
   useNetWealthBreakdown,
   usePensionOverview,
   usePortfolioOverview,
+  useVisitDiff,
 } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
 import type { PortfolioOverviewData } from '~/lib/trpc'
@@ -323,10 +325,37 @@ export function OverviewView() {
   const flow = useMonthlyCashFlow()
   const { data: netWealth } = useNetWealthBreakdown()
   const { data: connection } = useIbkrConnection()
+  const { data: visitDiff } = useVisitDiff()
+  const { mutate: acknowledgeVisitDiff, isPending: isAcknowledgingVisitDiff } =
+    useAcknowledgeVisitDiff()
+  const didInitBaselineRef = useRef(false)
   const accounts = bank.data
   const portfolio = broker.data
   const pension = funds.data
   const cf = flow.data
+
+  const hasUserData = Boolean(
+    (accounts && accounts.length > 0) ||
+      (portfolio &&
+        (portfolio.brokerageAccounts.length > 0 ||
+          portfolio.equityGrants.length > 0)) ||
+      (pension && pension.accounts.length > 0),
+  )
+
+  useEffect(() => {
+    if (
+      !hasUserData ||
+      !visitDiff ||
+      visitDiff.hasBaseline ||
+      didInitBaselineRef.current ||
+      isAcknowledgingVisitDiff
+    ) {
+      return
+    }
+    didInitBaselineRef.current = true
+    acknowledgeVisitDiff()
+  }, [hasUserData, visitDiff, acknowledgeVisitDiff, isAcknowledgingVisitDiff])
+
   if (bank.isError || broker.isError || funds.isError || flow.isError)
     return (
       <Alert variant="destructive">
@@ -441,8 +470,76 @@ export function OverviewView() {
     !hasEquity &&
     !hasFunds
   const remaining = cf.spending.remainingToSpend
+  const visibleVisitChanges = visitDiff?.hasBaseline
+    ? visitDiff.changes.slice(0, 3)
+    : []
+  const hasVisitWarning = visibleVisitChanges.some(
+    (change) => change.severity === 'warning',
+  )
   return (
     <div className="flex flex-col gap-5">
+      {visibleVisitChanges.length > 0 && visitDiff && (
+        <section
+          aria-label="מה השתנה מאז הביקור האחרון"
+          className={cn(
+            'flex flex-col gap-2 rounded-xl border bg-card px-4 py-3 @lg/page:px-5',
+            hasVisitWarning && 'border-amber-500/40',
+          )}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <span>מאז הביקור האחרון</span>
+              {visitDiff.changes.length > visibleVisitChanges.length && (
+                <span className="tabular-nums">
+                  (+{visitDiff.changes.length - visibleVisitChanges.length}{' '}
+                  נוספים)
+                </span>
+              )}
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              disabled={isAcknowledgingVisitDiff}
+              onClick={() => acknowledgeVisitDiff()}
+            >
+              הבנתי
+            </Button>
+          </div>
+          <div className="flex flex-col gap-1">
+            {visibleVisitChanges.map((change) => (
+              <Link
+                key={change.id}
+                to={change.linkTo}
+                title={change.detailHe}
+                className="group flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-ring"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {change.severity === 'warning' ? (
+                    <CircleAlert
+                      aria-hidden
+                      className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className="size-1.5 shrink-0 rounded-full bg-primary/60"
+                    />
+                  )}
+                  <span className="truncate font-medium group-hover:underline">
+                    {change.headlineHe}
+                  </span>
+                </span>
+                <ChevronLeft
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground"
+                />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
       {rows.length || hasFunds ? (
         <section className="rounded-xl border bg-card px-5 @lg/page:px-7">
           <div className="py-5 @2xl/page:py-8">

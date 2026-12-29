@@ -13,9 +13,12 @@ import {
   LogIn,
   RefreshCw,
   RotateCcw,
+  Send,
+  Smartphone,
   Sparkles,
   Terminal,
   Trash2,
+  Unplug,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
@@ -39,6 +42,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from '~/components/ui/field'
+import { Input } from '~/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -85,6 +89,7 @@ import type {
   AssistantEffort,
   AssistantStatus,
   BrowserStatus,
+  RelayStatus,
 } from '../../electron/ipc.ts'
 import type { ScheduleConfig } from '~/types/famfin.d.ts'
 
@@ -113,6 +118,14 @@ export function SettingsPage() {
     useState<AgentProvider | null>(null)
   const awaitingTerminalRef = useRef(false)
   const [browserStatus, setBrowserStatus] = useState<BrowserStatus | null>(null)
+  const [relayStatus, setRelayStatus] = useState<RelayStatus | null>(null)
+  const [relayUrlInput, setRelayUrlInput] = useState('')
+  const [relayTokenInput, setRelayTokenInput] = useState('')
+  const [relayAutoPublish, setRelayAutoPublish] = useState(false)
+  const [isSavingRelay, setIsSavingRelay] = useState(false)
+  const [isPublishingRelay, setIsPublishingRelay] = useState(false)
+  const [isClearingRelay, setIsClearingRelay] = useState(false)
+  const [relayActionError, setRelayActionError] = useState<string | null>(null)
   const [assistantPrefs, setAssistantPrefs] = useState(() =>
     loadAssistantPreferences(),
   )
@@ -126,6 +139,12 @@ export function SettingsPage() {
     })
     void bridge.getBrowserStatus().then((res) => {
       if (active) setBrowserStatus(res)
+    })
+    void bridge.relayGetStatus().then((res) => {
+      if (!active) return
+      setRelayStatus(res)
+      setRelayUrlInput(res.relayUrl ?? '')
+      setRelayAutoPublish(res.autoPublish)
     })
     return () => {
       active = false
@@ -216,6 +235,77 @@ export function SettingsPage() {
       await bridge.assistantOpenInstallTerminal(provider)
     } finally {
       setBusyAgentProvider(null)
+    }
+  }
+
+  async function handleSaveRelayConfig(event: React.FormEvent) {
+    event.preventDefault()
+    const bridge = window.famfin
+    if (!bridge || isSavingRelay) return
+    setIsSavingRelay(true)
+    setRelayActionError(null)
+    try {
+      const next = await bridge.relaySaveConfig({
+        relayUrl: relayUrlInput,
+        publishToken: relayTokenInput.trim() || undefined,
+        autoPublish: relayAutoPublish,
+      })
+      setRelayStatus(next)
+      setRelayUrlInput(next.relayUrl ?? '')
+      setRelayTokenInput('')
+      setRelayAutoPublish(next.autoPublish)
+    } catch (error) {
+      setRelayActionError(
+        formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'שמירת הגדרות ה־Relay נכשלה.',
+        ),
+      )
+    } finally {
+      setIsSavingRelay(false)
+    }
+  }
+
+  async function handlePublishRelayNow() {
+    const bridge = window.famfin
+    if (!bridge || isPublishingRelay) return
+    setIsPublishingRelay(true)
+    setRelayActionError(null)
+    try {
+      const next = await bridge.relayPublishNow()
+      setRelayStatus(next)
+    } catch (error) {
+      setRelayActionError(
+        formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'פרסום תמונת המצב נכשל.',
+        ),
+      )
+    } finally {
+      setIsPublishingRelay(false)
+    }
+  }
+
+  async function handleClearRelayConfig() {
+    const bridge = window.famfin
+    if (!bridge || isClearingRelay) return
+    setIsClearingRelay(true)
+    setRelayActionError(null)
+    try {
+      const next = await bridge.relayClearConfig()
+      setRelayStatus(next)
+      setRelayUrlInput('')
+      setRelayTokenInput('')
+      setRelayAutoPublish(false)
+    } catch (error) {
+      setRelayActionError(
+        formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'ניתוק ה־Relay נכשל.',
+        ),
+      )
+    } finally {
+      setIsClearingRelay(false)
     }
   }
 
@@ -898,6 +988,177 @@ export function SettingsPage() {
               </ToggleGroup>
             </Field>
           </FieldGroup>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col gap-1">
+              <CardTitle className="flex items-center gap-2">
+                <Smartphone className="size-4 text-primary" aria-hidden />
+                חיבור לנייד (MCP Relay)
+              </CardTitle>
+              <CardDescription>
+                מפרסם תמונת מצב נקייה לקריאה בלבד לשרת ה־Relay האישי שלכם (ללא
+                מספרי חשבון, הערות או מפתחות).
+              </CardDescription>
+            </div>
+            {relayStatus?.configured ? (
+              <Badge
+                variant="secondary"
+                className="gap-1 bg-emerald-500/12 font-normal text-emerald-700 dark:text-emerald-400"
+              >
+                <CheckCircle2 className="size-3" />
+                מחובר
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                className="font-normal text-muted-foreground"
+              >
+                לא מוגדר
+              </Badge>
+            )}
+          </div>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-4">
+          <form
+            onSubmit={(e) => void handleSaveRelayConfig(e)}
+            className="flex flex-col gap-4"
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="relay-url">כתובת שרת ה־Relay</FieldLabel>
+                <Input
+                  id="relay-url"
+                  type="url"
+                  dir="ltr"
+                  placeholder="https://relay.example.com"
+                  value={relayUrlInput}
+                  onChange={(e) => setRelayUrlInput(e.target.value)}
+                  disabled={isSavingRelay || isClearingRelay}
+                />
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="relay-token">טוקן פרסום</FieldLabel>
+                <Input
+                  id="relay-token"
+                  type="password"
+                  dir="ltr"
+                  autoComplete="off"
+                  placeholder={
+                    relayStatus?.hasToken
+                      ? 'שמור בצרור המפתחות — השאירו ריק כדי לא לשנות'
+                      : 'הדביקו את טוקן הפרסום'
+                  }
+                  value={relayTokenInput}
+                  onChange={(e) => setRelayTokenInput(e.target.value)}
+                  disabled={isSavingRelay || isClearingRelay}
+                />
+                <FieldDescription>
+                  הטוקן נשמר בצרור המפתחות של macOS בלבד.
+                </FieldDescription>
+              </Field>
+
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="relay-auto-publish">
+                    פרסום אוטומטי לאחר סנכרון יומי
+                  </FieldLabel>
+                  <FieldDescription>
+                    מעדכן את תמונת המצב בענן בסיום כל סנכרון מתוזמן.
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="relay-auto-publish"
+                  checked={relayAutoPublish}
+                  disabled={isSavingRelay || isClearingRelay}
+                  onCheckedChange={setRelayAutoPublish}
+                />
+              </Field>
+            </FieldGroup>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="submit"
+                size="sm"
+                disabled={
+                  isSavingRelay ||
+                  isClearingRelay ||
+                  relayUrlInput.trim().length === 0
+                }
+              >
+                {isSavingRelay && (
+                  <Spinner data-icon="inline-start" aria-hidden />
+                )}
+                שמירה
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  !relayStatus?.configured ||
+                  isPublishingRelay ||
+                  isSavingRelay ||
+                  isClearingRelay
+                }
+                onClick={() => void handlePublishRelayNow()}
+              >
+                {isPublishingRelay ? (
+                  <Spinner data-icon="inline-start" aria-hidden />
+                ) : (
+                  <Send data-icon="inline-start" />
+                )}
+                פרסום תמונת מצב עכשיו
+              </Button>
+
+              {(relayStatus?.configured ||
+                relayStatus?.relayUrl ||
+                relayStatus?.hasToken) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  disabled={isClearingRelay || isSavingRelay || isPublishingRelay}
+                  onClick={() => void handleClearRelayConfig()}
+                >
+                  {isClearingRelay ? (
+                    <Spinner data-icon="inline-start" aria-hidden />
+                  ) : (
+                    <Unplug data-icon="inline-start" />
+                  )}
+                  ניתוק
+                </Button>
+              )}
+            </div>
+          </form>
+
+          {relayStatus?.lastPublishedAt && (
+            <>
+              <Separator />
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-muted-foreground">פרסום אחרון</span>
+                <span className="text-foreground">
+                  {formatTimestamp(relayStatus.lastPublishedAt)}
+                </span>
+              </div>
+            </>
+          )}
+
+          {(relayActionError || relayStatus?.lastError) && (
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" />
+              <AlertDescription>
+                {relayActionError ?? relayStatus?.lastError}
+              </AlertDescription>
+            </Alert>
+          )}
         </CardContent>
       </Card>
 

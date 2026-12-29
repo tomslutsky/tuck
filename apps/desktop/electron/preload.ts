@@ -18,6 +18,7 @@ import type {
   AssistantStreamEvent,
   FamFinBridge,
   NativeThemeMode,
+  RelaySaveConfigInput,
   RendererRunSyncOptions,
   ScheduleConfig,
   ScheduleStatus,
@@ -133,6 +134,11 @@ const famfinBridge: FamFinBridge = {
       ipcRenderer.removeListener(IPC_CHANNELS.assistantEvent, listener)
     }
   },
+  relayGetStatus: () => ipcRenderer.invoke(IPC_CHANNELS.relayGetStatus),
+  relaySaveConfig: (input: RelaySaveConfigInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.relaySaveConfig, input),
+  relayClearConfig: () => ipcRenderer.invoke(IPC_CHANNELS.relayClearConfig),
+  relayPublishNow: () => ipcRenderer.invoke(IPC_CHANNELS.relayPublishNow),
 }
 
 contextBridge.exposeInMainWorld('famfin', famfinBridge)

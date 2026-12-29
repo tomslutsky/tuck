@@ -6,6 +6,7 @@ import {
   createLocalBackend,
   createReadOnlyBackend,
 } from '@famfin/backend'
+import { FAMFIN_SNAPSHOT_SCHEMA, parseFamfinSnapshot } from '@famfin/shared'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -15,6 +16,7 @@ import {
   redactSensitiveText,
 } from './adapter.ts'
 import { createFamFinMcpServer } from './server.ts'
+import { buildFamfinSnapshot } from './snapshotBuilder.ts'
 import type { FamFinReadAdapter } from './server.ts'
 
 describe('@famfin/mcp read-only server & privacy boundary', () => {
@@ -856,6 +858,63 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       expect(cmp.scenarios[0]?.name).toBe('דירה [REDACTED-IBAN]')
     } finally {
       readOnly.close()
+    }
+  })
+
+  it('builds a validated famfin.snapshot/v1 with zero leaked PII that round-trips for mcp-relay', async () => {
+    const dbPath = await createSeededTempDb()
+    const backend = createLocalBackend({ dbPath })
+
+    try {
+      const snapshot = buildFamfinSnapshot(backend, {
+        now: new Date('2026-11-15T12:00:00.000Z'),
+      })
+
+      // Re-validate after JSON serialization (exact path used by POST /api/snapshot in mcp-relay)
+      const serialized = JSON.stringify(snapshot)
+      const reparsed = parseFamfinSnapshot(JSON.parse(serialized))
+
+      expect(reparsed.schema).toBe(FAMFIN_SNAPSHOT_SCHEMA)
+      expect(reparsed.generatedAt).toBe('2026-11-15T12:00:00.000Z')
+      expect(Object.keys(reparsed.monthlyCashflows)).toEqual([
+        '2026-06',
+        '2026-07',
+        '2026-08',
+        '2026-09',
+        '2026-10',
+        '2026-11',
+      ])
+      expect(reparsed.accounts).toHaveLength(1)
+      expect(reparsed.accounts[0]?.accountAlias).toBe('account #1')
+      expect(reparsed.accounts[0]?.balance).toBe(24500)
+      expect(reparsed.earmarks).toHaveLength(1)
+      expect(reparsed.investmentsAndEquity.equityGrants).toHaveLength(1)
+      expect(reparsed.investmentsAndEquity.equityGrants[0]?.grantAlias).toBe(
+        'grant #1',
+      )
+      expect(reparsed.transactions).toHaveLength(2)
+      expect(reparsed.transactions[0]?.accountAlias).toBe('account #1')
+      expect(reparsed.netWealth.asOfDate).toBe('2026-11-15')
+      expect(reparsed.scenarios.asOfDate).toBe('2026-11-15')
+
+      // Strict privacy boundary: zero raw account/grant numbers, memos, notes, emails, or IDs
+      const forbiddenTokens = [
+        '12-345-678901',
+        '678901',
+        '8901',
+        '312345678',
+        'person@example.com',
+        'SECRET-MEMO-99887766',
+        'PRIVATE-EARMARK-NOTE-XYZ',
+        'GRANT-SECRET-776655',
+        'PRIVATE-TRUSTEE-NAME',
+        'PRIVATE-GRANT-NOTE',
+      ]
+      for (const forbidden of forbiddenTokens) {
+        expect(serialized).not.toContain(forbidden)
+      }
+    } finally {
+      backend.close()
     }
   })
 })

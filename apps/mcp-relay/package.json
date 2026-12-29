@@ -1,0 +1,30 @@
+{
+  "name": "@famfin/mcp-relay",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./app": "./src/app.ts",
+    "./oauth": "./src/oauth.ts",
+    "./store": "./src/store.ts",
+    "./snapshotAdapter": "./src/snapshotAdapter.ts"
+  },
+  "scripts": {
+    "start": "node ./src/server.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@famfin/mcp": "*",
+    "@famfin/shared": "*",
+    "@hono/node-server": "^2.2.0",
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "hono": "^4.13.28",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0"
+  },
+  "engines": {
+    "node": ">=22.22.2"
+  }
+}
