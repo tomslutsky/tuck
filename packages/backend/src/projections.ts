@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto'
+import { normalizeProviderCurrency } from '@famfin/shared'
 import { and, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getMonthlyCashFlow, toIsraelDateKey } from './cashflow.ts'
+import { convertCurrency, loadFxAndSymbolQuotes } from './fx.ts'
 import { fromMinorUnits } from './money.ts'
 import {
   equityGrants,
   equityVestingTranches,
+  normalizedPositions,
   scenarios,
 } from './schema.ts'
 import { defineMutation, defineQuery } from './server.ts'
@@ -773,7 +776,10 @@ export const compareScenarios = defineQuery(
       usdIlsShockPct,
       employerStockShockPct,
     })
-    const cf = getMonthlyCashFlow.handler(ctx, { month: asOfDate.slice(0, 7) })
+    const cf = getMonthlyCashFlow.handler(ctx, {
+      month: asOfDate.slice(0, 7),
+      nowIso: asOfDate,
+    })
 
     // Derive stable monthly baseline from settings or 3m averages (never Math.max with current-month spike)
     const baselineMonthlyIncomeIls =
@@ -841,16 +847,48 @@ export const compareScenarios = defineQuery(
       const cgRate = netWealth.effectiveRates.capitalGainsTaxRatePct / 100
       const stockShockFactor = Math.max(0.05, 1 + employerStockShockPct / 100)
 
-      // Lookup live symbol prices from netWealth's grant quotes or fx map
+      // Lookup live symbol quotes directly from latest Yahoo quotes, falling back to position marks
+      // so newly granted or fully-sold grants with heldVestedShares <= 0 are still valued accurately.
+      const { symbolPrices } = loadFxAndSymbolQuotes(
+        ctx.db,
+        ctx.householdId,
+        asOfDate,
+      )
       const quoteBySymbol = new Map<
         string,
         { price: number; currency: string }
       >()
-      for (const g of netWealth.equity.grants) {
-        if (g.quotePrice !== undefined && g.quoteCurrency) {
-          quoteBySymbol.set(g.employerSymbol.toUpperCase(), {
-            price: g.quotePrice, // already shocked in netWealth
-            currency: g.quoteCurrency,
+      for (const [sym, q] of symbolPrices) {
+        quoteBySymbol.set(sym, {
+          price: q.price * stockShockFactor,
+          currency: q.currency,
+        })
+      }
+      const positionRows = ctx.db
+        .select({
+          symbol: normalizedPositions.symbol,
+          markPrice: normalizedPositions.markPrice,
+          currency: normalizedPositions.currency,
+          asOfDate: normalizedPositions.asOfDate,
+          updatedAt: normalizedPositions.updatedAt,
+        })
+        .from(normalizedPositions)
+        .where(eq(normalizedPositions.householdId, ctx.householdId))
+        .orderBy(
+          desc(normalizedPositions.asOfDate),
+          desc(normalizedPositions.updatedAt),
+        )
+        .all()
+      for (const pos of positionRows) {
+        const sym = pos.symbol.toUpperCase()
+        if (
+          !quoteBySymbol.has(sym) &&
+          pos.markPrice !== null &&
+          pos.markPrice > 0
+        ) {
+          quoteBySymbol.set(sym, {
+            price: pos.markPrice * stockShockFactor,
+            currency: normalizeProviderCurrency(pos.currency),
           })
         }
       }
@@ -872,10 +910,18 @@ export const compareScenarios = defineQuery(
 
         const grossInCcy = t.shares * quote.price
         let taxInCcy: number
-        if (grant.grantPriceMinor !== null) {
-          const gp = fromMinorUnits(grant.grantPriceMinor)
-          const ordinary = Math.min(quote.price, gp) * t.shares
-          const gain = Math.max(0, quote.price - gp) * t.shares
+        const grantPriceInQuoteCcy =
+          grant.grantPriceMinor !== null
+            ? convertCurrency(
+                fromMinorUnits(grant.grantPriceMinor),
+                grant.grantPriceCurrency ?? quote.currency,
+                quote.currency,
+                netWealth.fxRatesToIls,
+              )
+            : null
+        if (grantPriceInQuoteCcy !== null) {
+          const ordinary = Math.min(quote.price, grantPriceInQuoteCcy) * t.shares
+          const gain = Math.max(0, quote.price - grantPriceInQuoteCcy) * t.shares
           taxInCcy = ordinary * ordinaryRate + gain * cgRate
         } else {
           // Conservative marginal tax fallback when grant price is missing
@@ -883,7 +929,6 @@ export const compareScenarios = defineQuery(
         }
         const netIls = (grossInCcy - taxInCcy) * fx.rate
         addUnlock(unlockDate.slice(0, 7), netIls)
-        void stockShockFactor
       }
     }
 

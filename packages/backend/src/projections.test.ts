@@ -9,8 +9,11 @@ import {
   deleteScenario,
   ingestRawBankPayload,
   listScenarios,
+  storeGlobalBoiRates,
+  storeSymbolPrices,
   updateCashflowSettings,
   updatePlanningProfile,
+  upsertEquityGrant,
   upsertScenario,
 } from './index.ts'
 
@@ -219,6 +222,103 @@ describe('Scenarios & deterministic projection engine (Slice B)', () => {
     } finally {
       readOnly.close()
       mainBackend.close()
+    }
+  })
+
+  it('values future RSU vests even for grants with 0 held vested shares using latest Yahoo quotes', () => {
+    const backend = createLocalBackend({ dbPath: ':memory:' })
+    try {
+      backend.runMutation(storeGlobalBoiRates, [
+        {
+          fromCurrency: 'USD',
+          toCurrency: 'ILS',
+          rate: 3.5,
+          reportDate: '2026-11-15',
+        },
+      ])
+      backend.runMutation(storeSymbolPrices, [
+        {
+          symbol: 'NEWCO',
+          price: 200,
+          currency: 'USD',
+          reportDate: '2026-11-15',
+        },
+      ])
+
+      backend.runMutation(ingestRawBankPayload, {
+        transport: 'local-collector',
+        rawPayload: {
+          batchId: 'proj-rsu-bank-001',
+          source: {
+            collector: 'test',
+            collectorVersion: '1.0.0',
+            provider: 'hapoalim',
+            mode: 'fixture',
+          },
+          coverage: {
+            startDate: '2026-11-01',
+            scrapedAt: '2026-11-15T10:00:00.000Z',
+            combineInstallments: false,
+          },
+          accounts: [
+            {
+              accountNumber: '100-1',
+              currency: 'ILS',
+              balance: 20000,
+              txns: [],
+            },
+          ],
+        },
+      })
+
+      backend.runMutation(updateCashflowSettings, {
+        emergencyFloor: 20000,
+        expectedSalaryDay: 10,
+        expectedMonthlyIncome: 20000,
+        variableBudget: 20000, // 0 monthly baseline surplus so RSU vest effect is isolated
+      })
+
+      // Newly awarded grant with 0 vested shares (excluded from netWealth.equity.grants),
+      // grantPrice 350 ILS (= $100 USD at 3.5 FX), and 10 unvested shares unlocking in 2027-06.
+      // Expected net ILS: 10 * ($200 - ($100 * 0.47 + $100 * 0.25)) * 3.5 = 10 * $128 * 3.5 = 4,480 ILS.
+      backend.runMutation(upsertEquityGrant, {
+        provider: 'schwab',
+        grantId: 'RSU-NEW-ZERO-VESTED',
+        employerSymbol: 'NEWCO',
+        grantType: 'rsu',
+        grantDate: '2025-05-01',
+        totalShares: 10,
+        vestedShares: 0,
+        unvestedShares: 10,
+        soldShares: 0,
+        grantPrice: 350,
+        grantPriceCurrency: 'ILS',
+        section102LockupDate: '2027-05-01',
+        tranches: [
+          {
+            grantId: 'RSU-NEW-ZERO-VESTED',
+            vestDate: '2027-06-01',
+            shares: 10,
+            status: 'unvested',
+          },
+        ],
+      })
+
+      const withoutVesting = backend.runQuery(compareScenarios, {
+        asOfDate: '2026-11-15',
+        horizonMonths: 12,
+        includeFutureRsuVesting: false,
+      })
+      expect(withoutVesting.baseline.year1LiquidNetIls).toBe(0)
+
+      const withVesting = backend.runQuery(compareScenarios, {
+        asOfDate: '2026-11-15',
+        horizonMonths: 12,
+        includeFutureRsuVesting: true,
+      })
+      expect(withVesting.baseline.year1LiquidNetIls).toBe(4480)
+    } finally {
+      backend.close()
     }
   })
 })

@@ -73,6 +73,7 @@ export const normalizedAccounts = sqliteTable(
     /** Credit card frame in integer minor units. */
     cardFrameMinor: integer('card_frame_minor'),
     cardType: text('card_type'), // 'bankIssued' | 'companyIssued'
+    accountKind: text('account_kind'), // 'bank' | 'card' | 'savings'
     savingsAccount: integer('savings_account', { mode: 'boolean' }),
     earliestCoveredDate: text('earliest_covered_date'),
     latestCoveredDate: text('latest_covered_date'),

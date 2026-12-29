@@ -1,9 +1,11 @@
 import {
   classifyPensionWealthBucket,
+  isCardAccount,
   normalizeProviderCurrency,
 } from '@famfin/shared'
-import { desc, eq, isNull } from 'drizzle-orm'
+import { desc, eq } from 'drizzle-orm'
 import { getMonthlyCashFlow, toIsraelDateKey } from './cashflow.ts'
+import { convertCurrency, convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
 import {
   fromMinorUnits,
   fromOptionalMinorUnits,
@@ -12,7 +14,6 @@ import {
 import {
   equityGrants,
   equityVestingTranches,
-  fxRateSnapshots,
   normalizedAccounts,
   normalizedCashBalances,
   normalizedPositions,
@@ -25,15 +26,6 @@ import type {
   PensionProductType,
   PensionWealthBucket,
 } from '@famfin/shared'
-
-const CARD_PROVIDERS = new Set<string>([
-  'amex',
-  'isracard',
-  'visaCal',
-  'max',
-  'behatsdaa',
-  'beyahadBishvilha',
-])
 
 export const DEFAULT_PLANNING_PROFILE = {
   marginalTaxRatePct: 47,
@@ -221,22 +213,6 @@ function clampPct(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
 
-function convertToIls(
-  amount: number,
-  currency: string | undefined,
-  fxMap: Record<string, { rate: number; asOfDate: string }>,
-  missingCurrencies: Set<string>,
-) {
-  const code = normalizeProviderCurrency(currency)
-  if (code === 'ILS') return amount
-  const quote = fxMap[code]
-  if (!quote || quote.rate <= 0) {
-    missingCurrencies.add(code)
-    return null
-  }
-  return amount * quote.rate
-}
-
 function readPlanningProfileRow(
   row: typeof planningProfile.$inferSelect | undefined,
 ): PlanningProfileDto {
@@ -374,54 +350,12 @@ export const getNetWealthBreakdown = defineQuery(
     const caveats: Array<string> = []
     const missingCurrencies = new Set<string>()
 
-    // 1. Load FX rates & Yahoo quotes strictly ordered newest-first.
-    const householdFx = ctx.db
-      .select()
-      .from(fxRateSnapshots)
-      .where(eq(fxRateSnapshots.householdId, ctx.householdId))
-      .orderBy(desc(fxRateSnapshots.reportDate), desc(fxRateSnapshots.updatedAt))
-      .all()
-    const globalFx = ctx.db
-      .select()
-      .from(fxRateSnapshots)
-      .where(isNull(fxRateSnapshots.householdId))
-      .orderBy(desc(fxRateSnapshots.reportDate), desc(fxRateSnapshots.updatedAt))
-      .all()
-    const allFx = [...householdFx, ...globalFx].sort((a, b) => {
-      const byDate = b.reportDate.localeCompare(a.reportDate)
-      if (byDate !== 0) return byDate
-      return b.updatedAt - a.updatedAt
-    })
-
-    const fxRatesToIls: Record<string, { rate: number; asOfDate: string }> = {
-      ILS: { rate: 1, asOfDate },
-    }
-    const symbolPrices = new Map<
-      string,
-      { price: number; currency: string; reportDate: string }
-    >()
-
-    for (const row of allFx) {
-      if (row.provider === 'yahoo') {
-        const sym = row.fromCurrency.toUpperCase()
-        if (!symbolPrices.has(sym) && row.rate > 0) {
-          symbolPrices.set(sym, {
-            price: row.rate,
-            currency: normalizeProviderCurrency(row.toCurrency),
-            reportDate: row.reportDate,
-          })
-        }
-        continue
-      }
-      if (row.rate <= 0) continue
-      const from = normalizeProviderCurrency(row.fromCurrency)
-      const to = normalizeProviderCurrency(row.toCurrency)
-      if (to === 'ILS' && !(from in fxRatesToIls)) {
-        fxRatesToIls[from] = { rate: row.rate, asOfDate: row.reportDate }
-      } else if (from === 'ILS' && !(to in fxRatesToIls)) {
-        fxRatesToIls[to] = { rate: 1 / row.rate, asOfDate: row.reportDate }
-      }
-    }
+    // 1. Load FX rates (excluding Yahoo) & latest Yahoo quotes strictly ordered newest-first.
+    const { fxRatesToIls, symbolPrices } = loadFxAndSymbolQuotes(
+      ctx.db,
+      ctx.householdId,
+      asOfDate,
+    )
 
     if (
       input.usdIlsShockPct !== undefined &&
@@ -436,7 +370,10 @@ export const getNetWealthBreakdown = defineQuery(
     }
 
     // 2. Bank, Checking, Bank Savings & Card Obligations
-    const cf = getMonthlyCashFlow.handler(ctx, { month: asOfDate.slice(0, 7) })
+    const cf = getMonthlyCashFlow.handler(ctx, {
+      month: asOfDate.slice(0, 7),
+      nowIso: asOfDate,
+    })
     const accounts = ctx.db
       .select()
       .from(normalizedAccounts)
@@ -446,7 +383,7 @@ export const getNetWealthBreakdown = defineQuery(
     let checkingGrossIls = 0
     let bankSavingsIls = 0
     for (const acc of accounts) {
-      if (CARD_PROVIDERS.has(acc.provider)) continue
+      if (isCardAccount(acc)) continue
       if (acc.balanceMinor === null || acc.balanceMinor === undefined) continue
       const ils = convertToIls(
         fromMinorUnits(acc.balanceMinor),
@@ -455,7 +392,7 @@ export const getNetWealthBreakdown = defineQuery(
         missingCurrencies,
       )
       if (ils === null) continue
-      if (acc.savingsAccount) {
+      if (acc.savingsAccount || acc.accountKind === 'savings') {
         bankSavingsIls += ils
       } else {
         checkingGrossIls += ils
@@ -731,30 +668,51 @@ export const getNetWealthBreakdown = defineQuery(
           (t.taxWithheldShares ?? 0) > 0 || (t.taxWithheldAmountMinor ?? 0) > 0,
       )
 
-      // Weighted-average FMV at vest across vested tranches (used for non-102 basis or 102 fallback).
+      // Weighted-average FMV at vest across vested tranches, converted into quoteCurrency.
       let fmvWeightSum = 0
       let fmvWeightedTotal = 0
       for (const t of vestedTranches) {
         if (t.fmvAtVestMinor !== null && t.shares > 0) {
-          fmvWeightSum += t.shares
-          fmvWeightedTotal += t.shares * fromMinorUnits(t.fmvAtVestMinor)
+          const fmvInQuoteCcy = convertCurrency(
+            fromMinorUnits(t.fmvAtVestMinor),
+            t.currency ?? quoteCurrency,
+            quoteCurrency,
+            fxRatesToIls,
+            missingCurrencies,
+          )
+          if (fmvInQuoteCcy !== null) {
+            fmvWeightSum += t.shares
+            fmvWeightedTotal += t.shares * fmvInQuoteCcy
+          }
         }
       }
       const avgFmvAtVest =
         fmvWeightSum > 0 ? fmvWeightedTotal / fmvWeightSum : undefined
+
+      // Convert grantPrice from grantPriceCurrency into quoteCurrency before Section 102 split.
+      const grantPriceInQuoteCcy =
+        grantPrice !== undefined
+          ? convertCurrency(
+              grantPrice,
+              grantPriceCurrency,
+              quoteCurrency,
+              fxRatesToIls,
+              missingCurrencies,
+            )
+          : null
 
       let taxMethod: EquityGrantTaxMethod
       let post102TaxInQuoteCcy: number
 
       if (alreadyWithheldAtVest) {
         taxMethod = 'post_vest_capital_gains'
-        const basis = avgFmvAtVest ?? grantPrice ?? quotePrice
+        const basis = avgFmvAtVest ?? grantPriceInQuoteCcy ?? quotePrice
         const gainPerShare = Math.max(0, quotePrice - basis)
         post102TaxInQuoteCcy = gainPerShare * heldVestedShares * cgRate
-      } else if (grantPrice !== undefined) {
+      } else if (grantPriceInQuoteCcy !== null) {
         taxMethod = 'section_102'
-        const ordinaryPerShare = Math.min(quotePrice, grantPrice)
-        const gainPerShare = Math.max(0, quotePrice - grantPrice)
+        const ordinaryPerShare = Math.min(quotePrice, grantPriceInQuoteCcy)
+        const gainPerShare = Math.max(0, quotePrice - grantPriceInQuoteCcy)
         post102TaxInQuoteCcy =
           (ordinaryPerShare * ordinaryRate + gainPerShare * cgRate) *
           heldVestedShares

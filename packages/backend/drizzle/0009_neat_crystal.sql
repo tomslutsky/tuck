@@ -1,0 +1,1 @@
+ALTER TABLE `normalized_accounts` ADD `account_kind` text;

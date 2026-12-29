@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { normalizeProviderCurrency } from '@famfin/shared'
+import { isCardAccount, normalizeProviderCurrency } from '@famfin/shared'
 import { Landmark } from 'lucide-react'
 import { Disclosure } from './Disclosure'
 import { Button } from './ui/button'
@@ -20,7 +20,6 @@ import {
   formatProvider,
   formatAccountShort,
   formatWholeCurrency,
-  isCardProvider,
 } from '~/lib/format'
 import { useAccounts } from '~/lib/trpc'
 import type { AccountSummaryDto } from '@famfin/backend'
@@ -57,8 +56,8 @@ export function AccountsView({
         </CardContent>
       </Card>
     )
-  const banks = accounts.filter((a) => !isCardProvider(a.provider))
-  const cards = accounts.filter((a) => isCardProvider(a.provider))
+  const banks = accounts.filter((a) => !isCardAccount(a))
+  const cards = accounts.filter((a) => isCardAccount(a))
   const inactive = cards.filter((a) => a.balance === 0)
   function row(a: AccountSummaryDto) {
     const title =

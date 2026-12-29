@@ -112,7 +112,14 @@ const listTransactionsInput = z.object({
   accountNumber: z.string().optional(),
   status: statusSchema.optional(),
   category: z.string().optional(),
+  categoryMatch: z.enum(['exact', 'contains']).optional(),
   search: z.string().optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  excluded: z.boolean().optional(),
+  oneOff: z.boolean().optional(),
+  minAmount: z.number().nonnegative().optional(),
+  maxAmount: z.number().nonnegative().optional(),
   limit: z.number().int().min(1).max(500).optional(),
 })
 

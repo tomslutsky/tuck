@@ -21,9 +21,12 @@ import {
 } from './cashflow.ts'
 import { createBackendDb } from './db.ts'
 import {
+  convertCurrency,
+  convertToIls,
   fetchBoiRates,
   fetchYahooSymbolPrices,
   listTrackedSymbols,
+  loadFxAndSymbolQuotes,
   storeGlobalBoiRates,
   storeSymbolPrices,
 } from './fx.ts'
@@ -57,6 +60,7 @@ import {
   listTransactions,
   listTransactionsPage,
   reclassifyHouseholdTransactions,
+  searchTransactionsWithSummary,
   updateTransactionHousehold,
 } from './ledger.ts'
 import {
@@ -137,6 +141,8 @@ import type {
 } from './db.ts'
 import type {
   BoiRateQuote,
+  FxRateEntry,
+  SymbolPriceEntry,
   SymbolPriceQuote,
   SyncBoiRatesResult,
   SyncSymbolPricesResult,
@@ -162,6 +168,7 @@ import type {
   ListTransactionsPageInput,
   MonthlySpendingCategoryDto,
   MonthlySpendingSummaryDto,
+  SearchTransactionsSummaryResult,
   TransactionItemDto,
   TransactionPageCursor,
   TransactionPageResult,
@@ -238,6 +245,8 @@ export {
   computeDedupKey,
   computeRawPayloadHash,
   computeSyncPlan,
+  convertCurrency,
+  convertToIls,
   createBackendDb,
   createBackendRunner,
   createFileBlobStore,
@@ -283,6 +292,7 @@ export {
   listTrackedSymbols,
   listTransactions,
   listTransactionsPage,
+  loadFxAndSymbolQuotes,
   parseXlsxTable,
   persistBrokerageBatch,
   persistEquityBatch,
@@ -298,6 +308,7 @@ export {
   scenarioMonthlyAdjustmentSchema,
   scenarioOneOffEventSchema,
   scenarioParamsSchema,
+  searchTransactionsWithSummary,
   setCategoryTarget,
   setEarmarkMonthOverride,
   storeGlobalBoiRates,
@@ -360,6 +371,7 @@ export type {
   ExcludedItemSummaryDto,
   FetchIbkrFlexXmlResult,
   FinalizeAssistantMessageInput,
+  FxRateEntry,
   HouseholdAnnotationDto,
   IbkrConnectionDto,
   IbkrConnectionRecord,
@@ -400,6 +412,8 @@ export type {
   ScenarioParams,
   ScenarioParamsInput,
   ScenarioProjectionResultDto,
+  SearchTransactionsSummaryResult,
+  SymbolPriceEntry,
   SymbolPriceQuote,
   SyncBoiRatesResult,
   SyncIbkrResult,

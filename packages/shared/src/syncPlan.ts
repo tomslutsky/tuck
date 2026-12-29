@@ -51,3 +51,15 @@ export const CARD_PROVIDERS = new Set<string>([
   'behatsdaa',
   'beyahadBishvilha',
 ])
+
+export type NormalizedAccountKind = 'bank' | 'card' | 'savings'
+
+export function isCardAccount(account: {
+  accountKind?: string | null
+  provider: string
+}) {
+  if (account.accountKind != null) {
+    return account.accountKind === 'card'
+  }
+  return CARD_PROVIDERS.has(account.provider)
+}

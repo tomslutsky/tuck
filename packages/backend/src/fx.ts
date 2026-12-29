@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, isNull } from 'drizzle-orm'
+import { normalizeProviderCurrency } from '@famfin/shared'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { equityGrants, fxRateSnapshots } from './schema.ts'
 import { defineAction, defineMutation, defineQuery } from './server.ts'
+import type { ReadOnlyDrizzleDb } from './server.ts'
 
 const BOI_RATES_URL =
   'https://boi.org.il/PublicApi/GetExchangeRates?asXml=false'
@@ -60,6 +62,123 @@ export interface SyncBoiRatesResult {
 export interface SyncSymbolPricesResult {
   symbolsUpdated: number
   quotes: Array<SymbolPriceQuote>
+}
+
+export interface FxRateEntry {
+  rate: number
+  asOfDate: string
+}
+
+export interface SymbolPriceEntry {
+  price: number
+  currency: string
+  reportDate: string
+}
+
+/**
+ * Loads the household's and global FX rates (excluding Yahoo equity quotes) plus
+ * latest Yahoo symbol prices, ordered newest-first. Supports both direct (`X -> ILS`)
+ * and inverse (`ILS -> X`) FX quotes.
+ */
+export function loadFxAndSymbolQuotes(
+  db: ReadOnlyDrizzleDb,
+  householdId: string,
+  asOfDate: string,
+) {
+  const householdFx = db
+    .select()
+    .from(fxRateSnapshots)
+    .where(eq(fxRateSnapshots.householdId, householdId))
+    .orderBy(desc(fxRateSnapshots.reportDate), desc(fxRateSnapshots.updatedAt))
+    .all()
+  const globalFx = db
+    .select()
+    .from(fxRateSnapshots)
+    .where(isNull(fxRateSnapshots.householdId))
+    .orderBy(desc(fxRateSnapshots.reportDate), desc(fxRateSnapshots.updatedAt))
+    .all()
+
+  const allFx = [...householdFx, ...globalFx].sort((a, b) => {
+    const byDate = b.reportDate.localeCompare(a.reportDate)
+    if (byDate !== 0) return byDate
+    return b.updatedAt - a.updatedAt
+  })
+
+  const fxRatesToIls: Record<string, FxRateEntry> = {
+    ILS: { rate: 1, asOfDate },
+  }
+  const symbolPrices = new Map<string, SymbolPriceEntry>()
+
+  for (const row of allFx) {
+    if (row.provider === 'yahoo') {
+      const sym = row.fromCurrency.toUpperCase()
+      if (!symbolPrices.has(sym) && row.rate > 0) {
+        symbolPrices.set(sym, {
+          price: row.rate,
+          currency: normalizeProviderCurrency(row.toCurrency),
+          reportDate: row.reportDate,
+        })
+      }
+      continue
+    }
+    if (row.rate <= 0) continue
+    const from = normalizeProviderCurrency(row.fromCurrency)
+    const to = normalizeProviderCurrency(row.toCurrency)
+    if (to === 'ILS' && !(from in fxRatesToIls)) {
+      fxRatesToIls[from] = { rate: row.rate, asOfDate: row.reportDate }
+    } else if (from === 'ILS' && !(to in fxRatesToIls)) {
+      fxRatesToIls[to] = { rate: 1 / row.rate, asOfDate: row.reportDate }
+    }
+  }
+
+  return { fxRatesToIls, symbolPrices }
+}
+
+/**
+ * Converts an amount from `fromCurrency` into `toCurrency` using the shared
+ * `fxRatesToIls` table. Returns `null` (and records missing currency codes) if
+ * an intermediate FX rate is unavailable.
+ */
+export function convertCurrency(
+  amount: number,
+  fromCurrency: string | null | undefined,
+  toCurrency: string | null | undefined,
+  fxRatesToIls: Record<string, FxRateEntry>,
+  missingCurrencies?: Set<string>,
+) {
+  const from = normalizeProviderCurrency(fromCurrency)
+  const to = normalizeProviderCurrency(toCurrency)
+  if (from === to) return amount
+
+  let amountInIls: number
+  if (from === 'ILS') {
+    amountInIls = amount
+  } else {
+    const fromQuote = fxRatesToIls[from]
+    if (!fromQuote || fromQuote.rate <= 0) {
+      missingCurrencies?.add(from)
+      return null
+    }
+    amountInIls = amount * fromQuote.rate
+  }
+
+  if (to === 'ILS') return amountInIls
+
+  const toQuote = fxRatesToIls[to]
+  if (!toQuote || toQuote.rate <= 0) {
+    missingCurrencies?.add(to)
+    return null
+  }
+  return amountInIls / toQuote.rate
+}
+
+export function convertToIls(
+  amount: number,
+  currency: string | null | undefined,
+  fxRatesToIls: Record<string, FxRateEntry>,
+  missingCurrencies?: Set<string>,
+) {
+  return convertCurrency(amount, currency, 'ILS', fxRatesToIls, missingCurrencies)
 }
 
 export const listTrackedSymbols = defineQuery(

@@ -35,6 +35,46 @@ describe('parseDelimitedTable', () => {
       Amount: '-6.0',
     })
   })
+
+  it('applies skipRows before header parsing and delimiter detection so title rows work like parseXlsxTable', () => {
+    const csvWithBanner = [
+      'Monthly Card Statement',
+      'Exported on 2026-03-20',
+      'Date;Description;Amount',
+      '2026-03-01;Bakery;-12.50',
+      '2026-03-02;Transit;-6.00',
+    ].join('\n')
+
+    const table = parseDelimitedTable(csvWithBanner, { skipRows: 2 })
+    expect(table.headers).toEqual(['Date', 'Description', 'Amount'])
+    expect(table.rows).toEqual([
+      { Date: '2026-03-01', Description: 'Bakery', Amount: '-12.50' },
+      { Date: '2026-03-02', Description: 'Transit', Amount: '-6.00' },
+    ])
+
+    const batch = applyImportPreset(table.rows, {
+      schema: 'famfin.preset/v1',
+      name: 'Card Export With Banner',
+      target: 'bank/v1',
+      provider: 'north_card',
+      accountKind: 'card',
+      accountNumber: 'CARD-4242',
+      currency: 'ILS',
+      skipRows: 2,
+      dateFormat: 'YYYY-MM-DD',
+      amountMode: 'signed',
+      columns: {
+        date: 'Date',
+        description: 'Description',
+        amount: 'Amount',
+      },
+    })
+    expect(batch.kind).toBe('bank/v1')
+    if (batch.kind === 'bank/v1') {
+      // Must NOT double-skip rows after parseDelimitedTable already skipped the banner
+      expect(batch.payload.accounts[0]?.txns).toHaveLength(2)
+    }
+  })
 })
 
 describe('applyImportPreset', () => {
@@ -196,6 +236,56 @@ describe('applyImportPreset', () => {
       })
       expect(activities[1].activityType).toBe('dividend')
       expect(activities[2].activityType).toBe('withholding_tax')
+    }
+  })
+
+  it('derives deterministic content-based batchId when caller omits batchId', () => {
+    const csv = [
+      'Date,Description,Amount',
+      '2026-03-01,Bakery,-12.50',
+      '2026-03-02,Transit,-6.00',
+    ].join('\n')
+    const { rows } = parseDelimitedTable(csv)
+    const preset = {
+      schema: 'famfin.preset/v1' as const,
+      name: 'Deterministic Preset',
+      target: 'bank/v1' as const,
+      provider: 'revolut',
+      accountKind: 'bank' as const,
+      accountNumber: 'REV-1',
+      currency: 'EUR',
+      dateFormat: 'YYYY-MM-DD' as const,
+      amountMode: 'signed' as const,
+      columns: {
+        date: 'Date',
+        description: 'Description',
+        amount: 'Amount',
+      },
+    }
+
+    const first = applyImportPreset(rows, preset, {
+      scrapedAt: '2026-03-05T10:00:00Z',
+    })
+    const second = applyImportPreset(rows, preset, {
+      scrapedAt: '2026-03-09T18:30:00Z',
+    })
+    const modified = applyImportPreset(
+      [...rows, { Date: '2026-03-03', Description: 'Tea', Amount: '-4.00' }],
+      preset,
+      { scrapedAt: '2026-03-05T10:00:00Z' },
+    )
+
+    expect(first.kind).toBe('bank/v1')
+    expect(second.kind).toBe('bank/v1')
+    expect(modified.kind).toBe('bank/v1')
+    if (
+      first.kind === 'bank/v1' &&
+      second.kind === 'bank/v1' &&
+      modified.kind === 'bank/v1'
+    ) {
+      expect(first.payload.batchId).toBe(second.payload.batchId)
+      expect(first.payload.batchId).not.toBe(modified.payload.batchId)
+      expect(first.payload.batchId).toMatch(/^preset-revolut-[0-9a-f]{16}$/)
     }
   })
 })

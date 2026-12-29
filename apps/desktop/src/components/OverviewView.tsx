@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { normalizeProviderCurrency } from '@famfin/shared'
+import { isCardAccount, normalizeProviderCurrency } from '@famfin/shared'
 import { ArrowLeft, ChevronDown, ChevronLeft, CircleAlert } from 'lucide-react'
 import { Cell, Pie, PieChart } from 'recharts'
 import {
@@ -21,7 +21,6 @@ import {
   formatShortDate,
   formatTimestamp,
   formatWholeCurrency,
-  isCardProvider,
 } from '~/lib/format'
 import {
   useAccounts,
@@ -350,7 +349,8 @@ export function OverviewView() {
       amount: a.balance,
       currency: normalizeProviderCurrency(a.currency),
       to: '/accounts' as const,
-      checking: !isCardProvider(a.provider) && !a.savingsAccount,
+      checking:
+        !isCardAccount(a) && !a.savingsAccount && a.accountKind !== 'savings',
     })),
     ...portfolio.brokerageAccounts.map((a) => ({
       id: a.id,

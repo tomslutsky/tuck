@@ -10,7 +10,7 @@ import {
   listAccounts,
   listCashflowEarmarks,
   listCategoryRules,
-  listTransactions,
+  searchTransactionsWithSummary,
 } from '@famfin/backend'
 import { FAMFIN_PROPOSAL_KIND } from '@famfin/shared'
 import {
@@ -46,6 +46,7 @@ import type {
   BatchUpdateTransactionsProposal,
   DeleteCategoryRuleProposal,
   DeleteEarmarkProposal,
+  NormalizedAccountKind,
   RawIngestionProvider,
   RunDataSyncProposal,
   SetCategoryTargetsProposal,
@@ -60,14 +61,21 @@ import type {
 } from '@famfin/shared'
 
 /**
- * Redacts potential PII/identifiers from free-text bank descriptions:
- * - Israeli IBANs (IL + 21 digits)
+ * Redacts potential PII/identifiers from free-text bank descriptions & names:
+ * - Israeli & international IBANs (compact or space/hyphen-separated)
+ * - Space/hyphen-separated 15-16 digit card numbers
  * - Email addresses
  * - Phone numbers / 7+ digit sequences (account numbers, Teudat Zehut, card numbers)
  */
 export function redactSensitiveText(input: string) {
   return input
-    .replace(/\bIL\d{21}\b/gi, '[REDACTED-IBAN]')
+    .replace(/\bIL(?:[\s-]?\d){21}\b/gi, '[REDACTED-IBAN]')
+    .replace(
+      /\b[A-Z]{2}\d{2}(?:[\s-][A-Z0-9]{4}){3,7}(?:[\s-][A-Z0-9]{1,4})?\b/g,
+      '[REDACTED-IBAN]',
+    )
+    .replace(/\b(?:\d{4}[\s-]){3}\d{4}\b/g, '[REDACTED-CARD]')
+    .replace(/\b\d{4}[\s-]\d{6}[\s-]\d{5}\b/g, '[REDACTED-CARD]')
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED-EMAIL]')
     .replace(/\b0?5\d[- ]?\d{3}[- ]?\d{4}\b/g, '[REDACTED-PHONE]')
     .replace(/\b\d{2,4}[-/]\d{3,4}[-/]\d{4,8}\b/g, '[REDACTED-ACCT]')
@@ -75,8 +83,17 @@ export function redactSensitiveText(input: string) {
     .trim()
 }
 
-function createAliasMap(prefix: string) {
+export function createAliasMap(
+  prefix: string,
+  seedKeys: ReadonlyArray<string> = [],
+) {
   const map = new Map<string, string>()
+  const sortedUnique = Array.from(
+    new Set(seedKeys.map((k) => k.trim()).filter(Boolean)),
+  ).sort((a, b) => a.localeCompare(b))
+  for (const key of sortedUnique) {
+    map.set(key, `${prefix} #${map.size + 1}`)
+  }
   return (rawKey: string) => {
     const key = rawKey.trim()
     const existing = map.get(key)
@@ -109,6 +126,7 @@ export interface SanitizedAccountDto {
   balanceDate?: string
   cardFrame?: number
   cardType?: 'bankIssued' | 'companyIssued'
+  accountKind?: NormalizedAccountKind
   savingsAccount?: boolean
   earliestCoveredDate?: string
   latestCoveredDate?: string
@@ -383,10 +401,13 @@ function buildFxLookup(portfolio: PortfolioOverviewDto) {
     ILS: { rate: 1, asOfDate: new Date().toISOString().slice(0, 10) },
   }
   for (const fx of portfolio.fxRates) {
-    const base = fx.fromCurrency.toUpperCase()
-    const quote = fx.toCurrency.toUpperCase()
+    if (fx.rate <= 0) continue
+    const base = normalizeCurrencyCode(fx.fromCurrency)
+    const quote = normalizeCurrencyCode(fx.toCurrency)
     if (quote === 'ILS' && !(base in map)) {
       map[base] = { rate: fx.rate, asOfDate: fx.reportDate }
+    } else if (base === 'ILS' && !(quote in map)) {
+      map[quote] = { rate: 1 / fx.rate, asOfDate: fx.reportDate }
     }
   }
   return map
@@ -438,7 +459,10 @@ function effectiveCategory(tx: TransactionItemDto): {
 
 function sanitizeEarmark(item: CashflowEarmarkDto): SanitizedEarmarkDto {
   const { notes: _notes, ...rest } = item
-  return rest
+  return {
+    ...rest,
+    name: redactSensitiveText(rest.name),
+  }
 }
 
 function sanitizeAccount(
@@ -453,6 +477,7 @@ function sanitizeAccount(
     balanceDate: acc.balanceDate,
     cardFrame: acc.cardFrame,
     cardType: acc.cardType,
+    accountKind: acc.accountKind,
     savingsAccount: acc.savingsAccount,
     earliestCoveredDate: acc.earliestCoveredDate,
     latestCoveredDate: acc.latestCoveredDate,
@@ -491,119 +516,70 @@ function sanitizeTransaction(
 export function createBackendReadAdapter(
   runQuery: RunQueryFn,
 ): FamFinReadAdapter {
+  const buildAccountAliasMap = () => {
+    const accounts = runQuery(listAccounts)
+    return {
+      accounts,
+      aliasFor: createAliasMap(
+        'account',
+        accounts.map((acc) => `${acc.provider}:${acc.accountNumber}`),
+      ),
+    }
+  }
+
+  const buildBrokerageAliasMap = (portfolio: PortfolioOverviewDto) =>
+    createAliasMap('brokerage', [
+      ...portfolio.brokerageAccounts.map(
+        (acc) => `${acc.provider}:${acc.accountNumber}`,
+      ),
+      ...portfolio.cashBalances.map(
+        (cash) => `${cash.provider}:${cash.accountNumber}`,
+      ),
+      ...portfolio.positions.map(
+        (pos) => `${pos.provider}:${pos.accountNumber}`,
+      ),
+    ])
+
+  const buildGrantAliasMap = (portfolio: PortfolioOverviewDto) =>
+    createAliasMap(
+      'grant',
+      portfolio.equityGrants.map((g) => g.grantId),
+    )
+
+  const buildPolicyAliasMap = (pension: PensionOverviewDto) =>
+    createAliasMap(
+      'policy',
+      pension.accounts.map((acc) => acc.accountKey || acc.policyNumber),
+    )
+
   return {
     getHouseholdOverview() {
+      const wealth = runQuery(getNetWealthBreakdown, {})
       const accounts = runQuery(listAccounts)
       const portfolio = runQuery(getPortfolioOverview)
       const pension = runQuery(getPensionOverview)
       const syncPlan = runQuery(computeSyncPlan, {})
 
-      const fxRates = buildFxLookup(portfolio)
-      const missingCurrencies = new Set<string>()
-      const caveats: Array<string> = []
-
-      let bankAndCashIls = 0
-      for (const acc of accounts) {
-        if (typeof acc.balance === 'number') {
-          bankAndCashIls += toIls(
-            acc.balance,
-            acc.currency,
-            fxRates,
-            missingCurrencies,
-          )
-        }
-      }
-
-      let brokerageCashIls = 0
-      for (const cash of portfolio.cashBalances) {
-        brokerageCashIls += toIls(
-          cash.endingCash,
-          cash.currency,
-          fxRates,
-          missingCurrencies,
-        )
-      }
-
-      const priceBySymbol = new Map<
-        string,
-        { price: number; currency: string }
-      >()
-      for (const quote of portfolio.symbolPrices) {
-        const key = quote.symbol.toUpperCase()
-        if (!priceBySymbol.has(key)) {
-          priceBySymbol.set(key, {
-            price: quote.price,
-            currency: quote.currency,
-          })
-        }
-      }
-
-      let brokeragePositionsIls = 0
-      for (const pos of portfolio.positions) {
-        const quote = priceBySymbol.get(pos.symbol.toUpperCase())
-        const value =
-          quote && typeof pos.quantity === 'number'
-            ? pos.quantity * quote.price
-            : (pos.marketValue ?? 0)
-        const currency = quote?.currency ?? pos.currency
-        brokeragePositionsIls += toIls(
-          value,
-          currency,
-          fxRates,
-          missingCurrencies,
-        )
-      }
-
-      let vestedEquityIls = 0
-      for (const grant of portfolio.equityGrants) {
-        if (grant.heldVestedShares <= 0) continue
-        const quote = priceBySymbol.get(grant.employerSymbol.toUpperCase())
-        if (quote) {
-          vestedEquityIls += toIls(
-            grant.heldVestedShares * quote.price,
-            quote.currency,
-            fxRates,
-            missingCurrencies,
-          )
-        } else {
-          caveats.push(
-            `Missing live quote for vested equity symbol ${grant.employerSymbol}; excluded from ILS total.`,
-          )
-        }
-      }
-
-      if (missingCurrencies.size > 0) {
+      const caveats = [...wealth.caveats]
+      if (wealth.equity.unvestedSharesExcluded > 0) {
         caveats.push(
-          `Missing ILS FX rates for: ${Array.from(missingCurrencies).join(', ')}.`,
+          `Unvested employee shares (${wealth.equity.unvestedSharesExcluded}) are excluded from current net worth.`,
         )
       }
-      if (portfolio.equitySummary.unvestedSharesExcludedFromWealth > 0) {
-        caveats.push(
-          `Unvested employee shares (${portfolio.equitySummary.unvestedSharesExcludedFromWealth}) are excluded from current net worth.`,
-        )
-      }
-
-      const totalIls =
-        bankAndCashIls +
-        brokerageCashIls +
-        brokeragePositionsIls +
-        vestedEquityIls +
-        pension.totals.total
 
       return {
         asOfIso: new Date().toISOString(),
-        fxRatesToIls: fxRates,
+        fxRatesToIls: wealth.fxRatesToIls,
         netWorthIls: {
-          bankAndCashIls: round2(bankAndCashIls),
-          brokerageCashIls: round2(brokerageCashIls),
-          brokeragePositionsIls: round2(brokeragePositionsIls),
-          vestedEquityIls: round2(vestedEquityIls),
-          pensionAccessibleIls: round2(pension.totals.accessible),
-          pensionLockedMediumTermIls: round2(pension.totals.lockedMediumTerm),
-          pensionRetirementIls: round2(pension.totals.retirement),
-          totalIls: round2(totalIls),
-          unvestedEquitySharesExcluded:
-            portfolio.equitySummary.unvestedSharesExcludedFromWealth,
+          bankAndCashIls: wealth.bank.totalNetIls,
+          brokerageCashIls: wealth.brokerage.cashIls,
+          brokeragePositionsIls: wealth.brokerage.positionsGrossIls,
+          vestedEquityIls: wealth.equity.totalVestedGrossIls,
+          pensionAccessibleIls: wealth.pension.accessibleGrossIls,
+          pensionLockedMediumTermIls: wealth.pension.hishtalmutLockedIls,
+          pensionRetirementIls: wealth.pension.retirementGrossIls,
+          totalIls: wealth.totals.grossTotalIls,
+          unvestedEquitySharesExcluded: wealth.equity.unvestedSharesExcluded,
         },
         accountCounts: {
           bankAndCard: accounts.length,
@@ -630,9 +606,11 @@ export function createBackendReadAdapter(
 
     getNetWealth(input) {
       const raw = runQuery(getNetWealthBreakdown, input ?? {})
-      const brokerageAlias = createAliasMap('brokerage')
-      const grantAlias = createAliasMap('grant')
-      const policyAlias = createAliasMap('policy')
+      const portfolio = runQuery(getPortfolioOverview)
+      const pension = runQuery(getPensionOverview)
+      const brokerageAlias = buildBrokerageAliasMap(portfolio)
+      const grantAlias = buildGrantAliasMap(portfolio)
+      const policyAlias = buildPolicyAliasMap(pension)
 
       return {
         ...raw,
@@ -670,6 +648,7 @@ export function createBackendReadAdapter(
         ...result,
         scenarios: result.scenarios.map((s) => ({
           ...s,
+          name: redactSensitiveText(s.name),
           notes: s.notes ? redactSensitiveText(s.notes) : null,
         })),
       }
@@ -701,8 +680,8 @@ export function createBackendReadAdapter(
     },
 
     listAccounts() {
-      const aliasFor = createAliasMap('account')
-      return runQuery(listAccounts).map((acc) => sanitizeAccount(acc, aliasFor))
+      const { accounts, aliasFor } = buildAccountAliasMap()
+      return accounts.map((acc) => sanitizeAccount(acc, aliasFor))
     },
 
     listEarmarks() {
@@ -723,8 +702,8 @@ export function createBackendReadAdapter(
 
     getInvestmentsAndEquity() {
       const portfolio = runQuery(getPortfolioOverview)
-      const acctAlias = createAliasMap('brokerage')
-      const grantAlias = createAliasMap('grant')
+      const acctAlias = buildBrokerageAliasMap(portfolio)
+      const grantAlias = buildGrantAliasMap(portfolio)
 
       return {
         brokerageAccounts: portfolio.brokerageAccounts.map((acc) => ({
@@ -748,7 +727,9 @@ export function createBackendReadAdapter(
           provider: pos.provider,
           accountAlias: acctAlias(`${pos.provider}:${pos.accountNumber}`),
           symbol: pos.symbol,
-          description: pos.description,
+          description: pos.description
+            ? redactSensitiveText(pos.description)
+            : undefined,
           assetCategory: pos.assetCategory,
           currency: pos.currency,
           quantity: pos.quantity,
@@ -794,7 +775,7 @@ export function createBackendReadAdapter(
 
     getPensionOverview() {
       const pension = runQuery(getPensionOverview)
-      const policyAlias = createAliasMap('policy')
+      const policyAlias = buildPolicyAliasMap(pension)
       return {
         accounts: pension.accounts.map((acc) => ({
           policyAlias: policyAlias(acc.accountKey || acc.policyNumber),
@@ -825,64 +806,35 @@ export function createBackendReadAdapter(
 
     searchTransactions(filter) {
       const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200)
-      const aliasFor = createAliasMap('account')
-      const all = runQuery(listTransactions, {
-        provider: filter.provider,
-        status: filter.status,
-        search: filter.search,
-        limit: 500,
-      })
-
-      const categoryNeedle = filter.category?.trim().toLowerCase()
+      const { aliasFor } = buildAccountAliasMap()
       const includeOneOffs = filter.includeOneOffs ?? true
       const includeExcluded = filter.includeExcluded ?? false
 
-      const matched: Array<SanitizedTransactionDto> = []
-      const totalsByCurrency: SearchTransactionsResult['totalsByCurrency'] = {}
+      const result = runQuery(searchTransactionsWithSummary, {
+        provider: filter.provider,
+        status: filter.status,
+        search: filter.search,
+        startDate: filter.startDate,
+        endDate: filter.endDate,
+        category: filter.category,
+        categoryMatch: 'contains',
+        excluded: includeExcluded ? undefined : false,
+        oneOff: includeOneOffs ? undefined : false,
+        minAmount: filter.minAmount,
+        maxAmount: filter.maxAmount,
+        limit,
+      })
 
-      for (const raw of all) {
-        const tx = sanitizeTransaction(raw, aliasFor)
-        const txDateDay = tx.date.slice(0, 10)
-        if (filter.startDate && txDateDay < filter.startDate) continue
-        if (filter.endDate && txDateDay > filter.endDate) continue
-        if (!includeExcluded && tx.excluded) continue
-        if (!includeOneOffs && tx.oneOff) continue
-        if (
-          categoryNeedle &&
-          !tx.category.toLowerCase().includes(categoryNeedle)
-        ) {
-          continue
-        }
-        const absAmount = Math.abs(tx.chargedAmount)
-        if (filter.minAmount !== undefined && absAmount < filter.minAmount) {
-          continue
-        }
-        if (filter.maxAmount !== undefined && absAmount > filter.maxAmount) {
-          continue
-        }
+      const transactions = result.transactions.map((raw) =>
+        sanitizeTransaction(raw, aliasFor),
+      )
 
-        matched.push(tx)
-        const curr = normalizeCurrencyCode(tx.chargedCurrency)
-        const bucket = (totalsByCurrency[curr] ??= {
-          net: 0,
-          outflows: 0,
-          inflows: 0,
-        })
-        bucket.net = round2(bucket.net + tx.chargedAmount)
-        if (tx.chargedAmount < 0) {
-          bucket.outflows = round2(bucket.outflows + Math.abs(tx.chargedAmount))
-        } else {
-          bucket.inflows = round2(bucket.inflows + tx.chargedAmount)
-        }
-      }
-
-      const slice = matched.slice(0, limit)
       return {
-        matchedCount: matched.length,
-        returnedCount: slice.length,
-        truncated: matched.length > slice.length,
-        totalsByCurrency,
-        transactions: slice,
+        matchedCount: result.matchedCount,
+        returnedCount: transactions.length,
+        truncated: result.matchedCount > transactions.length,
+        totalsByCurrency: result.totalsByCurrency,
+        transactions,
       }
     },
 
@@ -933,7 +885,9 @@ export function createBackendReadAdapter(
       }
 
       const earmarks = runQuery(listCashflowEarmarks)
-      const earmarkById = new Map(earmarks.map((e) => [e.id, e.name]))
+      const earmarkById = new Map(
+        earmarks.map((e) => [e.id, redactSensitiveText(e.name)]),
+      )
       const missingEarmarkIds: Array<string> = []
       for (const upd of input.updates) {
         if (typeof upd.earmarkId === 'string' && upd.earmarkId.trim()) {
@@ -952,7 +906,7 @@ export function createBackendReadAdapter(
       const portfolio = runQuery(getPortfolioOverview)
       const fxRates = buildFxLookup(portfolio)
       const missingCurrencies = new Set<string>()
-      const aliasFor = createAliasMap('account')
+      const { aliasFor } = buildAccountAliasMap()
 
       let totalAmountIls = 0
       const currencyTotals: Record<string, number> = {}

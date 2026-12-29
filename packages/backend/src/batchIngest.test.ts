@@ -427,4 +427,111 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
     const viaRouter = await caller.sync.parseXlsxTable({ base64, skipRows: 1 })
     expect(viaRouter).toEqual(direct)
   })
+
+  it('persists accountKind="card" for custom card providers and classifies them as cards in cashflow and wealthTax', async () => {
+    const { caller } = setup()
+
+    await caller.sync.ingestBatch({
+      schema: 'famfin.batch/v1',
+      kind: 'bank/v1',
+      payload: {
+        batchId: 'custom-bank-001',
+        source: {
+          collector: 'custom-csv',
+          collectorVersion: '1',
+          provider: 'my_bank',
+          mode: 'live',
+          accountKind: 'bank',
+          dedupStrategy: 'movement',
+        },
+        coverage: {
+          startDate: '2026-11-01',
+          scrapedAt: '2026-11-15T10:00:00.000Z',
+          combineInstallments: false,
+        },
+        accounts: [
+          {
+            accountNumber: 'CHK-1',
+            currency: 'ILS',
+            balance: 30000,
+            accountKind: 'bank',
+            txns: [],
+          },
+        ],
+      },
+    })
+
+    await caller.sync.ingestBatch({
+      schema: 'famfin.batch/v1',
+      kind: 'bank/v1',
+      payload: {
+        batchId: 'custom-card-001',
+        source: {
+          collector: 'custom-csv',
+          collectorVersion: '1',
+          provider: 'north_card',
+          mode: 'live',
+          accountKind: 'card',
+          dedupStrategy: 'movement',
+        },
+        coverage: {
+          startDate: '2026-11-01',
+          scrapedAt: '2026-11-15T10:00:00.000Z',
+          combineInstallments: false,
+        },
+        accounts: [
+          {
+            accountNumber: 'CARD-9999',
+            currency: 'ILS',
+            balance: -2500,
+            accountKind: 'card',
+            txns: [
+              {
+                type: 'normal',
+                date: '2026-11-05',
+                processedDate: '2026-11-05',
+                originalAmount: -600,
+                originalCurrency: 'ILS',
+                chargedAmount: -600,
+                chargedCurrency: 'ILS',
+                description: 'Store Purchase',
+                status: 'completed',
+              },
+              {
+                type: 'normal',
+                date: '2026-11-06',
+                processedDate: '2026-11-06',
+                originalAmount: 100,
+                originalCurrency: 'ILS',
+                chargedAmount: 100,
+                chargedCurrency: 'ILS',
+                description: 'Store Refund',
+                status: 'completed',
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    const accounts = await caller.ledger.listAccounts()
+    const cardAcct = accounts.find((a) => a.provider === 'north_card')
+    expect(cardAcct?.accountKind).toBe('card')
+
+    const cf = await caller.cashflow.getMonthlyCashFlow({ month: '2026-11' })
+    // Checking balance excludes custom card balance; negative card balance acts as open card obligation
+    expect(cf.forwardCash.checkingBalance).toBe(30000)
+    expect(cf.forwardCash.upcomingCardDebitsTotal).toBe(2500)
+    expect(cf.forwardCash.upcomingCardDebitsSource).toBe('open_card_balance')
+    // Positive credit on custom card nets against spending instead of inflating income
+    expect(cf.income.actual).toBe(0)
+    expect(cf.spending.operating).toBe(500)
+
+    const wealth = await caller.planning.getNetWealth({
+      asOfDate: '2026-11-15',
+    })
+    expect(wealth.bank.checkingGrossIls).toBe(30000)
+    expect(wealth.bank.upcomingCardDebitsIls).toBe(2500)
+    expect(wealth.bank.netCheckingIls).toBe(27500)
+  })
 })

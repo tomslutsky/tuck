@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import {
+  CARD_PROVIDERS,
+  isCardAccount,
+  normalizeProviderCurrency,
+} from '@famfin/shared'
 import { and, desc, eq, gte, isNotNull, lt } from 'drizzle-orm'
 import { z } from 'zod'
-import { normalizeProviderCurrency } from '@famfin/shared'
+import { convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
 import {
   fromMinorUnits,
   fromOptionalMinorUnits,
@@ -10,7 +15,6 @@ import {
 import {
   cashflowEarmarks,
   cashflowSettings,
-  fxRateSnapshots,
   normalizedAccounts,
   normalizedTransactions,
   rawIngestionBatches,
@@ -24,15 +28,6 @@ import { defineMutation, defineQuery } from './server.ts'
 const SAVINGS_CATEGORY = 'חיסכון והשקעות'
 const TRANSFER_CATEGORY = 'העברות וסליקת אשראי'
 const INCOME_CATEGORY = 'הכנסות ומשכורת'
-
-const CARD_PROVIDERS = new Set<string>([
-  'amex',
-  'isracard',
-  'visaCal',
-  'max',
-  'behatsdaa',
-  'beyahadBishvilha',
-])
 
 const futureDebitArraySchema = z.array(
   z.object({
@@ -180,23 +175,6 @@ function formatMonthLabel(monthKey: string) {
     year: 'numeric',
     timeZone: 'UTC',
   }).format(d)
-}
-
-function resolveCurrencyToIlsRate(
-  currency: string,
-  fxRows: Array<typeof fxRateSnapshots.$inferSelect>,
-) {
-  const code = currency.trim().toUpperCase()
-  if (code === 'ILS' || code === '₪' || code === 'NIS') return 1
-  const direct = fxRows.find(
-    (r) => r.fromCurrency.toUpperCase() === code && r.toCurrency.toUpperCase() === 'ILS' && r.rate > 0,
-  )
-  if (direct) return direct.rate
-  const inverse = fxRows.find(
-    (r) => r.fromCurrency.toUpperCase() === 'ILS' && r.toCurrency.toUpperCase() === code && r.rate > 0,
-  )
-  if (inverse) return 1 / inverse.rate
-  return null
 }
 
 function nextSalaryDateFrom(todayIso: string, salaryDay: number) {
@@ -387,8 +365,9 @@ export interface UpsertCashflowEarmarkInput {
 
 export const getMonthlyCashFlow = defineQuery(
   (ctx, input?: { month?: string; nowIso?: string }): MonthlyCashFlowDto => {
-    const nowDate = input?.nowIso ? new Date(input.nowIso) : new Date()
-    const todayIso = toIsraelDateKey(nowDate.toISOString())
+    const todayIso = input?.nowIso
+      ? toIsraelDateKey(input.nowIso)
+      : toIsraelDateKey(new Date().toISOString())
     const currentMonthKey = todayIso.slice(0, 7)
     const monthKey = input?.month ?? currentMonthKey
 
@@ -436,23 +415,39 @@ export const getMonthlyCashFlow = defineQuery(
       categoryTargets,
     }
 
-    // 2. Load FX rates (sorted newest first)
-    const fxRows = ctx.db
-      .select()
-      .from(fxRateSnapshots)
-      .orderBy(desc(fxRateSnapshots.reportDate), desc(fxRateSnapshots.updatedAt))
-      .all()
+    // 2. Load FX rates (excluding Yahoo quotes) and normalized accounts
+    const { fxRatesToIls } = loadFxAndSymbolQuotes(
+      ctx.db,
+      ctx.householdId,
+      todayIso,
+    )
 
     const untranslatedSet = new Set<string>()
-    const toIlsMinor = (amountMinor: number, rawCurrency: string | null | undefined) => {
-      const ccy = normalizeProviderCurrency(rawCurrency)
-      if (ccy === 'ILS') return amountMinor
-      const rate = resolveCurrencyToIlsRate(ccy, fxRows)
-      if (rate === null) {
-        untranslatedSet.add(ccy)
-        return null
-      }
-      return Math.round(amountMinor * rate)
+    const toIlsMinor = (
+      amountMinor: number,
+      rawCurrency: string | null | undefined,
+    ) => {
+      const converted = convertToIls(
+        amountMinor,
+        rawCurrency,
+        fxRatesToIls,
+        untranslatedSet,
+      )
+      return converted === null ? null : Math.round(converted)
+    }
+
+    const accounts = ctx.db
+      .select()
+      .from(normalizedAccounts)
+      .where(eq(normalizedAccounts.householdId, ctx.householdId))
+      .all()
+    const accountByKey = new Map(
+      accounts.map((acct) => [`${acct.provider}:${acct.accountNumber}`, acct]),
+    )
+    const isCardTransaction = (provider: string, accountNumber: string) => {
+      const acct = accountByKey.get(`${provider}:${accountNumber}`)
+      if (acct) return isCardAccount(acct)
+      return CARD_PROVIDERS.has(provider)
     }
 
     // 3. Load 4-month window of transactions: [month-3, month+1)
@@ -554,7 +549,7 @@ export const getMonthlyCashFlow = defineQuery(
         if (isTargetMonth) {
           const absMinor = Math.abs(amtIls)
           const isCardSettlement =
-            !CARD_PROVIDERS.has(txn.provider) &&
+            !isCardTransaction(txn.provider, txn.accountNumber) &&
             amtIls < 0 &&
             resolvedCat === TRANSFER_CATEGORY
           const kind = isCardSettlement
@@ -596,7 +591,7 @@ export const getMonthlyCashFlow = defineQuery(
       // or when they are uncategorized bank deposits. Positive credits on credit
       // cards or in a spending category (e.g. store refunds, card replacement
       // offsets) net against that spending category instead of inflating income.
-      const isCardTxn = CARD_PROVIDERS.has(txn.provider)
+      const isCardTxn = isCardTransaction(txn.provider, txn.accountNumber)
       const isTrueIncome =
         resolvedCat === INCOME_CATEGORY ||
         (amtIls > 0 && !isCardTxn && !resolvedCat)
@@ -896,20 +891,14 @@ export const getMonthlyCashFlow = defineQuery(
     categories.sort((a, b) => b.amount - a.amount)
 
     // 7. Forward Checking Cash & Cash Floor (`future_debits_json` + fallback)
-    const accounts = ctx.db
-      .select()
-      .from(normalizedAccounts)
-      .where(eq(normalizedAccounts.householdId, ctx.householdId))
-      .all()
-
     let checkingBalanceMinor = 0
     const cardAccounts: Array<typeof normalizedAccounts.$inferSelect> = []
     for (const acct of accounts) {
-      if (CARD_PROVIDERS.has(acct.provider)) {
+      if (isCardAccount(acct)) {
         cardAccounts.push(acct)
         continue
       }
-      if (acct.savingsAccount) continue
+      if (acct.savingsAccount || acct.accountKind === 'savings') continue
       if (acct.balanceMinor != null) {
         const ils = toIlsMinor(acct.balanceMinor, acct.currency)
         if (ils !== null) checkingBalanceMinor += ils

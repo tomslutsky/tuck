@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
+  CARD_PROVIDERS,
   classifyTransactionHeuristic,
   normalizeMerchantKey,
   rawIngestionPayloadSchema,
@@ -229,6 +230,14 @@ export const ingestRawBankPayload = defineMutation(
 
       const balanceMinor = toOptionalMinorUnits(snapshot.balance)
       const cardFrameMinor = toOptionalMinorUnits(snapshot.cardFrame)
+      const resolvedAccountKind =
+        snapshot.accountKind ??
+        payload.source.accountKind ??
+        (snapshot.savingsAccount
+          ? 'savings'
+          : CARD_PROVIDERS.has(provider)
+            ? 'card'
+            : 'bank')
 
       if (!existingAcct) {
         ctx.db
@@ -243,6 +252,7 @@ export const ingestRawBankPayload = defineMutation(
             balanceDate: snapshot.balanceDate ?? null,
             cardFrameMinor,
             cardType: snapshot.cardType ?? null,
+            accountKind: resolvedAccountKind,
             savingsAccount: snapshot.savingsAccount ?? null,
             earliestCoveredDate: batchEarliest,
             latestCoveredDate: batchLatest,
@@ -275,6 +285,11 @@ export const ingestRawBankPayload = defineMutation(
             ? cardFrameMinor
             : existingAcct.cardFrameMinor
         const nextCardType = snapshot.cardType ?? existingAcct.cardType
+        const nextAccountKind =
+          snapshot.accountKind ??
+          payload.source.accountKind ??
+          existingAcct.accountKind ??
+          resolvedAccountKind
         const nextSavingsAccount =
           snapshot.savingsAccount !== undefined
             ? snapshot.savingsAccount
@@ -288,6 +303,7 @@ export const ingestRawBankPayload = defineMutation(
             balanceDate: nextBalanceDate,
             cardFrameMinor: nextCardFrameMinor,
             cardType: nextCardType,
+            accountKind: nextAccountKind,
             savingsAccount: nextSavingsAccount,
             earliestCoveredDate: nextEarliest,
             latestCoveredDate: nextLatest,

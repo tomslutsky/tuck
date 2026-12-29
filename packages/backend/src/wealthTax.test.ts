@@ -392,4 +392,101 @@ describe('Net-of-tax wealth & planning profile (Slice A)', () => {
       backend.close()
     }
   })
+
+  it('converts Section 102 ILS grant prices into USD quote currency and honors asOfDate for upcoming card debits', () => {
+    const backend = createLocalBackend({ dbPath: ':memory:' })
+    try {
+      backend.runMutation(storeGlobalBoiRates, [
+        {
+          fromCurrency: 'USD',
+          toCurrency: 'ILS',
+          rate: 3.5,
+          reportDate: '2026-11-15',
+        },
+      ])
+      // Also store a Yahoo symbol quote for a ticker with toCurrency ILS to confirm cashflow FX ignores yahoo rows
+      backend.runMutation(storeSymbolPrices, [
+        {
+          symbol: 'ACME',
+          price: 200,
+          currency: 'USD',
+          reportDate: '2026-11-15',
+        },
+        {
+          symbol: 'USD',
+          price: 999,
+          currency: 'ILS',
+          reportDate: '2026-12-20',
+        },
+      ])
+
+      // Seed checking balance + historical future debit on 2026-11-20 (before wall-clock today, after asOfDate 2026-11-15)
+      backend.runMutation(ingestRawBankPayload, {
+        transport: 'local-collector',
+        rawPayload: {
+          batchId: 'tax-asof-bank-001',
+          source: {
+            collector: 'test',
+            collectorVersion: '1.0.0',
+            provider: 'hapoalim',
+            mode: 'fixture',
+          },
+          coverage: {
+            startDate: '2026-11-01',
+            scrapedAt: '2026-11-15T10:00:00.000Z',
+            combineInstallments: false,
+          },
+          accounts: [
+            {
+              accountNumber: '100-1',
+              currency: 'ILS',
+              balance: 40000,
+              txns: [],
+            },
+          ],
+          futureDebits: [
+            {
+              amount: 1000,
+              amountCurrency: 'USD',
+              chargeDate: '2026-11-20',
+            },
+          ],
+        },
+      })
+
+      // Grant with ILS grant price = 350 ILS (= $100 USD at 3.5 USD/ILS) vs $200 USD live quote.
+      // 10 shares: ordinary = 10 * $100 * 47% = $470; cap gains = 10 * $100 * 25% = $250 => total tax $720 = 2,520 ILS; net = 4,480 ILS.
+      backend.runMutation(upsertEquityGrant, {
+        provider: 'trustee',
+        grantId: 'RSU-102-ILS-BASIS',
+        employerSymbol: 'ACME',
+        grantType: 'rsu',
+        grantDate: '2023-01-01',
+        totalShares: 10,
+        vestedShares: 10,
+        unvestedShares: 0,
+        soldShares: 0,
+        grantPrice: 350,
+        grantPriceCurrency: 'ILS',
+        section102LockupDate: '2025-01-01',
+      })
+
+      const wealth = backend.runQuery(getNetWealthBreakdown, {
+        asOfDate: '2026-11-15',
+      })
+
+      // Historical asOfDate sees the 2026-11-20 $1,000 debit converted at BOI 3.5 (NOT Yahoo 999)
+      expect(wealth.bank.upcomingCardDebitsIls).toBe(3500)
+      expect(wealth.bank.netCheckingIls).toBe(36500)
+
+      // Section 102 ILS grant price converted accurately to $100 USD before comparing with $200 USD quote
+      expect(wealth.equity.grants).toHaveLength(1)
+      expect(wealth.equity.grants[0]?.taxMethod).toBe('section_102')
+      expect(wealth.equity.grants[0]?.grossIls).toBe(7000)
+      expect(wealth.equity.grants[0]?.estimatedTaxIls).toBe(2520)
+      expect(wealth.equity.grants[0]?.netIls).toBe(4480)
+    } finally {
+      backend.close()
+    }
+  })
 })

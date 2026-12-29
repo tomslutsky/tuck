@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { cn } from 'cn'
 import { useForm } from '@tanstack/react-form'
+import { isCardAccount } from '@famfin/shared'
 import { Link } from '@tanstack/react-router'
 import {
   ChevronLeft,
@@ -60,7 +61,6 @@ import { Textarea } from '~/components/ui/textarea'
 import {
   formatCurrency,
   formatWholeCurrency,
-  isCardProvider,
   formatProvider,
   formatShortDate,
   formatSignedCurrency,
@@ -917,7 +917,7 @@ export function CashFlowView({
   const { data: accounts, isError: accountError } = useAccounts()
   if (flowError || accountError) return <p role="alert">טעינת התזרים נכשלה</p>
   const checking = accounts?.filter(
-    (a) => !isCardProvider(a.provider) && !a.savingsAccount,
+    (a) => !isCardAccount(a) && !a.savingsAccount && a.accountKind !== 'savings',
   )
   const hasChecking = checking?.some((a) => a.balance !== undefined)
   if (!cf || !accounts) {

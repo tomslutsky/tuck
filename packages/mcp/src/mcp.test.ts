@@ -506,4 +506,253 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       readOnly.close()
     }
   })
+
+  it('finds transactions older than the newest 500 rows via SQL filtering', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-mcp-sql-'))
+    tempDirs.push(dir)
+    const dbPath = path.join(dir, 'famfin.db')
+    const backend = createLocalBackend({ dbPath })
+    const caller = backend.createCaller()
+
+    const txns = [
+      {
+        type: 'normal' as const,
+        identifier: 'OLD-TX-1',
+        date: '2025-01-10',
+        processedDate: '2025-01-10',
+        originalAmount: -320,
+        originalCurrency: 'ILS',
+        chargedAmount: -320,
+        chargedCurrency: 'ILS',
+        description: 'Ancient Hardware Store',
+        status: 'completed' as const,
+      },
+      {
+        type: 'normal' as const,
+        identifier: 'OLD-TX-2',
+        date: '2025-01-15',
+        processedDate: '2025-01-15',
+        originalAmount: -180,
+        originalCurrency: 'ILS',
+        chargedAmount: -180,
+        chargedCurrency: 'ILS',
+        description: 'Ancient Hardware Store',
+        status: 'completed' as const,
+      },
+    ]
+
+    for (let i = 0; i < 520; i++) {
+      const day = String((i % 28) + 1).padStart(2, '0')
+      const month = String(((Math.floor(i / 28) % 10) + 1)).padStart(2, '0')
+      txns.push({
+        type: 'normal' as const,
+        identifier: `NEW-TX-${i}`,
+        date: `2026-${month}-${day}`,
+        processedDate: `2026-${month}-${day}`,
+        originalAmount: -25,
+        originalCurrency: 'ILS',
+        chargedAmount: -25,
+        chargedCurrency: 'ILS',
+        description: `Daily Coffee ${i}`,
+        status: 'completed' as const,
+      })
+    }
+
+    await caller.sync.ingestBankBatch({
+      batchId: 'mcp-sql-520-batch',
+      source: {
+        collector: 'test',
+        collectorVersion: '1.0.0',
+        provider: 'hapoalim',
+        mode: 'fixture',
+      },
+      coverage: {
+        startDate: '2025-01-01',
+        scrapedAt: '2026-12-01T10:00:00.000Z',
+        combineInstallments: false,
+      },
+      accounts: [
+        {
+          accountNumber: '12-345-678901',
+          currency: 'ILS',
+          balance: 10000,
+          txns,
+        },
+      ],
+    })
+    backend.close()
+
+    const readOnly = createReadOnlyBackend({ dbPath })
+    const adapter = createBackendReadAdapter(readOnly.runQuery)
+    try {
+      const res = adapter.searchTransactions({
+        startDate: '2025-01-01',
+        endDate: '2025-01-31',
+        search: 'ancient hardware',
+      })
+      expect(res.matchedCount).toBe(2)
+      expect(res.returnedCount).toBe(2)
+      expect(res.truncated).toBe(false)
+      expect(res.totalsByCurrency.ILS?.outflows).toBe(500)
+      expect(res.transactions.map((t) => t.date)).toEqual([
+        '2025-01-15',
+        '2025-01-10',
+      ])
+    } finally {
+      readOnly.close()
+    }
+  })
+
+  it('assigns deterministic grant aliases across get_net_wealth, get_investments_and_equity, and propose_equity_grant_update, and redacts spaced cards/IBANs/names/descriptions', async () => {
+    expect(
+      redactSensitiveText(
+        'Card 4580 1234 5678 9012 IBAN IL62 0108 0000 0009 9999 999',
+      ),
+    ).toBe('Card [REDACTED-CARD] IBAN [REDACTED-IBAN]')
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-mcp-alias-'))
+    tempDirs.push(dir)
+    const dbPath = path.join(dir, 'famfin.db')
+    const backend = createLocalBackend({ dbPath })
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBatch({
+      schema: 'famfin.batch/v1',
+      kind: 'market/v1',
+      payload: {
+        provider: 'test-market',
+        fxRates: [
+          // Inverse ILS -> USD rate to verify get_household_overview derives FX from getNetWealth
+          {
+            fromCurrency: 'ILS',
+            toCurrency: 'USD',
+            rate: 0.25,
+            reportDate: '2026-11-15',
+          },
+        ],
+        symbolPrices: [
+          {
+            symbol: 'ACME',
+            price: 100,
+            currency: 'USD',
+            reportDate: '2026-11-15',
+          },
+        ],
+      },
+    })
+
+    await caller.sync.ingestBatch({
+      schema: 'famfin.batch/v1',
+      kind: 'brokerage/v1',
+      payload: {
+        provider: 'ibkr',
+        coverageStart: '2026-11-01',
+        coverageEnd: '2026-11-15',
+        fxRates: [],
+        accounts: [
+          {
+            accountNumber: 'U-999',
+            baseCurrency: 'USD',
+            cashBalances: [],
+            positions: [
+              {
+                symbol: 'OPT1',
+                description: 'Option for 4580 1234 5678 9012',
+                currency: 'USD',
+                quantity: 1,
+                multiplier: 100,
+                marketValue: 500,
+                asOfDate: '2026-11-15',
+                restrictionStatus: 'sellable',
+              },
+              {
+                symbol: 'ACME',
+                description: 'Locked 102 should not double count',
+                currency: 'USD',
+                quantity: 10,
+                marketValue: 1000,
+                asOfDate: '2026-11-15',
+                restrictionStatus: 'locked_102',
+              },
+            ],
+            activities: [],
+          },
+        ],
+      },
+    })
+
+    // Insert GRANT-Z (heldVested=10) BEFORE GRANT-A (heldVested=0).
+    // Sorted order: GRANT-A => grant #1, GRANT-Z => grant #2.
+    await caller.investments.upsertEquityGrant({
+      provider: 'schwab',
+      grantId: 'GRANT-Z-HELD',
+      employerSymbol: 'ACME',
+      grantType: 'rsu',
+      totalShares: 10,
+      vestedShares: 10,
+      unvestedShares: 0,
+      soldShares: 0,
+      grantPrice: 50,
+      grantPriceCurrency: 'USD',
+    })
+    await caller.investments.upsertEquityGrant({
+      provider: 'schwab',
+      grantId: 'GRANT-A-UNVESTED',
+      employerSymbol: 'ACME',
+      grantType: 'rsu',
+      totalShares: 20,
+      vestedShares: 0,
+      unvestedShares: 20,
+      soldShares: 0,
+    })
+
+    await caller.cashflow.upsertEarmark({
+      name: 'חופשה 4580 1234 5678 9012',
+      monthlyContribution: 500,
+      startMonth: '2026-11',
+    })
+    await caller.planning.upsertScenario({
+      name: 'דירה IL62 0108 0000 0009 9999 999',
+      kind: 'rental',
+      params: { version: 1, monthlyRentDeltaIls: 1000 },
+    })
+    backend.close()
+
+    const readOnly = createReadOnlyBackend({ dbPath })
+    const adapter = createBackendReadAdapter(readOnly.runQuery)
+    try {
+      const inv = adapter.getInvestmentsAndEquity()
+      const net = adapter.getNetWealth({ asOfDate: '2026-11-15' })
+      const overview = adapter.getHouseholdOverview()
+      const earmarks = adapter.listEarmarks()
+      const cmp = adapter.compareScenarios({ asOfDate: '2026-11-15' })
+
+      // GRANT-Z-HELD is grant #2 everywhere (GRANT-A-UNVESTED is grant #1 even though netWealth filters it out)
+      const heldGrantInv = inv.equityGrants.find((g) => g.heldVestedShares === 10)!
+      expect(heldGrantInv.grantAlias).toBe('grant #2')
+      expect(net.equity.grants).toHaveLength(1)
+      expect(net.equity.grants[0]?.grantAlias).toBe('grant #2')
+
+      const prop = adapter.proposeEquityGrantUpdate({
+        reason: 'עדכון מחיר הענקה',
+        grantRowId: heldGrantInv.grantRowId,
+        grantPrice: 60,
+      })
+      expect(prop.grantAlias).toBe('grant #2')
+
+      // get_household_overview derives directly from getNetWealth (inverse FX 1/0.25=4, locked_102 excluded)
+      expect(overview.fxRatesToIls.USD?.rate).toBe(4)
+      expect(overview.netWorthIls.brokeragePositionsIls).toBe(2000) // $500 * 4 (locked_102 excluded)
+      expect(overview.netWorthIls.vestedEquityIls).toBe(4000) // 10 * $100 * 4
+      expect(overview.netWorthIls.totalIls).toBe(6000)
+
+      // Redaction of position description, earmark name, and scenario name
+      const optPos = inv.positions.find((p) => p.symbol === 'OPT1')
+      expect(optPos?.description).toBe('Option for [REDACTED-CARD]')
+      expect(earmarks[0]?.name).toBe('חופשה [REDACTED-CARD]')
+      expect(cmp.scenarios[0]?.name).toBe('דירה [REDACTED-IBAN]')
+    } finally {
+      readOnly.close()
+    }
+  })
 })

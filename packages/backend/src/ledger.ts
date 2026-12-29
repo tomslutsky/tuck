@@ -3,10 +3,15 @@ import {
   CANONICAL_CATEGORIES,
   classifyTransactionHeuristic,
   normalizeMerchantKey,
+  normalizeProviderCurrency,
 } from '@famfin/shared'
 import { and, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
-import { fromMinorUnits, fromOptionalMinorUnits } from './money.ts'
+import {
+  fromMinorUnits,
+  fromOptionalMinorUnits,
+  toMinorUnits,
+} from './money.ts'
 import {
   cashflowEarmarks,
   categoryRules,
@@ -16,6 +21,7 @@ import {
 import { defineMutation, defineQuery } from './server.ts'
 import type {
   AutoClassificationResult,
+  NormalizedAccountKind,
   RawIngestionProvider,
   TransactionHouseholdOverlaySnapshot,
 } from '@famfin/shared'
@@ -30,6 +36,7 @@ export interface AccountSummaryDto {
   balanceDate?: string
   cardFrame?: number
   cardType?: 'bankIssued' | 'companyIssued'
+  accountKind?: NormalizedAccountKind
   savingsAccount?: boolean
   earliestCoveredDate?: string
   latestCoveredDate?: string
@@ -107,8 +114,28 @@ export interface ListTransactionsInput {
   accountNumber?: string
   status?: 'completed' | 'pending'
   category?: string
+  categoryMatch?: 'exact' | 'contains'
   search?: string
+  startDate?: string
+  endDate?: string
+  excluded?: boolean
+  oneOff?: boolean
+  minAmount?: number
+  maxAmount?: number
   limit?: number
+}
+
+export interface SearchTransactionsSummaryResult {
+  matchedCount: number
+  totalsByCurrency: Record<
+    string,
+    {
+      net: number
+      outflows: number
+      inflows: number
+    }
+  >
+  transactions: Array<TransactionItemDto>
 }
 
 export interface ListTransactionsPageInput {
@@ -269,6 +296,8 @@ export const listAccounts = defineQuery((ctx) => {
       cardType:
         (account.cardType as 'bankIssued' | 'companyIssued' | null) ??
         undefined,
+      accountKind:
+        (account.accountKind as NormalizedAccountKind | null) ?? undefined,
       savingsAccount: account.savingsAccount ?? undefined,
       earliestCoveredDate: account.earliestCoveredDate ?? undefined,
       latestCoveredDate: account.latestCoveredDate ?? undefined,
@@ -281,48 +310,176 @@ export const listAccounts = defineQuery((ctx) => {
     )
 })
 
+function buildTransactionFilterConditions(
+  householdId: string,
+  opts: ListTransactionsInput,
+) {
+  const conditions: Array<SQL> = [
+    eq(normalizedTransactions.householdId, householdId),
+  ]
+  if (opts.provider) {
+    conditions.push(eq(normalizedTransactions.provider, opts.provider))
+  }
+  if (opts.accountNumber) {
+    conditions.push(
+      eq(normalizedTransactions.accountNumber, opts.accountNumber),
+    )
+  }
+  if (opts.status) {
+    conditions.push(eq(normalizedTransactions.status, opts.status))
+  }
+  if (opts.startDate) {
+    conditions.push(gte(normalizedTransactions.date, opts.startDate))
+  }
+  if (opts.endDate) {
+    conditions.push(lt(normalizedTransactions.date, `${opts.endDate}\uffff`))
+  }
+  if (opts.excluded === false) {
+    conditions.push(
+      sql`COALESCE(${normalizedTransactions.householdExcluded}, ${normalizedTransactions.autoExcluded}, 0) = 0`,
+    )
+  } else if (opts.excluded === true) {
+    conditions.push(
+      sql`COALESCE(${normalizedTransactions.householdExcluded}, ${normalizedTransactions.autoExcluded}, 0) = 1`,
+    )
+  }
+  if (opts.oneOff === false) {
+    conditions.push(
+      sql`COALESCE(${normalizedTransactions.householdOneOff}, 0) = 0`,
+    )
+  } else if (opts.oneOff === true) {
+    conditions.push(
+      sql`COALESCE(${normalizedTransactions.householdOneOff}, 0) = 1`,
+    )
+  }
+  if (opts.minAmount !== undefined) {
+    conditions.push(
+      sql`ABS(${normalizedTransactions.chargedAmountMinor}) >= ${toMinorUnits(opts.minAmount)}`,
+    )
+  }
+  if (opts.maxAmount !== undefined) {
+    conditions.push(
+      sql`ABS(${normalizedTransactions.chargedAmountMinor}) <= ${toMinorUnits(opts.maxAmount)}`,
+    )
+  }
+  if (opts.category !== undefined) {
+    if (opts.category === '__uncategorized__') {
+      conditions.push(
+        sql`COALESCE(${normalizedTransactions.householdCategory}, ${normalizedTransactions.autoCategory}, ${normalizedTransactions.providerCategory}) IS NULL`,
+      )
+    } else if (opts.categoryMatch === 'contains') {
+      const needle = opts.category.trim().toLowerCase()
+      if (needle) {
+        conditions.push(
+          sql`INSTR(LOWER(COALESCE(NULLIF(${normalizedTransactions.householdCategory}, ''), NULLIF(${normalizedTransactions.autoCategory}, ''), NULLIF(${normalizedTransactions.providerCategory}, ''), 'לא מסווג')), ${needle}) > 0`,
+        )
+      }
+    } else if (opts.category.trim()) {
+      conditions.push(
+        sql`COALESCE(${normalizedTransactions.householdCategory}, ${normalizedTransactions.autoCategory}, ${normalizedTransactions.providerCategory}) = ${opts.category}`,
+      )
+    }
+  }
+  const normalizedSearch = opts.search?.trim().toLowerCase()
+  if (normalizedSearch) {
+    conditions.push(
+      sql`INSTR(LOWER(
+        COALESCE(${normalizedTransactions.description}, '') || ' ' ||
+        COALESCE(${normalizedTransactions.memo}, '') || ' ' ||
+        COALESCE(${normalizedTransactions.providerCategory}, '') || ' ' ||
+        COALESCE(${normalizedTransactions.autoCategory}, '') || ' ' ||
+        COALESCE(${normalizedTransactions.householdCategory}, '') || ' ' ||
+        COALESCE(${normalizedTransactions.householdNotes}, '')
+      ), ${normalizedSearch}) > 0`,
+    )
+  }
+  return conditions
+}
+
 export const listTransactions = defineQuery(
   (ctx, input?: ListTransactionsInput) => {
     const opts = input ?? {}
     const limit = Math.max(1, Math.min(opts.limit ?? 200, 500))
-
-    const conditions: Array<SQL> = [
-      eq(normalizedTransactions.householdId, ctx.householdId),
-    ]
-    if (opts.provider) {
-      conditions.push(eq(normalizedTransactions.provider, opts.provider))
-    }
-    if (opts.accountNumber) {
-      conditions.push(
-        eq(normalizedTransactions.accountNumber, opts.accountNumber),
-      )
-    }
-    if (opts.status) {
-      conditions.push(eq(normalizedTransactions.status, opts.status))
-    }
-
-    const fetchLimit =
-      opts.category !== undefined || opts.search?.trim()
-        ? Math.max(limit * 4, 500)
-        : limit
+    const conditions = buildTransactionFilterConditions(ctx.householdId, opts)
 
     const rows = ctx.db
       .select()
       .from(normalizedTransactions)
       .where(and(...conditions))
       .orderBy(desc(normalizedTransactions.date), desc(normalizedTransactions.id))
-      .limit(fetchLimit)
+      .limit(limit)
       .all()
 
-    return rows
-      .filter((row) =>
-        matchesClientFilters(row, {
-          category: opts.category,
-          search: opts.search,
-        }),
-      )
-      .slice(0, limit)
-      .map(mapTransactionRow)
+    return rows.map(mapTransactionRow)
+  },
+)
+
+export const searchTransactionsWithSummary = defineQuery(
+  (ctx, input?: ListTransactionsInput): SearchTransactionsSummaryResult => {
+    const opts = input ?? {}
+    const limit = Math.max(1, Math.min(opts.limit ?? 50, 500))
+    const conditions = buildTransactionFilterConditions(ctx.householdId, opts)
+    const whereClause = and(...conditions)
+
+    const rows = ctx.db
+      .select()
+      .from(normalizedTransactions)
+      .where(whereClause)
+      .orderBy(desc(normalizedTransactions.date), desc(normalizedTransactions.id))
+      .limit(limit)
+      .all()
+
+    const currencyExpr = sql<string>`COALESCE(${normalizedTransactions.chargedCurrency}, ${normalizedTransactions.originalCurrency}, 'ILS')`
+    const summaryRows = ctx.db
+      .select({
+        currency: currencyExpr,
+        count: sql<number>`COUNT(*)`,
+        netMinor: sql<number>`COALESCE(SUM(${normalizedTransactions.chargedAmountMinor}), 0)`,
+        outflowsMinor: sql<number>`COALESCE(SUM(CASE WHEN ${normalizedTransactions.chargedAmountMinor} < 0 THEN -${normalizedTransactions.chargedAmountMinor} ELSE 0 END), 0)`,
+        inflowsMinor: sql<number>`COALESCE(SUM(CASE WHEN ${normalizedTransactions.chargedAmountMinor} > 0 THEN ${normalizedTransactions.chargedAmountMinor} ELSE 0 END), 0)`,
+      })
+      .from(normalizedTransactions)
+      .where(whereClause)
+      .groupBy(currencyExpr)
+      .all()
+
+    let matchedCount = 0
+    const minorBuckets = new Map<
+      string,
+      { netMinor: number; outflowsMinor: number; inflowsMinor: number }
+    >()
+    for (const row of summaryRows) {
+      matchedCount += Number(row.count)
+      const ccy = normalizeProviderCurrency(row.currency)
+      const existing = minorBuckets.get(ccy)
+      if (existing) {
+        existing.netMinor += Number(row.netMinor)
+        existing.outflowsMinor += Number(row.outflowsMinor)
+        existing.inflowsMinor += Number(row.inflowsMinor)
+      } else {
+        minorBuckets.set(ccy, {
+          netMinor: Number(row.netMinor),
+          outflowsMinor: Number(row.outflowsMinor),
+          inflowsMinor: Number(row.inflowsMinor),
+        })
+      }
+    }
+
+    const totalsByCurrency: SearchTransactionsSummaryResult['totalsByCurrency'] =
+      {}
+    for (const [ccy, bucket] of minorBuckets) {
+      totalsByCurrency[ccy] = {
+        net: fromMinorUnits(bucket.netMinor),
+        outflows: fromMinorUnits(bucket.outflowsMinor),
+        inflows: fromMinorUnits(bucket.inflowsMinor),
+      }
+    }
+
+    return {
+      matchedCount,
+      totalsByCurrency,
+      transactions: rows.map(mapTransactionRow),
+    }
   },
 )
 

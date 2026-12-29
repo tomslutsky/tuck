@@ -755,13 +755,16 @@ export function buildEquityGrantUpdateProposal(
   if (!reason) throw new Error('Proposal reason is required')
 
   const portfolio = runQuery(getPortfolioOverview)
-  const grantIndex = portfolio.equityGrants.findIndex(
+  const grant = portfolio.equityGrants.find(
     (g) => g.id === input.grantRowId.trim(),
   )
-  if (grantIndex < 0) {
+  if (!grant) {
     throw new Error(`Equity grant not found: ${input.grantRowId}`)
   }
-  const grant = portfolio.equityGrants[grantIndex]
+  const sortedGrantIds = Array.from(
+    new Set(portfolio.equityGrants.map((g) => g.grantId.trim()).filter(Boolean)),
+  ).sort((a, b) => a.localeCompare(b))
+  const grantIndex = sortedGrantIds.indexOf(grant.grantId.trim())
   const grantAlias = `grant #${grantIndex + 1}`
 
   const patch: EquityGrantPatch = {}
