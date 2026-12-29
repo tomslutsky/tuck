@@ -57,6 +57,115 @@ export interface CreateBackendDbOptions {
   readonly?: boolean
 }
 
+const MAX_PRE_MIGRATION_BACKUPS = 5
+
+interface DrizzleJournalFile {
+  entries?: Array<{ when?: unknown }>
+}
+
+function hasPendingMigrations(
+  sqlite: Database.Database,
+  migrationsFolder: string,
+) {
+  const journalPath = path.join(migrationsFolder, 'meta', '_journal.json')
+  if (!fs.existsSync(journalPath)) {
+    return false
+  }
+
+  let latestFolderMillis = -Infinity
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(journalPath, 'utf8'),
+    ) as DrizzleJournalFile
+    if (!Array.isArray(parsed.entries) || parsed.entries.length === 0) {
+      return false
+    }
+    for (const entry of parsed.entries) {
+      const when = Number(entry.when)
+      if (Number.isFinite(when) && when > latestFolderMillis) {
+        latestFolderMillis = when
+      }
+    }
+  } catch {
+    return false
+  }
+
+  if (!Number.isFinite(latestFolderMillis)) {
+    return false
+  }
+
+  const migrationsTable = sqlite
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'",
+    )
+    .get() as { name: string } | undefined
+
+  if (!migrationsTable) {
+    return true
+  }
+
+  const lastRow = sqlite
+    .prepare(
+      'SELECT created_at FROM "__drizzle_migrations" ORDER BY created_at DESC LIMIT 1',
+    )
+    .get() as { created_at: number | string } | undefined
+
+  if (!lastRow) {
+    return true
+  }
+
+  return Number(lastRow.created_at) < latestFolderMillis
+}
+
+function createPreMigrationBackup(
+  sqlite: Database.Database,
+  dbPath: string,
+  maxBackups = MAX_PRE_MIGRATION_BACKUPS,
+) {
+  const dir = path.dirname(dbPath)
+  const baseName = path.basename(dbPath)
+  const prefix = `${baseName}.pre-migration-`
+  const suffix = '.bak'
+  const ts = new Date().toISOString().replace(/[:.]/g, '-')
+
+  let backupPath = path.join(dir, `${prefix}${ts}${suffix}`)
+  let counter = 1
+  while (fs.existsSync(backupPath)) {
+    backupPath = path.join(
+      dir,
+      `${prefix}${ts}-${String(counter).padStart(2, '0')}${suffix}`,
+    )
+    counter += 1
+  }
+
+  sqlite.prepare('VACUUM INTO ?').run(backupPath)
+  try {
+    fs.chmodSync(backupPath, 0o600)
+  } catch {
+    // Best-effort permission tightening on non-POSIX filesystems.
+  }
+
+  try {
+    const backups = fs
+      .readdirSync(dir)
+      .filter((name) => name.startsWith(prefix) && name.endsWith(suffix))
+      .sort((a, b) => {
+        const stemA = a.slice(0, -suffix.length)
+        const stemB = b.slice(0, -suffix.length)
+        if (stemA === stemB) return 0
+        return stemB > stemA ? 1 : -1
+      })
+
+    for (const stale of backups.slice(maxBackups)) {
+      fs.rmSync(path.join(dir, stale), { force: true })
+    }
+  } catch {
+    // Best-effort backup rotation.
+  }
+
+  return backupPath
+}
+
 export function createBackendDb(
   options: CreateBackendDbOptions,
 ) {
@@ -66,6 +175,12 @@ export function createBackendDb(
     const dir = path.dirname(options.dbPath)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   }
+
+  const dbAlreadyExisted =
+    !isReadOnly &&
+    options.dbPath !== ':memory:' &&
+    fs.existsSync(options.dbPath) &&
+    fs.statSync(options.dbPath).size > 0
 
   const sqlite = isReadOnly
     ? new Database(options.dbPath, { readonly: true, fileMustExist: true })
@@ -90,6 +205,12 @@ export function createBackendDb(
   const db = drizzle(sqlite, { schema })
 
   if (!isReadOnly && options.migrationsFolder) {
+    if (
+      dbAlreadyExisted &&
+      hasPendingMigrations(sqlite, options.migrationsFolder)
+    ) {
+      createPreMigrationBackup(sqlite, options.dbPath)
+    }
     migrate(db, { migrationsFolder: options.migrationsFolder })
   }
 

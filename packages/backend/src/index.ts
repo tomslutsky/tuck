@@ -19,6 +19,11 @@ import {
   updateCashflowSettings,
   upsertCashflowEarmark,
 } from './cashflow.ts'
+import {
+  FAMFIN_DB_FILENAME,
+  resolveFamFinDataDir,
+  resolveFamFinDbPath,
+} from './dataDir.ts'
 import { createBackendDb } from './db.ts'
 import {
   convertCurrency,
@@ -130,6 +135,7 @@ import type {
   UpdateCashflowSettingsInput,
   UpsertCashflowEarmarkInput,
 } from './cashflow.ts'
+import type { ResolveFamFinDataDirOptions } from './dataDir.ts'
 import type {
   BackendDatabase,
   BackendDrizzleDb,
@@ -261,6 +267,7 @@ export {
   deleteScenario,
   endpoint,
   ensureLocalHousehold,
+  FAMFIN_DB_FILENAME,
   fetchBoiRates,
   fetchIbkrFlexXml,
   fetchYahooSymbolPrices,
@@ -301,6 +308,8 @@ export {
   reclassifyHouseholdTransactions,
   RECONCILER_VERSION,
   renameAssistantThread,
+  resolveFamFinDataDir,
+  resolveFamFinDbPath,
   revisionSubscription,
   router,
   saveIbkrConnectionRow,
@@ -404,6 +413,7 @@ export type {
   QueryDef,
   ReadOnlyDrizzleDb,
   ReconciliationStats,
+  ResolveFamFinDataDirOptions,
   RunActionFn,
   RunMutationFn,
   RunQueryFn,

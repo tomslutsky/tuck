@@ -22,13 +22,18 @@ import {
   buildSettingsUpdateProposal,
 } from './proposals.ts'
 import type {
+  FamFinProposalAdapter,
+  FamFinReadAdapter,
   ProposeCashflowTargetsInput,
   ProposeCategoryRuleInput,
   ProposeDataSyncInput,
   ProposeEarmarkChangeInput,
   ProposeEquityGrantUpdateInput,
   ProposeSettingsUpdateInput,
-} from './proposals.ts'
+  ProposeTransactionUpdateItemInput,
+  ProposeTransactionUpdatesInput,
+  SearchTransactionsFilter,
+} from './server.ts'
 import type {
   AccountSummaryDto,
   CashflowEarmarkDto,
@@ -104,18 +109,12 @@ export function createAliasMap(
   }
 }
 
-export interface SearchTransactionsFilter {
-  startDate?: string
-  endDate?: string
-  search?: string
-  category?: string
-  provider?: RawIngestionProvider
-  status?: 'completed' | 'pending'
-  minAmount?: number
-  maxAmount?: number
-  includeOneOffs?: boolean
-  includeExcluded?: boolean
-  limit?: number
+export type {
+  FamFinProposalAdapter,
+  FamFinReadAdapter,
+  ProposeTransactionUpdateItemInput,
+  ProposeTransactionUpdatesInput,
+  SearchTransactionsFilter,
 }
 
 export interface SanitizedAccountDto {
@@ -176,16 +175,6 @@ export interface SearchTransactionsResult {
 
 export interface SanitizedEarmarkDto
   extends Omit<CashflowEarmarkDto, 'notes'> {}
-
-export interface ProposeTransactionUpdateItemInput
-  extends TransactionHouseholdPatch {
-  transactionId: string
-}
-
-export interface ProposeTransactionUpdatesInput {
-  reason: string
-  updates: Array<ProposeTransactionUpdateItemInput>
-}
 
 export interface SanitizedMonthlyCashFlowDto
   extends Omit<MonthlyCashFlowDto, 'earmarks' | 'openInstallments' | 'excluded'> {
@@ -359,7 +348,7 @@ export interface SanitizedNetWealthDto
   }
 }
 
-export interface FamFinReadAdapter {
+export interface BackendReadAdapter extends FamFinReadAdapter {
   getHouseholdOverview: () => HouseholdOverviewResult
   getNetWealth: (input?: NetWealthInput) => SanitizedNetWealthDto
   compareScenarios: (input?: CompareScenariosInput) => ScenarioComparisonDto
@@ -372,6 +361,9 @@ export interface FamFinReadAdapter {
   searchTransactions: (
     filter: SearchTransactionsFilter,
   ) => SearchTransactionsResult
+}
+
+export interface BackendProposalAdapter extends FamFinProposalAdapter {
   proposeTransactionUpdates: (
     input: ProposeTransactionUpdatesInput,
   ) => BatchUpdateTransactionsProposal
@@ -515,7 +507,7 @@ function sanitizeTransaction(
 
 export function createBackendReadAdapter(
   runQuery: RunQueryFn,
-): FamFinReadAdapter {
+): BackendReadAdapter {
   const buildAccountAliasMap = () => {
     const accounts = runQuery(listAccounts)
     return {
@@ -837,7 +829,24 @@ export function createBackendReadAdapter(
         transactions,
       }
     },
+  }
+}
 
+export function createBackendProposalAdapter(
+  runQuery: RunQueryFn,
+): BackendProposalAdapter {
+  const buildAccountAliasMap = () => {
+    const accounts = runQuery(listAccounts)
+    return {
+      accounts,
+      aliasFor: createAliasMap(
+        'account',
+        accounts.map((acc) => `${acc.provider}:${acc.accountNumber}`),
+      ),
+    }
+  }
+
+  return {
     proposeTransactionUpdates(input) {
       const reason = redactSensitiveText(input.reason)
       if (!reason) {

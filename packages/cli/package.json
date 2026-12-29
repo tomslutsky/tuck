@@ -6,15 +6,13 @@
     "famfin-ingest": "./src/cli.ts"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env.local ./src/cli.ts",
+    "start": "node ./src/cli.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@famfin/backend": "*",
     "@famfin/collector": "*",
-    "@famfin/shared": "*",
-    "israeli-bank-scrapers": "^6.13.3",
-    "zod": "^4.6.7"
+    "@famfin/shared": "*"
   },
   "devDependencies": {
     "@types/node": "^22.15.0"

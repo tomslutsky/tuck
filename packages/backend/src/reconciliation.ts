@@ -186,7 +186,9 @@ export const ingestRawBankPayload = defineMutation(
         payloadKind: 'bank',
         transport,
         rawBlobPath: blob.relativePath,
-        rawAccountsJson: JSON.stringify(payload.accounts),
+        // Raw payloads are persisted in content-addressed blobs/ via rawBlobPath;
+        // keep this legacy nullable column null to avoid duplicating JSON in SQLite.
+        rawAccountsJson: null,
         receivedAt,
         provider,
         sourceJson: JSON.stringify(payload.source),

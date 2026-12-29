@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import Database from 'better-sqlite3'
 import { callTRPCProcedure } from '@trpc/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
@@ -8,11 +9,14 @@ import {
   DEFAULT_MIGRATIONS_FOLDER,
   IBKR_FLEX_TOKEN_SECRET_KEY,
   InMemoryBackendSecretStore,
+  createBackendDb,
   createLocalBackend,
   defineAction,
   defineMutation,
   defineQuery,
   endpoint,
+  resolveFamFinDataDir,
+  resolveFamFinDbPath,
   router,
 } from './index.ts'
 import { categoryRules } from './schema.ts'
@@ -1217,5 +1221,183 @@ describe('Local-first FamFin Backend', () => {
       { category: 'מזון וסופר', amount: 1500, count: 161 },
       { category: 'ללא קטגוריה', amount: 75.5, count: 1 },
     ])
+  })
+
+  it('stores raw bank payloads in blobs/ without duplicating raw_accounts_json in SQLite', async () => {
+    const { backend, caller } = setup()
+    await caller.sync.ingestBankBatch(makeBankPayload({ batchId: 'no-dup-json-1' }))
+    const row = backend.backendDb.sqlite
+      .prepare(
+        'SELECT raw_blob_path, raw_accounts_json FROM raw_ingestion_batches WHERE batch_id = ?',
+      )
+      .get('no-dup-json-1') as {
+      raw_blob_path: string | null
+      raw_accounts_json: string | null
+    }
+    expect(row.raw_blob_path).toBeTruthy()
+    expect(row.raw_accounts_json).toBeNull()
+  })
+
+  it('creates a consistent pre-migration SQLite backup only when pending migrations exist and retains at most 5 backups', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-backup-test-'))
+    tempDirs.push(dir)
+    const dbPath = path.join(dir, 'famfin.db')
+    const migrationsDir = path.join(dir, 'migrations')
+    const metaDir = path.join(migrationsDir, 'meta')
+    fs.mkdirSync(metaDir, { recursive: true })
+
+    const writeMigrations = (
+      entries: Array<{ idx: number; when: number; tag: string; sql: string }>,
+    ) => {
+      for (const entry of entries) {
+        fs.writeFileSync(
+          path.join(migrationsDir, `${entry.tag}.sql`),
+          entry.sql,
+          'utf8',
+        )
+      }
+      fs.writeFileSync(
+        path.join(metaDir, '_journal.json'),
+        JSON.stringify({
+          version: '7',
+          dialect: 'sqlite',
+          entries: entries.map(({ idx, when, tag }) => ({
+            idx,
+            version: '6',
+            when,
+            tag,
+            breakpoints: true,
+          })),
+        }),
+        'utf8',
+      )
+    }
+
+    const listBackups = () =>
+      fs
+        .readdirSync(dir)
+        .filter(
+          (name) =>
+            name.startsWith('famfin.db.pre-migration-') && name.endsWith('.bak'),
+        )
+        .sort()
+
+    const m0 = {
+      idx: 0,
+      when: 1_700_000_000_000,
+      tag: '0000_init',
+      sql: 'CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);',
+    }
+    writeMigrations([m0])
+
+    // 1. Fresh DB creation should NOT create a pre-migration backup
+    const db0 = createBackendDb({ dbPath, migrationsFolder: migrationsDir })
+    db0.sqlite.prepare("INSERT INTO items (label) VALUES ('before-upgrade')").run()
+    db0.close()
+    expect(listBackups()).toEqual([])
+
+    // 2. Reopening with no pending migrations should NOT create a backup
+    const db0Again = createBackendDb({ dbPath, migrationsFolder: migrationsDir })
+    db0Again.close()
+    expect(listBackups()).toEqual([])
+
+    // 3. Adding a new migration creates a readable pre-migration backup with the old schema & data
+    const m1 = {
+      idx: 1,
+      when: 1_700_000_001_000,
+      tag: '0001_add_notes',
+      sql: 'ALTER TABLE items ADD COLUMN notes TEXT;',
+    }
+    writeMigrations([m0, m1])
+
+    const db1 = createBackendDb({ dbPath, migrationsFolder: migrationsDir })
+    const upgradedCols = db1.sqlite
+      .prepare('PRAGMA table_info(items)')
+      .all() as Array<{ name: string }>
+    expect(upgradedCols.map((c) => c.name)).toEqual(['id', 'label', 'notes'])
+    db1.close()
+
+    const backupsAfterM1 = listBackups()
+    expect(backupsAfterM1).toHaveLength(1)
+
+    const backupSqlite = new Database(path.join(dir, backupsAfterM1[0]!), {
+      readonly: true,
+    })
+    try {
+      const backupCols = backupSqlite
+        .prepare('PRAGMA table_info(items)')
+        .all() as Array<{ name: string }>
+      expect(backupCols.map((c) => c.name)).toEqual(['id', 'label'])
+      const rows = backupSqlite
+        .prepare('SELECT label FROM items')
+        .all() as Array<{ label: string }>
+      expect(rows).toEqual([{ label: 'before-upgrade' }])
+    } finally {
+      backupSqlite.close()
+    }
+
+    // 4. Applying 6 more migrations sequentially keeps at most the latest 5 backups
+    const allMigrations = [m0, m1]
+    for (let i = 2; i <= 7; i++) {
+      allMigrations.push({
+        idx: i,
+        when: 1_700_000_000_000 + i * 1_000,
+        tag: `000${i}_step_${i}`,
+        sql: `CREATE TABLE step_${i} (id INTEGER PRIMARY KEY);`,
+      })
+      writeMigrations(allMigrations)
+      const dbStep = createBackendDb({ dbPath, migrationsFolder: migrationsDir })
+      dbStep.close()
+    }
+
+    const finalBackups = listBackups()
+    expect(finalBackups).toHaveLength(5)
+    expect(finalBackups).not.toContain(backupsAfterM1[0])
+  })
+
+  it('unifies FamFin data directory resolution with safe fallback to legacy @famfin/desktop', () => {
+    const homeDir = '/Users/demo'
+    const canonicalDir = path.join(
+      homeDir,
+      'Library',
+      'Application Support',
+      'FamFin',
+    )
+    const legacyDir = path.join(
+      homeDir,
+      'Library',
+      'Application Support',
+      '@famfin',
+      'desktop',
+    )
+
+    // Fresh user: resolves canonical FamFin directory
+    expect(
+      resolveFamFinDataDir({
+        platform: 'darwin',
+        homeDir,
+        existsSync: () => false,
+      }),
+    ).toBe(canonicalDir)
+
+    // Existing legacy DB without canonical DB: preserves legacy directory
+    expect(
+      resolveFamFinDbPath({
+        platform: 'darwin',
+        homeDir,
+        existsSync: (p) => p === path.join(legacyDir, 'famfin.db'),
+      }),
+    ).toBe(path.join(legacyDir, 'famfin.db'))
+
+    // Canonical DB exists: always prefers canonical directory even if legacy also exists
+    expect(
+      resolveFamFinDbPath({
+        platform: 'darwin',
+        homeDir,
+        existsSync: (p) =>
+          p === path.join(canonicalDir, 'famfin.db') ||
+          p === path.join(legacyDir, 'famfin.db'),
+      }),
+    ).toBe(path.join(canonicalDir, 'famfin.db'))
   })
 })

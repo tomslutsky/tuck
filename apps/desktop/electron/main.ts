@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { createLocalBackend } from '@famfin/backend'
+import { createLocalBackend, resolveFamFinDataDir } from '@famfin/backend'
 import {
   MacOsKeychainStore,
   createCollector,
@@ -51,6 +51,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const execFileAsync = promisify(execFile)
 const RENDERER_DEV_URL = process.env.ELECTRON_RENDERER_URL
 const isDev = Boolean(RENDERER_DEV_URL)
+
+// Unify userData across packaged FamFin.app, dev mode, CLI, and standalone MCP
+// (with safe legacy fallback to `@famfin/desktop` if an existing DB lives there).
+app.setPath('userData', resolveFamFinDataDir())
 
 const AGENT_INSTALL_COMMANDS: Record<AgentProvider, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code && claude login',

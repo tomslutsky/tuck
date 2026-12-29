@@ -10,7 +10,8 @@
     "./categories": "./src/categories.ts",
     "./investments": "./src/investments.ts",
     "./batchContract": "./src/batchContract.ts",
-    "./importPreset": "./src/importPreset.ts"
+    "./importPreset": "./src/importPreset.ts",
+    "./scenarios": "./src/scenarios.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

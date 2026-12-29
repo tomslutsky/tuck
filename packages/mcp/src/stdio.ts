@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-import os from 'node:os'
 import path from 'node:path'
-import { createReadOnlyBackend } from '@famfin/backend'
+import { createReadOnlyBackend, resolveFamFinDbPath } from '@famfin/backend'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { createBackendReadAdapter } from './adapter.ts'
+import {
+  createBackendProposalAdapter,
+  createBackendReadAdapter,
+} from './adapter.ts'
 import { createFamFinMcpServer } from './server.ts'
 
 function resolveDbPath(argv: Array<string>) {
@@ -14,26 +16,20 @@ function resolveDbPath(argv: Array<string>) {
   if (process.env.FAMFIN_DB_PATH) {
     return path.resolve(process.env.FAMFIN_DB_PATH)
   }
-  if (process.platform === 'darwin') {
-    return path.join(
-      os.homedir(),
-      'Library',
-      'Application Support',
-      '@famfin',
-      'desktop',
-      'famfin.db',
-    )
-  }
-  return path.join(os.homedir(), '.famfin', 'famfin.db')
+  return resolveFamFinDbPath()
 }
 
 async function main() {
   const argv = process.argv.slice(2)
   const dbPath = resolveDbPath(argv)
+  const readOnlyOnly = argv.includes('--read-only')
 
   const readOnly = createReadOnlyBackend({ dbPath })
-  const adapter = createBackendReadAdapter(readOnly.runQuery)
-  const server = createFamFinMcpServer(adapter)
+  const readAdapter = createBackendReadAdapter(readOnly.runQuery)
+  const proposalAdapter = readOnlyOnly
+    ? undefined
+    : createBackendProposalAdapter(readOnly.runQuery)
+  const server = createFamFinMcpServer(readAdapter, proposalAdapter)
   const transport = new StdioServerTransport()
 
   const shutdown = async () => {

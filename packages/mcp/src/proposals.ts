@@ -37,76 +37,24 @@ import type {
   UpsertEarmarkProposal,
 } from '@famfin/shared'
 
-export interface ProposeCategoryRuleInput {
-  reason: string
-  mode: 'upsert' | 'delete'
-  transactionId?: string
-  matchKey?: string
-  ruleId?: string
-  category?: string
-  excluded?: boolean
-}
+import type {
+  DataSyncTargetToken,
+  ProposeCashflowTargetsInput,
+  ProposeCategoryRuleInput,
+  ProposeDataSyncInput,
+  ProposeEarmarkChangeInput,
+  ProposeEquityGrantUpdateInput,
+  ProposeSettingsUpdateInput,
+} from './server.ts'
 
-export interface ProposeCashflowTargetsInput {
-  reason: string
-  updates: Array<{
-    category: string
-    targetAmount: number | null
-  }>
-}
-
-export interface ProposeEarmarkChangeInput {
-  reason: string
-  operation: 'upsert' | 'override_month' | 'delete'
-  earmarkId?: string
-  name?: string
-  monthlyContribution?: number
-  targetAmount?: number | null
-  targetDate?: string | null
-  initialBalance?: number
-  startMonth?: string
-  status?: 'active' | 'paused' | 'completed'
-  notes?: string | null
-  monthKey?: string
-  overrideAmount?: number | null
-}
-
-export interface ProposeSettingsUpdateInput {
-  reason: string
-  emergencyFloor?: number
-  expectedSalaryDay?: number
-  expectedMonthlyIncome?: number | null
-  variableBudget?: number | null
-  plannedSavings?: number | null
-  marginalTaxRatePct?: number
-  includeSurtax?: boolean
-  capitalGainsTaxRatePct?: number
-  gemelEffectiveTaxRatePct?: number
-  currentMonthlyRent?: number | null
-}
-
-export type DataSyncTargetToken =
-  | 'boi_fx'
-  | 'yahoo_prices'
-  | 'ibkr'
-  | 'all_banks'
-  | RawIngestionProvider
-
-export interface ProposeDataSyncInput {
-  reason: string
-  targets: Array<DataSyncTargetToken>
-}
-
-export interface ProposeEquityGrantUpdateInput {
-  reason: string
-  grantRowId: string
-  grantPrice?: number | null
-  grantPriceCurrency?: string | null
-  section102LockupDate?: string | null
-  vestedShares?: number
-  unvestedShares?: number
-  soldShares?: number
-  notes?: string | null
+export type {
+  DataSyncTargetToken,
+  ProposeCashflowTargetsInput,
+  ProposeCategoryRuleInput,
+  ProposeDataSyncInput,
+  ProposeEarmarkChangeInput,
+  ProposeEquityGrantUpdateInput,
+  ProposeSettingsUpdateInput,
 }
 
 const PROVIDER_LABELS_HE: Record<RawIngestionProvider, string> = {

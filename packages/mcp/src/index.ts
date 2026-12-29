@@ -1,29 +1,36 @@
 export {
+  createBackendProposalAdapter,
   createBackendReadAdapter,
   redactSensitiveText,
 } from './adapter.ts'
 export { createFamFinMcpServer } from './server.ts'
 export type {
-  FamFinReadAdapter,
+  BackendProposalAdapter,
+  BackendReadAdapter,
   HouseholdOverviewResult,
-  ProposeTransactionUpdateItemInput,
-  ProposeTransactionUpdatesInput,
   SanitizedAccountDto,
   SanitizedCategoryRuleDto,
   SanitizedEarmarkDto,
   SanitizedMonthlyCashFlowDto,
+  SanitizedNetWealthDto,
   SanitizedPensionOverviewDto,
   SanitizedPortfolioOverviewDto,
   SanitizedTransactionDto,
-  SearchTransactionsFilter,
   SearchTransactionsResult,
 } from './adapter.ts'
 export type {
   DataSyncTargetToken,
+  FamFinProposalAdapter,
+  FamFinReadAdapter,
+  MaybePromise,
+  NetWealthQueryInput,
   ProposeCashflowTargetsInput,
   ProposeCategoryRuleInput,
   ProposeDataSyncInput,
   ProposeEarmarkChangeInput,
   ProposeEquityGrantUpdateInput,
   ProposeSettingsUpdateInput,
-} from './proposals.ts'
+  ProposeTransactionUpdateItemInput,
+  ProposeTransactionUpdatesInput,
+  SearchTransactionsFilter,
+} from './server.ts'

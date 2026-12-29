@@ -25,3 +25,5 @@ mac:
         - arm64
   category: public.app-category.finance
   identity: null
+  extendInfo:
+    NSAppleEventsUsageDescription: "FamFin משתמשת בטרמינל של macOS כדי להריץ פקודות התקנה או התחברות מקומיות עבור העוזר (Claude Code / Codex) לפי בקשתך. (FamFin uses macOS Terminal to run local assistant install or login commands at your request.)"

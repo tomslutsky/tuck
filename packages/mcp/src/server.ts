@@ -1,8 +1,169 @@
-import { scenarioParamsSchema } from '@famfin/backend'
-import { rawIngestionProviderSchema } from '@famfin/shared'
+import {
+  rawIngestionProviderSchema,
+  scenarioParamsSchema,
+} from '@famfin/shared'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import type { FamFinReadAdapter } from './adapter.ts'
+import type {
+  BatchUpdateTransactionsProposal,
+  CompareScenariosInput,
+  DeleteCategoryRuleProposal,
+  DeleteEarmarkProposal,
+  RawIngestionProvider,
+  RunDataSyncProposal,
+  SetCategoryTargetsProposal,
+  SetEarmarkOverrideProposal,
+  TransactionHouseholdPatch,
+  UpdateEquityGrantProposal,
+  UpdateHouseholdSettingsProposal,
+  UpsertCategoryRuleProposal,
+  UpsertEarmarkProposal,
+} from '@famfin/shared'
+
+export type MaybePromise<T> = T | Promise<T>
+
+export interface NetWealthQueryInput {
+  asOfDate?: string
+  usdIlsShockPct?: number
+  employerStockShockPct?: number
+}
+
+export interface SearchTransactionsFilter {
+  startDate?: string
+  endDate?: string
+  search?: string
+  category?: string
+  provider?: RawIngestionProvider
+  status?: 'completed' | 'pending'
+  minAmount?: number
+  maxAmount?: number
+  includeOneOffs?: boolean
+  includeExcluded?: boolean
+  limit?: number
+}
+
+export interface ProposeTransactionUpdateItemInput
+  extends TransactionHouseholdPatch {
+  transactionId: string
+}
+
+export interface ProposeTransactionUpdatesInput {
+  reason: string
+  updates: Array<ProposeTransactionUpdateItemInput>
+}
+
+export interface ProposeCategoryRuleInput {
+  reason: string
+  mode: 'upsert' | 'delete'
+  transactionId?: string
+  matchKey?: string
+  ruleId?: string
+  category?: string
+  excluded?: boolean
+}
+
+export interface ProposeCashflowTargetsInput {
+  reason: string
+  updates: Array<{
+    category: string
+    targetAmount: number | null
+  }>
+}
+
+export interface ProposeEarmarkChangeInput {
+  reason: string
+  operation: 'upsert' | 'override_month' | 'delete'
+  earmarkId?: string
+  name?: string
+  monthlyContribution?: number
+  targetAmount?: number | null
+  targetDate?: string | null
+  initialBalance?: number
+  startMonth?: string
+  status?: 'active' | 'paused' | 'completed'
+  notes?: string | null
+  monthKey?: string
+  overrideAmount?: number | null
+}
+
+export interface ProposeSettingsUpdateInput {
+  reason: string
+  emergencyFloor?: number
+  expectedSalaryDay?: number
+  expectedMonthlyIncome?: number | null
+  variableBudget?: number | null
+  plannedSavings?: number | null
+  marginalTaxRatePct?: number
+  includeSurtax?: boolean
+  capitalGainsTaxRatePct?: number
+  gemelEffectiveTaxRatePct?: number
+  currentMonthlyRent?: number | null
+}
+
+export type DataSyncTargetToken =
+  | 'boi_fx'
+  | 'yahoo_prices'
+  | 'ibkr'
+  | 'all_banks'
+  | RawIngestionProvider
+
+export interface ProposeDataSyncInput {
+  reason: string
+  targets: Array<DataSyncTargetToken>
+}
+
+export interface ProposeEquityGrantUpdateInput {
+  reason: string
+  grantRowId: string
+  grantPrice?: number | null
+  grantPriceCurrency?: string | null
+  section102LockupDate?: string | null
+  vestedShares?: number
+  unvestedShares?: number
+  soldShares?: number
+  notes?: string | null
+}
+
+export interface FamFinReadAdapter {
+  getHouseholdOverview: () => MaybePromise<unknown>
+  getNetWealth: (input?: NetWealthQueryInput) => MaybePromise<unknown>
+  compareScenarios: (input?: CompareScenariosInput) => MaybePromise<unknown>
+  getMonthlyCashFlow: (month?: string) => MaybePromise<unknown>
+  listAccounts: () => MaybePromise<unknown>
+  listEarmarks: () => MaybePromise<unknown>
+  listCategoryRules: () => MaybePromise<unknown>
+  getInvestmentsAndEquity: () => MaybePromise<unknown>
+  getPensionOverview: () => MaybePromise<unknown>
+  searchTransactions: (
+    filter: SearchTransactionsFilter,
+  ) => MaybePromise<unknown>
+}
+
+export interface FamFinProposalAdapter {
+  proposeTransactionUpdates: (
+    input: ProposeTransactionUpdatesInput,
+  ) => MaybePromise<BatchUpdateTransactionsProposal>
+  proposeCategoryRule: (
+    input: ProposeCategoryRuleInput,
+  ) => MaybePromise<UpsertCategoryRuleProposal | DeleteCategoryRuleProposal>
+  proposeCashflowTargets: (
+    input: ProposeCashflowTargetsInput,
+  ) => MaybePromise<SetCategoryTargetsProposal>
+  proposeEarmarkChange: (
+    input: ProposeEarmarkChangeInput,
+  ) => MaybePromise<
+    UpsertEarmarkProposal | SetEarmarkOverrideProposal | DeleteEarmarkProposal
+  >
+  proposeSettingsUpdate: (
+    input: ProposeSettingsUpdateInput,
+  ) => MaybePromise<UpdateHouseholdSettingsProposal>
+  proposeDataSync: (
+    input: ProposeDataSyncInput,
+  ) => MaybePromise<RunDataSyncProposal>
+  proposeEquityGrantUpdate: (
+    input: ProposeEquityGrantUpdateInput,
+  ) => MaybePromise<UpdateEquityGrantProposal>
+}
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -35,7 +196,10 @@ function toolError(error: unknown, fallback: string) {
   }
 }
 
-export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
+export function createFamFinMcpServer(
+  adapter: FamFinReadAdapter,
+  proposalAdapter?: FamFinProposalAdapter,
+) {
   const server = new McpServer(
     {
       name: 'famfin',
@@ -57,7 +221,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async () => jsonResult(adapter.getHouseholdOverview()),
+    async () => jsonResult(await adapter.getHouseholdOverview()),
   )
 
   server.registerTool(
@@ -83,11 +247,13 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
           .min(-95)
           .max(300)
           .optional()
-          .describe('Optional % shock to employer stock price (e.g. -30 for -30%).'),
+          .describe(
+            'Optional % shock to employer stock price (e.g. -30 for -30%).',
+          ),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => jsonResult(adapter.getNetWealth(args)),
+    async (args) => jsonResult(await adapter.getNetWealth(args)),
   )
 
   server.registerTool(
@@ -118,11 +284,13 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
             params: scenarioParamsSchema,
           })
           .optional()
-          .describe('Optional unsaved trial scenario to evaluate alongside Baseline.'),
+          .describe(
+            'Optional unsaved trial scenario to evaluate alongside Baseline.',
+          ),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => jsonResult(adapter.compareScenarios(args)),
+    async (args) => jsonResult(await adapter.compareScenarios(args)),
   )
 
   server.registerTool(
@@ -140,7 +308,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ month }) => jsonResult(adapter.getMonthlyCashFlow(month)),
+    async ({ month }) => jsonResult(await adapter.getMonthlyCashFlow(month)),
   )
 
   server.registerTool(
@@ -152,7 +320,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async () => jsonResult({ accounts: adapter.listAccounts() }),
+    async () => jsonResult({ accounts: await adapter.listAccounts() }),
   )
 
   server.registerTool(
@@ -164,7 +332,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async () => jsonResult({ earmarks: adapter.listEarmarks() }),
+    async () => jsonResult({ earmarks: await adapter.listEarmarks() }),
   )
 
   server.registerTool(
@@ -176,7 +344,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async () => jsonResult({ rules: adapter.listCategoryRules() }),
+    async () => jsonResult({ rules: await adapter.listCategoryRules() }),
   )
 
   server.registerTool(
@@ -188,7 +356,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async () => jsonResult(adapter.getInvestmentsAndEquity()),
+    async () => jsonResult(await adapter.getInvestmentsAndEquity()),
   )
 
   server.registerTool(
@@ -200,7 +368,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async () => jsonResult(adapter.getPensionOverview()),
+    async () => jsonResult(await adapter.getPensionOverview()),
   )
 
   server.registerTool(
@@ -252,9 +420,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
         includeExcluded: z
           .boolean()
           .optional()
-          .describe(
-            'Include excluded transfers/settlements (default false).',
-          ),
+          .describe('Include excluded transfers/settlements (default false).'),
         limit: z
           .number()
           .int()
@@ -265,8 +431,12 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => jsonResult(adapter.searchTransactions(args)),
+    async (args) => jsonResult(await adapter.searchTransactions(args)),
   )
+
+  if (!proposalAdapter) {
+    return server
+  }
 
   server.registerTool(
     'propose_transaction_updates',
@@ -293,7 +463,9 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
               oneOff: z
                 .boolean()
                 .optional()
-                .describe('Mark (true) or unmark (false) as below-the-line one-off / non-cashflow.'),
+                .describe(
+                  'Mark (true) or unmark (false) as below-the-line one-off / non-cashflow.',
+                ),
               category: z
                 .string()
                 .max(80)
@@ -308,7 +480,9 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
                 .string()
                 .nullable()
                 .optional()
-                .describe('Checking earmark ID from `list_earmarks`, or null to clear.'),
+                .describe(
+                  'Checking earmark ID from `list_earmarks`, or null to clear.',
+                ),
               notes: z
                 .string()
                 .max(300)
@@ -324,7 +498,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
     },
     async (args) => {
       try {
-        return jsonResult(adapter.proposeTransactionUpdates(args))
+        return jsonResult(await proposalAdapter.proposeTransactionUpdates(args))
       } catch (error) {
         return toolError(error, 'Invalid proposal request')
       }
@@ -349,12 +523,16 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
           .string()
           .min(1)
           .optional()
-          .describe('Sample transaction ID to derive the normalized merchant key (for upsert).'),
+          .describe(
+            'Sample transaction ID to derive the normalized merchant key (for upsert).',
+          ),
         matchKey: z
           .string()
           .min(1)
           .optional()
-          .describe('Normalized merchant key (alternative to transactionId or ruleId).'),
+          .describe(
+            'Normalized merchant key (alternative to transactionId or ruleId).',
+          ),
         ruleId: z
           .string()
           .min(1)
@@ -368,13 +546,15 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
         excluded: z
           .boolean()
           .optional()
-          .describe('Whether matching transactions should be excluded from operating spending.'),
+          .describe(
+            'Whether matching transactions should be excluded from operating spending.',
+          ),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async (args) => {
       try {
-        return jsonResult(adapter.proposeCategoryRule(args))
+        return jsonResult(await proposalAdapter.proposeCategoryRule(args))
       } catch (error) {
         return toolError(error, 'Invalid category rule proposal')
       }
@@ -412,7 +592,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
     },
     async (args) => {
       try {
-        return jsonResult(adapter.proposeCashflowTargets(args))
+        return jsonResult(await proposalAdapter.proposeCashflowTargets(args))
       } catch (error) {
         return toolError(error, 'Invalid cashflow targets proposal')
       }
@@ -432,7 +612,9 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
           .string()
           .min(1)
           .optional()
-          .describe('Existing earmark ID from `list_earmarks` (required for update/override_month/delete).'),
+          .describe(
+            'Existing earmark ID from `list_earmarks` (required for update/override_month/delete).',
+          ),
         name: z.string().trim().min(1).max(80).optional(),
         monthlyContribution: z.number().min(0).optional(),
         targetAmount: z.number().min(0).nullable().optional(),
@@ -454,13 +636,15 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
           .min(0)
           .nullable()
           .optional()
-          .describe('Override ILS contribution for `override_month`, or null to reset to default.'),
+          .describe(
+            'Override ILS contribution for `override_month`, or null to reset to default.',
+          ),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async (args) => {
       try {
-        return jsonResult(adapter.proposeEarmarkChange(args))
+        return jsonResult(await proposalAdapter.proposeEarmarkChange(args))
       } catch (error) {
         return toolError(error, 'Invalid earmark proposal')
       }
@@ -490,7 +674,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
     },
     async (args) => {
       try {
-        return jsonResult(adapter.proposeSettingsUpdate(args))
+        return jsonResult(await proposalAdapter.proposeSettingsUpdate(args))
       } catch (error) {
         return toolError(error, 'Invalid settings proposal')
       }
@@ -522,7 +706,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
     },
     async (args) => {
       try {
-        return jsonResult(adapter.proposeDataSync(args))
+        return jsonResult(await proposalAdapter.proposeDataSync(args))
       } catch (error) {
         return toolError(error, 'Invalid data sync proposal')
       }
@@ -540,7 +724,9 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
         grantRowId: z
           .string()
           .min(1)
-          .describe('Opaque `grantRowId` returned by `get_investments_and_equity`.'),
+          .describe(
+            'Opaque `grantRowId` returned by `get_investments_and_equity`.',
+          ),
         grantPrice: z.number().min(0).nullable().optional(),
         grantPriceCurrency: z.string().max(8).nullable().optional(),
         section102LockupDate: z
@@ -557,7 +743,7 @@ export function createFamFinMcpServer(adapter: FamFinReadAdapter) {
     },
     async (args) => {
       try {
-        return jsonResult(adapter.proposeEquityGrantUpdate(args))
+        return jsonResult(await proposalAdapter.proposeEquityGrantUpdate(args))
       } catch (error) {
         return toolError(error, 'Invalid equity grant proposal')
       }

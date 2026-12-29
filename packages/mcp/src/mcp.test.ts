@@ -9,8 +9,13 @@ import {
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createBackendReadAdapter, redactSensitiveText } from './adapter.ts'
+import {
+  createBackendProposalAdapter,
+  createBackendReadAdapter,
+  redactSensitiveText,
+} from './adapter.ts'
 import { createFamFinMcpServer } from './server.ts'
+import type { FamFinReadAdapter } from './server.ts'
 
 describe('@famfin/mcp read-only server & privacy boundary', () => {
   const tempDirs: Array<string> = []
@@ -116,11 +121,12 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     )
   })
 
-  it('exposes all 7 read-only tools and leaks zero account numbers, grant IDs, memos, notes, or PII', async () => {
+  it('exposes all read-only and proposal tools when proposalAdapter is provided and leaks zero PII', async () => {
     const dbPath = await createSeededTempDb()
     const readOnly = createReadOnlyBackend({ dbPath })
     const adapter = createBackendReadAdapter(readOnly.runQuery)
-    const server = createFamFinMcpServer(adapter)
+    const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
+    const server = createFamFinMcpServer(adapter, proposalAdapter)
 
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair()
@@ -219,11 +225,106 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     }
   })
 
+  it('registers ONLY read tools when proposalAdapter is omitted (cloud-relay / standalone read-only mode) and registers propose_* tools when provided', async () => {
+    const readOnlyToolNames = [
+      'compare_scenarios',
+      'get_household_overview',
+      'get_investments_and_equity',
+      'get_monthly_cashflow',
+      'get_net_wealth',
+      'get_pension_overview',
+      'list_accounts',
+      'list_category_rules',
+      'list_earmarks',
+      'search_transactions',
+    ]
+
+    // Verify pure async read adapter works with zero SQLite/backend dependency
+    const mockAsyncReadAdapter: FamFinReadAdapter = {
+      getHouseholdOverview: async () => ({ ok: true }),
+      getNetWealth: async () => ({ ok: true }),
+      compareScenarios: async () => ({ ok: true }),
+      getMonthlyCashFlow: async () => ({ ok: true }),
+      listAccounts: async () => [],
+      listEarmarks: async () => [],
+      listCategoryRules: async () => [],
+      getInvestmentsAndEquity: async () => ({ ok: true }),
+      getPensionOverview: async () => ({ ok: true }),
+      searchTransactions: async () => ({ transactions: [] }),
+    }
+
+    const readOnlyServer = createFamFinMcpServer(mockAsyncReadAdapter)
+    const [roClientTransport, roServerTransport] =
+      InMemoryTransport.createLinkedPair()
+    const roClient = new Client({
+      name: 'test-client-read-only',
+      version: '1.0.0',
+    })
+    await Promise.all([
+      readOnlyServer.connect(roServerTransport),
+      roClient.connect(roClientTransport),
+    ])
+
+    try {
+      const { tools } = await roClient.listTools()
+      const names = tools.map((t) => t.name).sort()
+      expect(names).toEqual(readOnlyToolNames)
+      expect(names.some((name) => name.startsWith('propose_'))).toBe(false)
+
+      const res = await roClient.callTool({
+        name: 'get_household_overview',
+        arguments: {},
+      })
+      expect(
+        JSON.parse((res.content as Array<{ text: string }>)[0]!.text),
+      ).toEqual({ ok: true })
+    } finally {
+      await roClient.close()
+      await readOnlyServer.close()
+    }
+
+    const dbPath = await createSeededTempDb()
+    const readOnly = createReadOnlyBackend({ dbPath })
+    const readAdapter = createBackendReadAdapter(readOnly.runQuery)
+    const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
+    const fullServer = createFamFinMcpServer(readAdapter, proposalAdapter)
+    const [fullClientTransport, fullServerTransport] =
+      InMemoryTransport.createLinkedPair()
+    const fullClient = new Client({
+      name: 'test-client-with-proposals',
+      version: '1.0.0',
+    })
+    await Promise.all([
+      fullServer.connect(fullServerTransport),
+      fullClient.connect(fullClientTransport),
+    ])
+
+    try {
+      const { tools } = await fullClient.listTools()
+      const names = tools.map((t) => t.name).sort()
+      expect(names.filter((name) => name.startsWith('propose_'))).toEqual([
+        'propose_cashflow_targets',
+        'propose_category_rule',
+        'propose_data_sync',
+        'propose_earmark_change',
+        'propose_equity_grant_update',
+        'propose_settings_update',
+        'propose_transaction_updates',
+      ])
+      expect(names).toHaveLength(readOnlyToolNames.length + 7)
+    } finally {
+      await fullClient.close()
+      await fullServer.close()
+      readOnly.close()
+    }
+  })
+
   it('validates and builds read-only transaction update proposals without mutating SQLite or leaking PII', async () => {
     const dbPath = await createSeededTempDb()
     const readOnly = createReadOnlyBackend({ dbPath })
     const adapter = createBackendReadAdapter(readOnly.runQuery)
-    const server = createFamFinMcpServer(adapter)
+    const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
+    const server = createFamFinMcpServer(adapter, proposalAdapter)
 
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair()
@@ -440,7 +541,8 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
 
     const readOnly = createReadOnlyBackend({ dbPath })
     const adapter = createBackendReadAdapter(readOnly.runQuery)
-    const server = createFamFinMcpServer(adapter)
+    const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
+    const server = createFamFinMcpServer(adapter, proposalAdapter)
 
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair()
@@ -489,10 +591,10 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
   it('preserves normalized matchKey without redacting it in propose_category_rule while redacting sampleDescription', async () => {
     const dbPath = await createSeededTempDb()
     const readOnly = createReadOnlyBackend({ dbPath })
-    const adapter = createBackendReadAdapter(readOnly.runQuery)
+    const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
 
     try {
-      const prop = adapter.proposeCategoryRule({
+      const prop = proposalAdapter.proposeCategoryRule({
         reason: 'סיווג חנות',
         mode: 'upsert',
         matchKey: '  WOLT TEL AVIV 9876543  ',
@@ -720,6 +822,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
 
     const readOnly = createReadOnlyBackend({ dbPath })
     const adapter = createBackendReadAdapter(readOnly.runQuery)
+    const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
     try {
       const inv = adapter.getInvestmentsAndEquity()
       const net = adapter.getNetWealth({ asOfDate: '2026-11-15' })
@@ -733,7 +836,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       expect(net.equity.grants).toHaveLength(1)
       expect(net.equity.grants[0]?.grantAlias).toBe('grant #2')
 
-      const prop = adapter.proposeEquityGrantUpdate({
+      const prop = proposalAdapter.proposeEquityGrantUpdate({
         reason: 'עדכון מחיר הענקה',
         grantRowId: heldGrantInv.grantRowId,
         grantPrice: 60,
