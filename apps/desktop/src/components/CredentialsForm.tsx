@@ -77,7 +77,8 @@ export function CredentialsForm({
   onManualLoginChange,
 }: CredentialsFormProps) {
   const queryClient = useQueryClient()
-  const { getManualLogin, setManualLogin } = useSyncActivity()
+  const { getManualLogin, setManualLogin, isRunning, triggerSync } =
+    useSyncActivity()
   const manualLogin =
     manualLoginOverride !== undefined
       ? manualLoginOverride
@@ -146,10 +147,15 @@ export function CredentialsForm({
     },
     onSuccess: (res) => {
       setErrorMessage(null)
+      const willAutoSync = !isRunning
       setFeedback(
         res.accountCount > 0
-          ? `ההתחברות אומתה (זוהו ${res.accountCount} חשבונות) והפרטים נשמרו במחשב.`
-          : 'ההתחברות אומתה והפרטים נשמרו במחשב.',
+          ? willAutoSync
+            ? `ההתחברות אומתה (זוהו ${res.accountCount} חשבונות) והפרטים נשמרו — מתחיל סנכרון ראשוני…`
+            : `ההתחברות אומתה (זוהו ${res.accountCount} חשבונות) והפרטים נשמרו במחשב.`
+          : willAutoSync
+            ? 'ההתחברות אומתה והפרטים נשמרו — מתחיל סנכרון ראשוני…'
+            : 'ההתחברות אומתה והפרטים נשמרו במחשב.',
       )
       void queryClient.invalidateQueries({
         queryKey: companionKeys.configStatus(),
@@ -160,6 +166,13 @@ export function CredentialsForm({
       if (connectionId) {
         void queryClient.invalidateQueries({
           queryKey: backendKeys.connection(connectionId),
+        })
+      }
+      if (willAutoSync) {
+        triggerSync({
+          provider: provider.id,
+          connectionId,
+          mode: 'auto',
         })
       }
     },

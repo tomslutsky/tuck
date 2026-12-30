@@ -247,9 +247,9 @@ export const getCardSettlementDiscrepancies = defineQuery(
       const outflowMinor = -amtIls
 
       if (isCardTxn(txn.provider, txn.accountNumber)) {
-        const isExcluded = Boolean(txn.householdExcluded ?? txn.autoExcluded)
-        if (isExcluded) continue
-
+        // Include household-excluded card transactions in bank reconciliation:
+        // the bank still settles them in the lump-sum card debit even if the
+        // user excluded them from monthly operating cashflow.
         const billingDateKey = toIsraelDateKey(txn.processedDate || txn.date)
         if (!isInWindow(billingDateKey)) continue
 
