@@ -34,6 +34,7 @@ import {
   useAccounts,
   useAcknowledgeVisitDiff,
   useIbkrConnection,
+  useManualAssets,
   useMonthlyCashFlow,
   useNetWealthBreakdown,
   usePensionOverview,
@@ -62,7 +63,7 @@ function valuation(
   return { ils: amount * rate, rate, rateDate: fx.reportDate }
 }
 
-type WealthKey = 'accounts' | 'investments' | 'liquid' | 'locked'
+type WealthKey = 'accounts' | 'investments' | 'liquid' | 'locked' | 'manual'
 
 type WealthGroup = {
   key: WealthKey
@@ -88,6 +89,10 @@ const WEALTH_THEME: Record<WealthKey, { light: string; dark: string }> = {
   locked: {
     light: 'oklch(0.606 0.25 292.717)',
     dark: 'oklch(0.702 0.183 293.541)',
+  },
+  manual: {
+    light: 'oklch(0.58 0.14 148)',
+    dark: 'oklch(0.74 0.14 150)',
   },
 }
 
@@ -273,10 +278,15 @@ function WealthSummary({
               </bdi>
             </Link>
           )}
-          {groups.map(({ key, label, amount, to, locked }) => {
+          {groups.map(({ key, label, amount, to, locked }, index) => {
             const hasPositiveAmount = amount !== undefined && amount > 0
+            const showLockedDivider =
+              locked && index > 0 && !groups[index - 1]?.locked
             return (
-              <div key={key} className={cn(locked && 'mt-1 border-t pt-1')}>
+              <div
+                key={key}
+                className={cn(showLockedDivider && 'mt-1 border-t pt-1')}
+              >
                 <Link
                   to={to}
                   className="group flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-sm py-2 text-sm focus-visible:outline-ring @2xl/page:py-2.5"
@@ -331,6 +341,7 @@ export function OverviewView() {
   const broker = usePortfolioOverview()
   const funds = usePensionOverview()
   const flow = useMonthlyCashFlow()
+  const manual = useManualAssets()
   const { data: netWealth } = useNetWealthBreakdown()
   const { data: connection } = useIbkrConnection()
   const { data: visitDiff } = useVisitDiff()
@@ -341,13 +352,15 @@ export function OverviewView() {
   const portfolio = broker.data
   const pension = funds.data
   const cf = flow.data
+  const manualData = manual.data
 
   const hasUserData = Boolean(
     (accounts && accounts.length > 0) ||
       (portfolio &&
         (portfolio.brokerageAccounts.length > 0 ||
           portfolio.equityGrants.length > 0)) ||
-      (pension && pension.accounts.length > 0),
+      (pension && pension.accounts.length > 0) ||
+      (manualData && manualData.items.length > 0),
   )
 
   useEffect(() => {
@@ -364,7 +377,13 @@ export function OverviewView() {
     acknowledgeVisitDiff()
   }, [hasUserData, visitDiff, acknowledgeVisitDiff, isAcknowledgingVisitDiff])
 
-  if (bank.isError || broker.isError || funds.isError || flow.isError)
+  if (
+    bank.isError ||
+    broker.isError ||
+    funds.isError ||
+    flow.isError ||
+    manual.isError
+  )
     return (
       <Alert variant="destructive">
         <AlertTitle>לא ניתן לטעון את הסקירה</AlertTitle>
@@ -373,7 +392,7 @@ export function OverviewView() {
         </AlertDescription>
       </Alert>
     )
-  if (!accounts || !portfolio || !pension || !cf)
+  if (!accounts || !portfolio || !pension || !cf || !manualData)
     return <Skeleton className="h-52" />
   const rows = [
     ...accounts.map((a) => ({
@@ -405,10 +424,21 @@ export function OverviewView() {
     ...valuation(a.amount, a.currency, portfolio.fxRates),
   }))
   const known = rows.filter((a) => a.ils !== undefined)
-  const missing = known.length !== rows.length
+  const manualIncluded = manualData.items.filter(
+    (item) => item.includeInNetWorth,
+  )
+  const hasManual = manualIncluded.length > 0
+  const manualNetIls = manualData.summary.netManualIls
+  const hasManualAssets = manualIncluded.some((item) => item.side === 'asset')
+  const hasManualLiabilities = manualIncluded.some(
+    (item) => item.side === 'liability',
+  )
+  const missing =
+    known.length !== rows.length ||
+    manualData.summary.missingCurrencies.length > 0
   const base = known.reduce((sum, r) => sum + (r.ils ?? 0), 0)
   const hasFunds = pension.accounts.length > 0
-  const hasWealth = known.length > 0 || hasFunds
+  const hasWealth = known.length > 0 || hasFunds || hasManual
   const hasBank = rows.some(
     (row) => row.to === '/accounts' && row.checking && row.ils !== undefined,
   )
@@ -417,6 +447,7 @@ export function OverviewView() {
   const missingRates = [
     ...new Set([
       ...cf.untranslatedCurrencies,
+      ...manualData.summary.missingCurrencies,
       ...rows
         .filter((r) => r.amount !== undefined && r.ils === undefined)
         .map((r) => r.currency),
@@ -433,7 +464,7 @@ export function OverviewView() {
     ) && 'יש לבדוק ייבוא שנכשל.',
   ].filter(Boolean)
   const accessible = base + pension.totals.accessible
-  const total = base + pension.totals.total
+  const total = base + pension.totals.total + (hasManual ? manualNetIls : 0)
   const groups: WealthGroup[] = []
   function sumFor(to: '/accounts' | '/investments') {
     const valued = known.filter((row) => row.to === to)
@@ -471,12 +502,26 @@ export function OverviewView() {
       to: '/pension',
       locked: true,
     })
+  if (hasManual)
+    groups.push({
+      key: 'manual',
+      label:
+        hasManualAssets && hasManualLiabilities
+          ? 'נכסים והתחייבויות ידניים'
+          : hasManualAssets
+            ? 'נכסים ידניים'
+            : 'התחייבויות ידניות',
+      amount: manualNetIls,
+      to: '/accounts',
+      locked: true,
+    })
   const hasEquity = portfolio.equityGrants.length > 0
   const isFirstRun =
     accounts.length === 0 &&
     portfolio.brokerageAccounts.length === 0 &&
     !hasEquity &&
-    !hasFunds
+    !hasFunds &&
+    !hasManual
   const remaining = cf.spending.remainingToSpend
   const visibleVisitChanges = visitDiff?.hasBaseline
     ? visitDiff.changes.slice(0, 3)
@@ -548,7 +593,7 @@ export function OverviewView() {
           </div>
         </section>
       )}
-      {rows.length || hasFunds ? (
+      {rows.length || hasFunds || hasManual ? (
         <section className="rounded-xl border bg-card px-5 @lg/page:px-7">
           <div className="py-5 @2xl/page:py-8">
             <WealthSummary
@@ -643,6 +688,56 @@ export function OverviewView() {
                     </span>
                   </Link>
                 )}
+                {hasManual &&
+                  manualIncluded.map((item) => {
+                    const signedIls =
+                      item.amountIls !== null
+                        ? item.side === 'liability'
+                          ? -item.amountIls
+                          : item.amountIls
+                        : undefined
+                    return (
+                      <Link
+                        key={item.id}
+                        to="/accounts"
+                        className="flex flex-wrap items-baseline justify-between gap-2 hover:underline"
+                      >
+                        <span>
+                          {item.name}{' '}
+                          <small className="text-muted-foreground">
+                            {item.side === 'liability' ? 'התחייבות' : 'נכס ידני'}
+                          </small>
+                        </span>
+                        <span className="flex flex-wrap items-center gap-2">
+                          {item.currency !== 'ILS' && (
+                            <small>
+                              <bdi dir="ltr">
+                                {formatCurrency(item.amount, item.currency)}
+                              </bdi>{' '}
+                              ·{' '}
+                              {item.fxRate ? (
+                                <>
+                                  שער {formatRate(item.fxRate)}
+                                  {item.fxAsOfDate &&
+                                    ` · ${formatShortDate(item.fxAsOfDate)}`}
+                                </>
+                              ) : (
+                                'חסר שער'
+                              )}
+                            </small>
+                          )}
+                          <bdi
+                            dir="ltr"
+                            className={cn(
+                              item.side === 'liability' && 'text-destructive',
+                            )}
+                          >
+                            {formatCurrency(signedIls)}
+                          </bdi>
+                        </span>
+                      </Link>
+                    )
+                  })}
               </div>
             </CollapsibleContent>
           </Collapsible>

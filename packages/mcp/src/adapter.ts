@@ -327,7 +327,10 @@ export interface HouseholdOverviewResult {
 }
 
 export interface SanitizedNetWealthDto
-  extends Omit<NetWealthBreakdownDto, 'brokerage' | 'equity' | 'pension'> {
+  extends Omit<
+    NetWealthBreakdownDto,
+    'brokerage' | 'equity' | 'pension' | 'manual'
+  > {
   brokerage: Omit<NetWealthBreakdownDto['brokerage'], 'positions'> & {
     positions: Array<
       Omit<
@@ -349,6 +352,11 @@ export interface SanitizedNetWealthDto
         NetWealthBreakdownDto['pension']['accounts'][number],
         'id' | 'accountKey'
       > & { policyAlias: string }
+    >
+  }
+  manual: Omit<NetWealthBreakdownDto['manual'], 'items'> & {
+    items: Array<
+      Omit<NetWealthBreakdownDto['manual']['items'][number], 'id'>
     >
   }
 }
@@ -673,6 +681,13 @@ export function createBackendReadAdapter(
               policyAlias: policyAlias(accountKey),
             }),
           ),
+        },
+        manual: {
+          ...raw.manual,
+          items: raw.manual.items.map(({ id: _id, name, ...item }) => ({
+            ...item,
+            name: redactSensitiveText(name),
+          })),
         },
       }
     },

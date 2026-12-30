@@ -116,6 +116,22 @@ const snapshotPensionAccountTaxSchema = z.strictObject({
   netIls: z.number(),
 })
 
+const snapshotManualAssetWealthSchema = z.strictObject({
+  name: z.string(),
+  kind: z.enum([
+    'real_estate',
+    'vehicle',
+    'other_asset',
+    'mortgage',
+    'loan',
+    'other_liability',
+  ]),
+  side: z.enum(['asset', 'liability']),
+  amount: z.number(),
+  currency: z.string(),
+  amountIls: z.number().nullable(),
+})
+
 export const snapshotNetWealthSchema = z.strictObject({
   asOfDate: z.string(),
   profile: z.strictObject({
@@ -183,6 +199,14 @@ export const snapshotNetWealthSchema = z.strictObject({
     totalNetIls: z.number(),
     accounts: z.array(snapshotPensionAccountTaxSchema),
   }),
+  manual: z
+    .strictObject({
+      assetsIls: z.number(),
+      liabilitiesIls: z.number(),
+      netIls: z.number(),
+      items: z.array(snapshotManualAssetWealthSchema),
+    })
+    .optional(),
   totals: z.strictObject({
     grossTotalIls: z.number(),
     grossExcludingEquityIls: z.number(),

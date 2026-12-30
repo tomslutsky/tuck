@@ -78,6 +78,12 @@ import {
   updateTransactionHousehold,
 } from './ledger.ts'
 import {
+  deleteManualAsset,
+  listManualAssets,
+  upsertManualAsset,
+  upsertManualAssetInputSchema,
+} from './manualAssets.ts'
+import {
   getPensionOverview,
   persistPensionPayload,
   uploadMaslekaXmls,
@@ -298,6 +304,27 @@ export const appRouter = router({
     deleteCategoryRule: endpoint
       .input(z.object({ ruleId: z.string().min(1) }))
       .mutation(({ ctx, input }) => ctx.runMutation(deleteCategoryRule, input)),
+
+    listManualAssets: endpoint
+      .input(
+        z
+          .object({
+            asOfDate: z
+              .string()
+              .regex(/^\d{4}-\d{2}-\d{2}$/)
+              .optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) => ctx.runQuery(listManualAssets, input ?? {})),
+
+    upsertManualAsset: endpoint
+      .input(upsertManualAssetInputSchema)
+      .mutation(({ ctx, input }) => ctx.runMutation(upsertManualAsset, input)),
+
+    deleteManualAsset: endpoint
+      .input(z.object({ id: z.string().min(1) }))
+      .mutation(({ ctx, input }) => ctx.runMutation(deleteManualAsset, input)),
   }),
 
   cashflow: router({

@@ -763,3 +763,28 @@ export const recurringOverrides = sqliteTable(
     primaryKey({ columns: [table.householdId, table.merchantKey] }),
   ],
 )
+
+export const manualAssets = sqliteTable(
+  'manual_assets',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** 'real_estate' | 'vehicle' | 'other_asset' | 'mortgage' | 'loan' | 'other_liability' */
+    kind: text('kind').notNull(),
+    /** 'asset' | 'liability' */
+    side: text('side').notNull(),
+    /** Positive integer minor units (e.g. agorot / cents). */
+    amountMinor: integer('amount_minor').notNull(),
+    currency: text('currency').notNull().default('ILS'),
+    notes: text('notes'),
+    includeInNetWorth: integer('include_in_net_worth', { mode: 'boolean' })
+      .notNull()
+      .default(true),
+    updatedAt: integer('updated_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [index('idx_manual_assets_household').on(table.householdId)],
+)

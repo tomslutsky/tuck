@@ -23,6 +23,7 @@ import type {
   CompareScenariosInput,
   DataSourceSummaryDto,
   IbkrConnectionDto,
+  ManualAssetsListDto,
   MonthlyCashFlowDto,
   MonthlySpendingSummaryDto,
   NetWealthBreakdownDto,
@@ -223,6 +224,7 @@ export const backendKeys = {
     ['backend', 'stats', params] as const,
   rules: ['backend', 'rules'] as const,
   recurring: ['backend', 'recurring'] as const,
+  manualAssets: ['backend', 'manualAssets'] as const,
   portfolio: ['backend', 'portfolio'] as const,
   ibkrConnection: ['backend', 'ibkrConnection'] as const,
   pension: ['backend', 'pension'] as const,
@@ -265,6 +267,7 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'stats'],
     ['backend', 'rules'],
     ['backend', 'recurring'],
+    ['backend', 'manualAssets'],
     ['backend', 'monthlySpending'],
     ['backend', 'monthlyCashFlow'],
     ['backend', 'cardDiscrepancies'],
@@ -306,6 +309,7 @@ const DOMAIN_QUERY_KEYS: Record<
   fx: [
     ['backend', 'portfolio'],
     ['backend', 'recurring'],
+    ['backend', 'manualAssets'],
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
@@ -483,6 +487,28 @@ export function useSetRecurringOverride() {
 export function useRestoreDismissedRecurring() {
   return useMutation({
     mutationFn: () => trpc.ledger.restoreDismissedRecurring.mutate(),
+  })
+}
+
+export function useManualAssets() {
+  return useQuery<ManualAssetsListDto>({
+    queryKey: backendKeys.manualAssets,
+    queryFn: () => trpc.ledger.listManualAssets.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useUpsertManualAsset() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.ledger.upsertManualAsset.mutate>[0],
+    ) => trpc.ledger.upsertManualAsset.mutate(input),
+  })
+}
+
+export function useDeleteManualAsset() {
+  return useMutation({
+    mutationFn: (id: string) => trpc.ledger.deleteManualAsset.mutate({ id }),
   })
 }
 

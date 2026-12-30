@@ -3,7 +3,7 @@ import {
   isCardAccount,
   normalizeProviderCurrency,
 } from '@famfin/shared'
-import { desc, eq } from 'drizzle-orm'
+import { asc, desc, eq } from 'drizzle-orm'
 import { getMonthlyCashFlow, toIsraelDateKey } from './cashflow.ts'
 import { convertCurrency, convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
 import {
@@ -14,6 +14,7 @@ import {
 import {
   equityGrants,
   equityVestingTranches,
+  manualAssets,
   normalizedAccounts,
   normalizedCashBalances,
   normalizedPositions,
@@ -26,6 +27,7 @@ import type {
   PensionProductType,
   PensionWealthBucket,
 } from '@famfin/shared'
+import type { ManualAssetKind, ManualAssetSide } from './manualAssets.ts'
 
 export const DEFAULT_PLANNING_PROFILE = {
   marginalTaxRatePct: 47,
@@ -120,6 +122,16 @@ export interface PensionAccountTaxDto {
   netIls: number
 }
 
+export interface ManualAssetWealthDto {
+  id: string
+  name: string
+  kind: ManualAssetKind
+  side: ManualAssetSide
+  amount: number
+  currency: string
+  amountIls: number | null
+}
+
 export interface NetWealthBreakdownDto {
   asOfDate: string
   profile: PlanningProfileDto
@@ -179,6 +191,12 @@ export interface NetWealthBreakdownDto {
     totalGrossIls: number
     totalNetIls: number
     accounts: Array<PensionAccountTaxDto>
+  }
+  manual: {
+    assetsIls: number
+    liabilitiesIls: number
+    netIls: number
+    items: Array<ManualAssetWealthDto>
   }
   totals: {
     /** Total pre-tax household wealth including vested RSUs. */
@@ -877,6 +895,52 @@ export const getNetWealthBreakdown = defineQuery(
       })
     }
 
+    // 6. Manual Assets & Liabilities (non-liquid: included in total net worth, excluded from accessible liquid wealth)
+    const manualRows = ctx.db
+      .select()
+      .from(manualAssets)
+      .where(eq(manualAssets.householdId, ctx.householdId))
+      .orderBy(
+        asc(manualAssets.side),
+        desc(manualAssets.amountMinor),
+        desc(manualAssets.updatedAt),
+      )
+      .all()
+
+    let manualAssetsIls = 0
+    let manualLiabilitiesIls = 0
+    const manualItems: Array<ManualAssetWealthDto> = []
+
+    for (const row of manualRows) {
+      if (!row.includeInNetWorth) continue
+      const currency = normalizeProviderCurrency(row.currency)
+      const amount = fromMinorUnits(row.amountMinor)
+      const converted = convertToIls(
+        amount,
+        currency,
+        fxRatesToIls,
+        missingCurrencies,
+      )
+      if (converted !== null) {
+        if (row.side === 'liability') {
+          manualLiabilitiesIls += converted
+        } else {
+          manualAssetsIls += converted
+        }
+      }
+      manualItems.push({
+        id: row.id,
+        name: row.name,
+        kind: row.kind as ManualAssetKind,
+        side: row.side as ManualAssetSide,
+        amount,
+        currency,
+        amountIls: converted !== null ? round2(converted) : null,
+      })
+    }
+
+    const manualNetIls = manualAssetsIls - manualLiabilitiesIls
+
     if (missingHishtalmutLiquidityDate) {
       caveats.push(
         'לקרן השתלמות אחת או יותר חסר תאריך נזילות בקובץ המסלקה — הונחה כנזילה.',
@@ -913,7 +977,7 @@ export const getNetWealthBreakdown = defineQuery(
       vestedReleasedNetIls + vestedLocked102PostLockupNetIls
 
     const grossExcludingEquityIls =
-      bankTotalNetIls + brokerageGrossIls + pensionTotalGrossIls
+      bankTotalNetIls + brokerageGrossIls + pensionTotalGrossIls + manualNetIls
     const grossTotalIls = grossExcludingEquityIls + totalVestedGrossIls
 
     const estimatedTaxExcludingEquityIls =
@@ -1002,6 +1066,12 @@ export const getNetWealthBreakdown = defineQuery(
         totalGrossIls: round2(pensionTotalGrossIls),
         totalNetIls: round2(pensionTotalNetIls),
         accounts: pensionDtos,
+      },
+      manual: {
+        assetsIls: round2(manualAssetsIls),
+        liabilitiesIls: round2(manualLiabilitiesIls),
+        netIls: round2(manualNetIls),
+        items: manualItems,
       },
       totals: {
         grossTotalIls: round2(grossTotalIls),
