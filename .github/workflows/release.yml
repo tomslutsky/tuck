@@ -1,9 +1,8 @@
 name: Release
 
+# Manual-only trigger: macOS releases are normally built & published locally in
+# ~90s via `npm run release:mac` to avoid GitHub hosted macOS arm64 queue limits.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:

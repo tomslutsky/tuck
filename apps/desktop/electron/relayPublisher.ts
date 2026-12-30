@@ -129,6 +129,7 @@ export interface CreateRelayPublisherOptions {
   secretStore: SecretStore
   getLocalBackend: () => Pick<LocalBackend, 'runQuery'>
   getCloudflareRelayDir?: () => string | null
+  getCloudflareConfigDir?: () => string | null
   fetchFn?: typeof fetch
   now?: () => number
 }
@@ -155,10 +156,22 @@ export function createRelayPublisher(options: CreateRelayPublisherOptions) {
     if (!dir) return null
     const scriptPath = path.join(dir, 'scripts', 'deploy-cloudflare.mjs')
     if (!fs.existsSync(scriptPath)) return null
+    const customConfigDir = options.getCloudflareConfigDir?.() ?? null
+    const legacyConfigExists = fs.existsSync(
+      path.join(dir, 'wrangler.local.toml'),
+    )
+    const customConfigExists = Boolean(
+      customConfigDir &&
+        fs.existsSync(path.join(customConfigDir, 'wrangler.local.toml')),
+    )
+    // Prefer an existing repo wrangler.local.toml if present in dev; otherwise
+    // write into writable userData/cloudflare-relay when provided.
+    const configDir = legacyConfigExists ? dir : (customConfigDir ?? dir)
     return {
       dir,
+      configDir,
       scriptPath,
-      hasLocalConfig: fs.existsSync(path.join(dir, 'wrangler.local.toml')),
+      hasLocalConfig: legacyConfigExists || customConfigExists,
     }
   }
 
@@ -389,6 +402,7 @@ export function createRelayPublisher(options: CreateRelayPublisherOptions) {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
       PATH: buildChildPath(),
+      FAMFIN_DEPLOY_CONFIG_DIR: cf.configDir,
       ...(input.workerName?.trim()
         ? { FAMFIN_DEPLOY_WORKER_NAME: input.workerName.trim() }
         : {}),

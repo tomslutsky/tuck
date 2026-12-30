@@ -19,6 +19,7 @@ asarUnpack:
   # must live on disk under app.asar.unpacked.
   - dist/electron/famfin-mcp.mjs
   - dist/electron/famfin-mcp.mjs.map
+  - dist/electron/mcp-relay/**
   - node_modules/better-sqlite3/**
   - node_modules/zod/**
 npmRebuild: true

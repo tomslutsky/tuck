@@ -47,6 +47,26 @@ export function getElectronBuildConfigs(rootDir = defaultRootDir) {
       external: ['better-sqlite3', 'zod'],
       sourcemap: true,
     },
+    relayWorker: {
+      entryPoints: [
+        path.resolve(rootDir, '../../apps/mcp-relay/src/worker.ts'),
+      ],
+      outfile: path.join(rootDir, 'dist/electron/mcp-relay/worker.mjs'),
+      bundle: true,
+      platform: 'neutral',
+      format: 'esm',
+      mainFields: ['module', 'main'],
+      conditions: ['workerd', 'worker', 'browser', 'import'],
+      external: [
+        'node:crypto',
+        'node:buffer',
+        'node:async_hooks',
+        'node:events',
+        'node:stream',
+        'node:util',
+        'node:url',
+      ],
+    },
   }
 }
 
@@ -59,6 +79,18 @@ export function copyMigrations(rootDir = defaultRootDir) {
   }
 }
 
+export function copyRelayDeployScript(rootDir = defaultRootDir) {
+  const sourceFile = path.resolve(
+    rootDir,
+    '../../apps/mcp-relay/scripts/deploy-cloudflare.mjs',
+  )
+  const targetDir = path.join(rootDir, 'dist/electron/mcp-relay/scripts')
+  if (fs.existsSync(sourceFile)) {
+    fs.mkdirSync(targetDir, { recursive: true })
+    fs.copyFileSync(sourceFile, path.join(targetDir, 'deploy-cloudflare.mjs'))
+  }
+}
+
 const isDirectRun =
   Boolean(process.argv[1]) && path.resolve(process.argv[1]) === __filename
 
@@ -68,7 +100,9 @@ if (isDirectRun) {
     build(configs.main),
     build(configs.preload),
     build(configs.mcp),
+    build(configs.relayWorker),
   ])
   copyMigrations()
-  console.log('Built Electron main, preload, and MCP bundles.')
+  copyRelayDeployScript()
+  console.log('Built Electron main, preload, MCP, and relay worker bundles.')
 }

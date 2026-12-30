@@ -238,8 +238,20 @@ function getOtaAppBundlePath() {
 
 function resolveCloudflareRelayDir() {
   const candidates = [
+    ...(app.isPackaged
+      ? [
+          path.join(
+            process.resourcesPath,
+            'app.asar.unpacked',
+            'dist',
+            'electron',
+            'mcp-relay',
+          ),
+        ]
+      : []),
     path.resolve(app.getAppPath(), '..', 'mcp-relay'),
     path.resolve(process.cwd(), 'apps', 'mcp-relay'),
+    path.join(__dirname, 'mcp-relay'),
   ]
   for (const candidate of candidates) {
     if (
@@ -257,6 +269,8 @@ const relayPublisher = createRelayPublisher({
   secretStore,
   getLocalBackend,
   getCloudflareRelayDir: resolveCloudflareRelayDir,
+  getCloudflareConfigDir: () =>
+    path.join(app.getPath('userData'), 'cloudflare-relay'),
 })
 
 const rendererFile = path.join(__dirname, '../renderer/index.html')

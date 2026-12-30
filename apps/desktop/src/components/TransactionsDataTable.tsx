@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { CANONICAL_CATEGORIES } from '@famfin/shared'
 import {
   flexRender,
   getCoreRowModel,
@@ -9,6 +10,7 @@ import { cn } from 'cn'
 import {
   ArrowUpDown,
   CalendarOff,
+  Check,
   ChevronDown,
   EyeOff,
   PencilLine,
@@ -22,6 +24,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -171,9 +174,54 @@ export function TransactionsDataTable({
           const providerCategory = txn.providerCategory
           const category = manualCategory ?? autoCategory ?? providerCategory
           return (
-            <span className="whitespace-normal wrap-anywhere">
-              {category ?? '—'}
-            </span>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-start text-sm transition-colors hover:bg-muted focus-visible:outline-ring"
+                  />
+                }
+              >
+                <span className="whitespace-normal wrap-anywhere">
+                  {category ?? '—'}
+                </span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                className="max-h-72 min-w-44 overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <DropdownMenuGroup>
+                  {CANONICAL_CATEGORIES.map((cat) => {
+                    const selected = category === cat.label
+                    return (
+                      <DropdownMenuItem
+                        key={cat.id}
+                        onClick={() => {
+                          if (!selected) {
+                            updateTransaction.mutate({
+                              transactionId: txn.id,
+                              category: cat.label,
+                            })
+                          }
+                        }}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span>{cat.label}</span>
+                        {selected && (
+                          <Check
+                            className="size-3.5 text-primary"
+                            aria-hidden
+                          />
+                        )}
+                      </DropdownMenuItem>
+                    )
+                  })}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )
         },
       },
