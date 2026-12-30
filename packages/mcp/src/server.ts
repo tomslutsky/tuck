@@ -28,6 +28,15 @@ export interface NetWealthQueryInput {
   employerStockShockPct?: number
 }
 
+export interface SimulateIsraeliTaxInput {
+  taxYear?: number
+  baseAnnualGrossIls?: number
+  creditPoints?: number
+  ordinaryIncomeDeltaIls?: number
+  capitalGainsDeltaIls?: number
+  capitalGainsBaseRatePct?: number
+}
+
 export interface SearchTransactionsFilter {
   startDate?: string
   endDate?: string
@@ -128,6 +137,7 @@ export interface FamFinReadAdapter {
   getHouseholdOverview: () => MaybePromise<unknown>
   getNetWealth: (input?: NetWealthQueryInput) => MaybePromise<unknown>
   compareScenarios: (input?: CompareScenariosInput) => MaybePromise<unknown>
+  simulateIsraeliTax: (input?: SimulateIsraeliTaxInput) => MaybePromise<unknown>
   getMonthlyCashFlow: (month?: string) => MaybePromise<unknown>
   listAccounts: () => MaybePromise<unknown>
   listEarmarks: () => MaybePromise<unknown>
@@ -292,6 +302,53 @@ export function createFamFinMcpServer(
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async (args) => jsonResult(await adapter.compareScenarios(args)),
+  )
+
+  server.registerTool(
+    'simulate_israeli_tax',
+    {
+      title: 'Simulate Israeli Progressive Tax, Surtax & Section 102 / 2-Year Split',
+      description:
+        'Deterministically simulates Israeli progressive income tax brackets (2025/2026), credit points, Bituach Leumi & Health Tax monthly caps, Amendment 277 surtax (+3% ordinary / +5% capital gains ONLY on the slice above ₪721,560), and compares 1-year vs 2-year 50/50 split tax savings for a raise, bonus, or Section 102 RSU sale. Defaults baseAnnualGrossIls, creditPoints, and taxYear from the household planning profile when omitted.',
+      inputSchema: {
+        taxYear: z
+          .number()
+          .int()
+          .min(2020)
+          .max(2100)
+          .optional()
+          .describe('Israeli tax year table (e.g. 2025 or 2026). Defaults to household profile.'),
+        baseAnnualGrossIls: z
+          .number()
+          .min(0)
+          .optional()
+          .describe('Base annual gross salary in ILS. Defaults to household planning profile.'),
+        creditPoints: z
+          .number()
+          .min(0)
+          .max(30)
+          .optional()
+          .describe('Israeli tax credit points (נקודות זיכוי). Defaults to household profile (2.25).'),
+        ordinaryIncomeDeltaIls: z
+          .number()
+          .min(0)
+          .optional()
+          .describe('Incremental ordinary income in ILS (bonus, raise, or Section 102 ordinary portion).'),
+        capitalGainsDeltaIls: z
+          .number()
+          .min(0)
+          .optional()
+          .describe('Incremental real capital gains in ILS (Section 102 capital-gains portion or brokerage gain).'),
+        capitalGainsBaseRatePct: z
+          .number()
+          .min(0)
+          .max(60)
+          .optional()
+          .describe('Base capital gains tax rate (%). Defaults to household profile (25%).'),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => jsonResult(await adapter.simulateIsraeliTax(args)),
   )
 
   server.registerTool(

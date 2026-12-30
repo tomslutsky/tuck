@@ -35,4 +35,5 @@ export type {
   ProposeTransactionUpdateItemInput,
   ProposeTransactionUpdatesInput,
   SearchTransactionsFilter,
+  SimulateIsraeliTaxInput,
 } from './server.ts'

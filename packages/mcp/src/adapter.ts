@@ -13,6 +13,7 @@ import {
   listCategoryRules,
   listRecurringCharges,
   searchTransactionsWithSummary,
+  simulateTax,
 } from '@famfin/backend'
 import { FAMFIN_PROPOSAL_KIND } from '@famfin/shared'
 import {
@@ -702,6 +703,10 @@ export function createBackendReadAdapter(
           notes: s.notes ? redactSensitiveText(s.notes) : null,
         })),
       }
+    },
+
+    simulateIsraeliTax(input) {
+      return runQuery(simulateTax, input ?? {})
     },
 
     getMonthlyCashFlow(month) {

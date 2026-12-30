@@ -1,4 +1,7 @@
-import { normalizeProviderCurrency } from '@famfin/shared'
+import {
+  normalizeProviderCurrency,
+  simulateMarginalTaxEvent,
+} from '@famfin/shared'
 import type { FamFinReadAdapter, SearchTransactionsFilter } from '@famfin/mcp/server'
 import type { FamfinSnapshot, SnapshotTransaction } from '@famfin/shared'
 import type { SnapshotStore } from './store.ts'
@@ -150,6 +153,21 @@ export function createSnapshotReadAdapter(
           'Cloud snapshot relay serves the precomputed baseline and saved scenario comparison snapshot. Use the Tuck desktop app to evaluate ad-hoc scenarios or custom shock parameters.',
         ],
       }
+    },
+
+    async simulateIsraeliTax(input) {
+      const snapshot = await store.get()
+      const profile = snapshot?.netWealth.profile
+      return simulateMarginalTaxEvent({
+        taxYear: input?.taxYear ?? profile?.taxYear,
+        baseAnnualGrossIls:
+          input?.baseAnnualGrossIls ?? profile?.annualGrossSalaryIls ?? 0,
+        creditPoints: input?.creditPoints ?? profile?.taxCreditPoints,
+        ordinaryIncomeDeltaIls: input?.ordinaryIncomeDeltaIls ?? 0,
+        capitalGainsDeltaIls: input?.capitalGainsDeltaIls ?? 0,
+        capitalGainsBaseRatePct:
+          input?.capitalGainsBaseRatePct ?? profile?.capitalGainsTaxRatePct,
+      })
     },
 
     async getMonthlyCashFlow(month) {

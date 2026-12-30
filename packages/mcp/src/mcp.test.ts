@@ -161,6 +161,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
         'propose_settings_update',
         'propose_transaction_updates',
         'search_transactions',
+        'simulate_israeli_tax',
       ])
       for (const tool of tools) {
         expect(tool.annotations?.readOnlyHint).toBe(true)
@@ -189,6 +190,11 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
         }),
         callJson('get_net_wealth', { asOfDate: '2026-11-15' }),
         callJson('compare_scenarios', { asOfDate: '2026-11-15' }),
+        callJson('simulate_israeli_tax', {
+          baseAnnualGrossIls: 650000,
+          ordinaryIncomeDeltaIls: 50000,
+          capitalGainsDeltaIls: 150000,
+        }),
       ])
 
       const combinedOutput = allCalls.map((c) => c.raw).join('\n')
@@ -241,6 +247,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       'list_earmarks',
       'list_recurring_charges',
       'search_transactions',
+      'simulate_israeli_tax',
     ]
 
     // Verify pure async read adapter works with zero SQLite/backend dependency
@@ -248,6 +255,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       getHouseholdOverview: async () => ({ ok: true }),
       getNetWealth: async () => ({ ok: true }),
       compareScenarios: async () => ({ ok: true }),
+      simulateIsraeliTax: async () => ({ ok: true }),
       getMonthlyCashFlow: async () => ({ ok: true }),
       listAccounts: async () => [],
       listEarmarks: async () => [],

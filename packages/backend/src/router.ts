@@ -117,6 +117,7 @@ import {
 import {
   getNetWealthBreakdown,
   getPlanningProfile,
+  simulateTax,
   updatePlanningProfile,
 } from './wealthTax.ts'
 import type { FamfinBatchKind } from '@famfin/shared'
@@ -696,11 +697,29 @@ export const appRouter = router({
           capitalGainsTaxRatePct: z.number().min(0).max(60).optional(),
           gemelEffectiveTaxRatePct: z.number().min(0).max(50).optional(),
           currentMonthlyRent: z.number().min(0).nullable().optional(),
+          annualGrossSalaryIls: z.number().min(0).nullable().optional(),
+          taxCreditPoints: z.number().min(0).max(30).optional(),
+          taxYear: z.number().int().min(2020).max(2100).optional(),
         }),
       )
       .mutation(({ ctx, input }) =>
         ctx.runMutation(updatePlanningProfile, input),
       ),
+
+    simulateTax: endpoint
+      .input(
+        z
+          .object({
+            taxYear: z.number().int().min(2020).max(2100).optional(),
+            baseAnnualGrossIls: z.number().min(0).optional(),
+            creditPoints: z.number().min(0).max(30).optional(),
+            ordinaryIncomeDeltaIls: z.number().min(0).optional(),
+            capitalGainsDeltaIls: z.number().min(0).optional(),
+            capitalGainsBaseRatePct: z.number().min(0).max(60).optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) => ctx.runQuery(simulateTax, input ?? {})),
 
     getNetWealth: endpoint
       .input(

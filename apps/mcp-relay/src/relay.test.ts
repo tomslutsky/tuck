@@ -862,6 +862,7 @@ describe('@famfin/mcp-relay', () => {
       'list_earmarks',
       'list_recurring_charges',
       'search_transactions',
+      'simulate_israeli_tax',
     ])
     expect(toolNames.some((n) => n.startsWith('propose_'))).toBe(false)
     for (const tool of tools) {

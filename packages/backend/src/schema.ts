@@ -591,6 +591,12 @@ export const planningProfile = sqliteTable('planning_profile', {
     .default(10),
   /** Optional baseline monthly rent (minor units) for absolute-rent rental comparisons. */
   currentMonthlyRentMinor: integer('current_monthly_rent_minor'),
+  /** Optional annual gross salary in ILS minor units for progressive Israeli tax calculation. */
+  annualGrossSalaryMinor: integer('annual_gross_salary_minor'),
+  /** Israeli tax credit points (נקודות זיכוי; default 2.25 for resident employee). */
+  taxCreditPoints: real('tax_credit_points'),
+  /** Statutory Israeli tax year table to use (e.g. 2025 or 2026). */
+  taxYear: integer('tax_year'),
   updatedAt: integer('updated_at').notNull(),
 })
 

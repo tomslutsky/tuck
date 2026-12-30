@@ -140,6 +140,9 @@ export const snapshotNetWealthSchema = z.strictObject({
     capitalGainsTaxRatePct: z.number(),
     gemelEffectiveTaxRatePct: z.number(),
     currentMonthlyRent: z.number().nullable(),
+    annualGrossSalaryIls: z.number().nullable().optional(),
+    taxCreditPoints: z.number().optional(),
+    taxYear: z.number().int().optional(),
     updatedAt: z.number().nullable(),
   }),
   effectiveRates: z.strictObject({

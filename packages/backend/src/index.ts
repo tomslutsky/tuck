@@ -167,6 +167,7 @@ import {
   DEFAULT_PLANNING_PROFILE,
   getNetWealthBreakdown,
   getPlanningProfile,
+  simulateTax,
   updatePlanningProfile,
 } from './wealthTax.ts'
 import type {
@@ -364,6 +365,7 @@ import type {
   NetWealthInput,
   PensionAccountTaxDto,
   PlanningProfileDto,
+  SimulateTaxInput,
   UpdatePlanningProfileInput,
 } from './wealthTax.ts'
 
@@ -478,6 +480,7 @@ export {
   setCategoryTarget,
   setEarmarkMonthOverride,
   setRecurringOverride,
+  simulateTax,
   storeGlobalBoiRates,
   storeSymbolPrices,
   toConnectionDto,
@@ -632,6 +635,7 @@ export type {
   SearchTransactionsSummaryResult,
   SetupHealthCheckDto,
   SetupHealthCheckInput,
+  SimulateTaxInput,
   SymbolPriceEntry,
   SymbolPriceQuote,
   SyncBoiRatesResult,
