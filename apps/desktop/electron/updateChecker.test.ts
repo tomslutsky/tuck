@@ -101,6 +101,7 @@ describe('checkGitHubReleaseUpdate', () => {
       currentVersion: '0.1.0',
       fetchFn,
       now: fixedNow,
+      platform: 'darwin',
       canInstallOta: true,
     })
 
