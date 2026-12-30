@@ -15,7 +15,8 @@ import { Skeleton } from '~/components/ui/skeleton'
 import { Spinner } from '~/components/ui/spinner'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import { formatCoverage, formatRelativeTime } from '~/lib/format'
-import { useProviderStates } from '~/lib/hooks'
+import { useConnectionStates, useProviderStates } from '~/lib/hooks'
+import { ConnectionPage } from '~/routes/ConnectionPage'
 
 interface ProviderPageProps {
   providerId: string
@@ -23,8 +24,17 @@ interface ProviderPageProps {
 
 export function ProviderPage({ providerId }: ProviderPageProps) {
   const { active, isRunning, triggerSync } = useSyncActivity()
-  const { states, isLoading } = useProviderStates()
+  const { connections, isLoading: connectionsLoading } = useConnectionStates()
+  const { states, isLoading: providersLoading } = useProviderStates()
 
+  const matchingConnection = connections.find(
+    (c) => c.provider.id === providerId,
+  )
+  if (!connectionsLoading && matchingConnection) {
+    return <ConnectionPage connectionId={matchingConnection.connection.id} />
+  }
+
+  const isLoading = connectionsLoading || providersLoading
   const item = states.find((state) => state.provider.id === providerId)
 
   if (isLoading) {

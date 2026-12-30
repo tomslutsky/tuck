@@ -18,6 +18,7 @@ import { PortfolioView } from '~/components/PortfolioView'
 import { ScenariosView } from '~/components/ScenariosView'
 import { SourcesView } from '~/components/SourcesView'
 import { WorkspaceShell } from '~/components/WorkspaceShell'
+import { ConnectionPage } from '~/routes/ConnectionPage'
 import { ProviderPage } from '~/routes/ProviderPage'
 import { SettingsPage } from '~/routes/SettingsPage'
 import type { QueryClient } from '@tanstack/react-query'
@@ -176,6 +177,15 @@ const providerRoute = createRoute({
   },
 })
 
+const connectionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/connections/$connectionId',
+  component: function ConnectionRouteComponent() {
+    const { connectionId } = connectionRoute.useParams()
+    return <ConnectionPage connectionId={connectionId} />
+  },
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -194,6 +204,7 @@ const routeTree = rootRoute.addChildren([
   scenariosRoute,
   sourcesRoute,
   providerRoute,
+  connectionRoute,
   settingsRoute,
 ])
 

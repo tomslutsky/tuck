@@ -15,17 +15,22 @@ import { buildFixtureScrapeResult } from './fixture.ts'
 import { PersistentHapoalim } from './hapoalim.ts'
 import {
   MacOsKeychainStore,
+  deleteCredentialsByKey,
   deleteProviderCredentialsFromStore,
   listConfiguredProviders,
+  loadCredentialsByKey,
   loadProviderCredentials,
+  saveCredentialsByKey,
   saveProviderCredentialsToStore,
 } from './keychain.ts'
 import { sanitizeScraperResultToPayload } from './payload.ts'
 import {
   assertValidProvider,
-  ensureProviderProfileDir,
+  ensureProfileDir,
   getDefaultProfileBaseDir,
+  getProfileSessionStatus,
   getBrowserSessionStatus as getSessionStatus,
+  resetProfileDir,
   resetBrowserSession as resetSession,
 } from './session.ts'
 import type {
@@ -60,8 +65,13 @@ export interface ScraperLike {
 export interface LocalSyncTarget {
   computeSyncPlan: (
     provider?: RawIngestionProvider,
+    connectionId?: string,
   ) => Promise<SyncPlanResponse> | SyncPlanResponse
-  ingestBankBatch: (payload: RawIngestionPayload) => | Promise<{
+  ingestBankBatch: (
+    payload: RawIngestionPayload,
+    connectionId?: string,
+  ) =>
+    | Promise<{
         status: 'ingested' | 'duplicate' | 'conflict'
         batchId: string
         receivedAt: number
@@ -147,6 +157,7 @@ export function createCollector(
   async function saveProviderCredentials(
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
+    secretKey?: string,
   ) {
     assertValidProvider(provider)
     const sanitized: Record<string, string> = {}
@@ -158,30 +169,50 @@ export function createCollector(
     if (Object.keys(sanitized).length === 0) {
       throw new Error(`No credentials provided for ${provider}`)
     }
-    await saveProviderCredentialsToStore(secretStore, provider, sanitized)
+    if (secretKey) {
+      await saveCredentialsByKey(secretStore, secretKey, sanitized)
+    } else {
+      await saveProviderCredentialsToStore(secretStore, provider, sanitized)
+    }
   }
 
   async function deleteProviderCredentials(
     provider: RawIngestionProvider,
+    secretKey?: string,
   ) {
     assertValidProvider(provider)
-    await deleteProviderCredentialsFromStore(secretStore, provider)
+    if (secretKey) {
+      await deleteCredentialsByKey(secretStore, secretKey)
+    } else {
+      await deleteProviderCredentialsFromStore(secretStore, provider)
+    }
   }
 
   async function getBrowserSessionStatus(
     provider: RawIngestionProvider,
+    sessionProfileKey?: string,
   ) {
+    if (sessionProfileKey) {
+      return getProfileSessionStatus(provider, sessionProfileKey, profileBaseDir)
+    }
     return getSessionStatus(provider, profileBaseDir)
   }
 
   async function resetBrowserSession(
     provider: RawIngestionProvider,
+    sessionProfileKey?: string,
   ) {
+    if (sessionProfileKey) {
+      assertValidProvider(provider)
+      await resetProfileDir(sessionProfileKey, profileBaseDir)
+      return
+    }
     await resetSession(provider, profileBaseDir)
   }
 
   async function fetchSyncPlan(
     provider?: RawIngestionProvider,
+    connectionId?: string,
   ) {
     if (provider) {
       assertValidProvider(provider)
@@ -191,18 +222,23 @@ export function createCollector(
         'Local sync target is not configured. Provide localSyncTarget when creating the collector.',
       )
     }
-    return await localSyncTarget.computeSyncPlan(provider)
+    return await localSyncTarget.computeSyncPlan(provider, connectionId)
   }
 
   async function runSync(runOptions: RunSyncOptions) {
-    const { provider } = runOptions
+    const { provider, connectionId, secretKey, sessionProfileKey } = runOptions
     assertValidProvider(provider)
 
     const emit = (
       stage: SyncProgressEvent['stage'],
       message: string,
     ) => {
-      runOptions.onProgress?.({ provider, stage, message })
+      runOptions.onProgress?.({
+        provider,
+        ...(connectionId ? { connectionId } : {}),
+        stage,
+        message,
+      })
     }
 
     try {
@@ -246,16 +282,24 @@ export function createCollector(
       } else if (mode === 'incremental') {
         syncKind = 'incremental'
       } else if (mode === 'auto' && !runOptions.startDate && localSyncTarget) {
-        const plan = await localSyncTarget.computeSyncPlan(provider)
-        const providerPlan = plan.providers.find(
-          (entry) => entry.provider === provider,
+        const plan = await localSyncTarget.computeSyncPlan(
+          provider,
+          connectionId,
         )
-        if (providerPlan) {
-          syncKind = providerPlan.recommendedSync.kind
-          startDate = providerPlan.recommendedSync.startDate
+        const connectionPlan = connectionId
+          ? plan.connections?.find(
+              (entry) => entry.connectionId === connectionId,
+            )
+          : undefined
+        const effectivePlan =
+          connectionPlan ??
+          plan.providers.find((entry) => entry.provider === provider)
+        if (effectivePlan) {
+          syncKind = effectivePlan.recommendedSync.kind
+          startDate = effectivePlan.recommendedSync.startDate
           futureMonthsToScrape =
             runOptions.futureMonthsToScrape ??
-            providerPlan.recommendedSync.futureMonthsToScrape
+            effectivePlan.recommendedSync.futureMonthsToScrape
         }
       }
 
@@ -266,6 +310,8 @@ export function createCollector(
       } else {
         scrapeResult = await runLiveScrape({
           provider,
+          secretKey,
+          sessionProfileKey,
           startDate: new Date(startDate),
           futureMonthsToScrape,
           manualLogin: Boolean(runOptions.manualLogin),
@@ -297,6 +343,7 @@ export function createCollector(
         return {
           status: 'dry-run' as const,
           provider,
+          ...(connectionId ? { connectionId } : {}),
           syncKind,
           startDate,
           batchId: payload.batchId,
@@ -307,7 +354,7 @@ export function createCollector(
       }
 
       emit('uploading', `Saving sanitized batch for ${provider}`)
-      const res = await localSyncTarget!.ingestBankBatch(payload)
+      const res = await localSyncTarget!.ingestBankBatch(payload, connectionId)
       if (res.status === 'conflict') {
         throw new Error('Batch ID conflict with existing records')
       }
@@ -316,6 +363,7 @@ export function createCollector(
       return {
         status: res.status,
         provider,
+        ...(connectionId ? { connectionId } : {}),
         syncKind,
         startDate,
         batchId: res.batchId,
@@ -334,6 +382,8 @@ export function createCollector(
 
   async function runLiveScrape(params: {
     provider: RawIngestionProvider
+    secretKey?: string
+    sessionProfileKey?: string
     startDate: Date
     futureMonthsToScrape?: number
     manualLogin: boolean
@@ -342,6 +392,8 @@ export function createCollector(
   }) {
     const {
       provider,
+      secretKey,
+      sessionProfileKey,
       startDate,
       futureMonthsToScrape,
       manualLogin,
@@ -358,7 +410,9 @@ export function createCollector(
       if (credentials) {
         credentialsCopy = { ...credentials }
       } else {
-        const stored = await loadProviderCredentials(secretStore, provider)
+        const stored = secretKey
+          ? await loadCredentialsByKey(secretStore, secretKey)
+          : await loadProviderCredentials(secretStore, provider)
         if (!stored) {
           throw new Error(
             `No credentials stored for ${provider}. Save credentials before syncing.`,
@@ -388,8 +442,8 @@ export function createCollector(
       emit('opening_browser', `Opening browser for ${provider}`)
 
       if (provider === 'hapoalim') {
-        const userDataDir = await ensureProviderProfileDir(
-          'hapoalim',
+        const userDataDir = await ensureProfileDir(
+          sessionProfileKey ?? 'hapoalim',
           profileBaseDir,
         )
         const creds = (credentialsCopy ?? {

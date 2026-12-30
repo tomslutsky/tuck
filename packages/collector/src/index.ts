@@ -1,6 +1,7 @@
 import type {
   RawIngestionPayload,
   SyncKind,
+  SyncPlanConnectionStatus,
   SyncPlanProviderStatus,
   SyncPlanResponse,
 } from '@famfin/shared'
@@ -21,6 +22,7 @@ export interface KeychainConfigStatus {
 
 export interface SyncProgressEvent {
   provider: RawIngestionProvider
+  connectionId?: string
   stage:
     | 'planning'
     | 'opening_browser'
@@ -35,6 +37,9 @@ export interface SyncProgressEvent {
 
 export interface RunSyncOptions {
   provider: RawIngestionProvider
+  connectionId?: string
+  secretKey?: string
+  sessionProfileKey?: string
   mode?: 'auto' | 'backfill' | 'incremental' | 'fixture'
   startDate?: string
   futureMonthsToScrape?: number
@@ -47,6 +52,7 @@ export interface RunSyncOptions {
 export interface RunSyncResult {
   status: 'dry-run' | 'ingested' | 'duplicate'
   provider: RawIngestionProvider
+  connectionId?: string
   syncKind: SyncKind
   startDate: string
   batchId: string
@@ -58,6 +64,7 @@ export interface RunSyncResult {
 
 export interface BrowserSessionStatus {
   provider: RawIngestionProvider
+  profileKey?: string
   profileDir: string
   exists: boolean
 }
@@ -73,21 +80,37 @@ export interface CollectorApi {
   saveProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
+    secretKey?: string,
   ) => Promise<void>
   testProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
   ) => Promise<TestCredentialsResult>
-  deleteProviderCredentials: (provider: RawIngestionProvider) => Promise<void>
+  deleteProviderCredentials: (
+    provider: RawIngestionProvider,
+    secretKey?: string,
+  ) => Promise<void>
   getBrowserSessionStatus: (
     provider: RawIngestionProvider,
+    sessionProfileKey?: string,
   ) => Promise<BrowserSessionStatus>
-  resetBrowserSession: (provider: RawIngestionProvider) => Promise<void>
-  fetchSyncPlan: (provider?: RawIngestionProvider) => Promise<SyncPlanResponse>
+  resetBrowserSession: (
+    provider: RawIngestionProvider,
+    sessionProfileKey?: string,
+  ) => Promise<void>
+  fetchSyncPlan: (
+    provider?: RawIngestionProvider,
+    connectionId?: string,
+  ) => Promise<SyncPlanResponse>
   runSync: (options: RunSyncOptions) => Promise<RunSyncResult>
 }
 
-export type { SyncPlanProviderStatus, SyncPlanResponse, SyncKind }
+export type {
+  SyncPlanConnectionStatus,
+  SyncPlanProviderStatus,
+  SyncPlanResponse,
+  SyncKind,
+}
 
 export { resolveBrowserExecutablePath } from './browser.ts'
 export { createCollector } from './collector.ts'
@@ -97,10 +120,13 @@ export {
   DEFAULT_KEYCHAIN_SERVICE,
   InMemorySecretStore,
   MacOsKeychainStore,
+  deleteCredentialsByKey,
   deleteProviderCredentialsFromStore,
   listConfiguredProviders,
+  loadCredentialsByKey,
   loadProviderCredentials,
   providerAccountKey,
+  saveCredentialsByKey,
   saveProviderCredentialsToStore,
 } from './keychain.ts'
 export type {
@@ -111,12 +137,17 @@ export type {
 } from './keychain.ts'
 
 export {
+  assertValidProfileKey,
   assertValidProvider,
+  ensureProfileDir,
   ensureProviderProfileDir,
   getBrowserSessionStatus,
   getDefaultProfileBaseDir,
+  getProfileDir,
+  getProfileSessionStatus,
   getProviderProfileDir,
   resetBrowserSession,
+  resetProfileDir,
 } from './session.ts'
 
 export { ManualHapoalim, PersistentHapoalim } from './hapoalim.ts'

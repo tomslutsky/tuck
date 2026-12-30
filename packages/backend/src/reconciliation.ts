@@ -11,8 +11,10 @@ import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import { toMinorUnits, toOptionalMinorUnits } from './money.ts'
 import {
   categoryRules,
+  connectionAccounts,
   normalizedAccounts,
   normalizedTransactions,
+  providerConnections,
   rawIngestionBatches,
 } from './schema.ts'
 import { defineMutation } from './server.ts'
@@ -134,6 +136,7 @@ export interface IngestRawBankPayloadInput {
   rawPayload: RawIngestionPayload
   transport?: string
   receivedAt?: number
+  connectionId?: string
 }
 
 /**
@@ -158,6 +161,23 @@ export const ingestRawBankPayload = defineMutation(
     if (existingBatch) {
       const status: 'duplicate' | 'conflict' =
         existingBatch.payloadHash === payloadHash ? 'duplicate' : 'conflict'
+      if (status === 'duplicate' && input.connectionId) {
+        ctx.db
+          .update(providerConnections)
+          .set({
+            lastSyncAt: receivedAt,
+            lastSyncStatus: 'ok',
+            lastError: null,
+            updatedAt: Date.now(),
+          })
+          .where(
+            and(
+              eq(providerConnections.id, input.connectionId),
+              eq(providerConnections.householdId, ctx.householdId),
+            ),
+          )
+          .run()
+      }
       return {
         status,
         batchId: existingBatch.batchId,
@@ -181,6 +201,7 @@ export const ingestRawBankPayload = defineMutation(
       .values({
         id: batchRowId,
         householdId: ctx.householdId,
+        connectionId: input.connectionId ?? null,
         batchId: payload.batchId,
         payloadHash,
         payloadKind: 'bank',
@@ -242,10 +263,11 @@ export const ingestRawBankPayload = defineMutation(
             : 'bank')
 
       if (!existingAcct) {
+        const accountRowId = randomUUID()
         ctx.db
           .insert(normalizedAccounts)
           .values({
-            id: randomUUID(),
+            id: accountRowId,
             householdId: ctx.householdId,
             provider,
             accountNumber: snapshot.accountNumber,
@@ -263,8 +285,43 @@ export const ingestRawBankPayload = defineMutation(
             updatedAt: now,
           })
           .run()
+        if (input.connectionId) {
+          ctx.db
+            .insert(connectionAccounts)
+            .values({
+              connectionId: input.connectionId,
+              accountId: accountRowId,
+              lastSeenAt: receivedAt,
+            })
+            .onConflictDoUpdate({
+              target: [
+                connectionAccounts.connectionId,
+                connectionAccounts.accountId,
+              ],
+              set: { lastSeenAt: receivedAt },
+            })
+            .run()
+        }
         accountsUpdated += 1
         continue
+      }
+
+      if (input.connectionId) {
+        ctx.db
+          .insert(connectionAccounts)
+          .values({
+            connectionId: input.connectionId,
+            accountId: existingAcct.id,
+            lastSeenAt: receivedAt,
+          })
+          .onConflictDoUpdate({
+            target: [
+              connectionAccounts.connectionId,
+              connectionAccounts.accountId,
+            ],
+            set: { lastSeenAt: receivedAt },
+          })
+          .run()
       }
 
       const nextEarliest = minDate(
@@ -568,6 +625,24 @@ export const ingestRawBankPayload = defineMutation(
       })
       .where(eq(rawIngestionBatches.id, batchRowId))
       .run()
+
+    if (input.connectionId) {
+      ctx.db
+        .update(providerConnections)
+        .set({
+          lastSyncAt: receivedAt,
+          lastSyncStatus: 'ok',
+          lastError: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(providerConnections.id, input.connectionId),
+            eq(providerConnections.householdId, ctx.householdId),
+          ),
+        )
+        .run()
+    }
 
     return {
       status: 'ingested' as const,

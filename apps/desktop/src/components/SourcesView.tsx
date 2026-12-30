@@ -21,7 +21,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from './ui/dropdown-menu'
-import { useConnection } from '~/lib/hooks'
+import { useConnection, useConnectionStates } from '~/lib/hooks'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import {
   getBridge,
@@ -125,8 +125,11 @@ const RECONCILIATION_META: Record<
 export function SourcesView() {
   const [pickerOpen, setPickerOpen] = useState(false)
   const { configQuery } = useConnection()
+  const { connections: bankConnections } = useConnectionStates()
   const { isRunning } = useSyncActivity()
-  const configured = configQuery.data?.configuredProviders.length ?? 0
+  const configured =
+    bankConnections.filter((c) => c.enabled && c.hasCredentials).length ||
+    (configQuery.data?.configuredProviders.length ?? 0)
   const client = useQueryClient()
   const { data: schedule } = useQuery(scheduleStatusQueryOptions())
   useEffect(

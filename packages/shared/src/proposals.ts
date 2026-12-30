@@ -287,6 +287,7 @@ export const dataSyncTargetItemSchema = z.object({
   targetId: z.string().min(1),
   kind: z.enum(['boi_fx', 'yahoo_prices', 'ibkr', 'bank']),
   provider: rawIngestionProviderSchema.optional(),
+  connectionId: z.string().min(1).optional(),
   label: z.string().min(1),
   lastSyncAt: z.string().optional(),
   detail: z.string().optional(),

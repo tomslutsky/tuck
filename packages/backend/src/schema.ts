@@ -15,6 +15,43 @@ export const households = sqliteTable('households', {
   updatedAt: integer('updated_at').notNull(),
 })
 
+export const providerConnections = sqliteTable(
+  'provider_connections',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(), // RAW_INGESTION_PROVIDERS | 'ibkr'
+    label: text('label').notNull().default(''),
+    /** Key name in OS Keychain / SecretStore; actual secret is NEVER stored in SQLite. */
+    secretKey: text('secret_key').notNull(),
+    /** Optional browser profile directory key (e.g. 'hapoalim' or 'hapoalim-<id>'). */
+    sessionProfileKey: text('session_profile_key'),
+    manualLogin: integer('manual_login', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    /** Provider-specific config JSON (e.g. {"flexQueryId":"..."} for IBKR). */
+    configJson: text('config_json'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    lastSyncAt: integer('last_sync_at'),
+    lastSyncStatus: text('last_sync_status'), // 'ok' | 'error' | 'running'
+    lastError: text('last_error'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uidx_provider_connections_secret_key').on(table.secretKey),
+    uniqueIndex('uidx_provider_connections_session_profile_key').on(
+      table.sessionProfileKey,
+    ),
+    index('idx_provider_connections_household_provider').on(
+      table.householdId,
+      table.provider,
+    ),
+  ],
+)
+
 export const rawIngestionBatches = sqliteTable(
   'raw_ingestion_batches',
   {
@@ -22,6 +59,10 @@ export const rawIngestionBatches = sqliteTable(
     householdId: text('household_id')
       .notNull()
       .references(() => households.id, { onDelete: 'cascade' }),
+    connectionId: text('connection_id').references(
+      () => providerConnections.id,
+      { onDelete: 'set null' },
+    ),
     batchId: text('batch_id').notNull(),
     payloadHash: text('payload_hash').notNull(),
     payloadKind: text('payload_kind').notNull().default('bank'), // 'bank' | 'brokerage' | 'equity'
@@ -52,6 +93,11 @@ export const rawIngestionBatches = sqliteTable(
     ),
     index('idx_batches_household_received').on(
       table.householdId,
+      table.receivedAt,
+    ),
+    index('idx_batches_household_connection_received').on(
+      table.householdId,
+      table.connectionId,
       table.receivedAt,
     ),
   ],
@@ -91,6 +137,23 @@ export const normalizedAccounts = sqliteTable(
       table.accountNumber,
     ),
     index('idx_accounts_household').on(table.householdId),
+  ],
+)
+
+export const connectionAccounts = sqliteTable(
+  'connection_accounts',
+  {
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => providerConnections.id, { onDelete: 'cascade' }),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => normalizedAccounts.id, { onDelete: 'cascade' }),
+    lastSeenAt: integer('last_seen_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.connectionId, table.accountId] }),
+    index('idx_connection_accounts_account').on(table.accountId),
   ],
 )
 
@@ -440,30 +503,6 @@ export const equityVestingTranches = sqliteTable(
     ),
     index('idx_tranches_household').on(table.householdId),
     index('idx_tranches_grant_row').on(table.grantRowId),
-  ],
-)
-
-export const ibkrConnections = sqliteTable(
-  'ibkr_connections',
-  {
-    id: text('id').primaryKey(),
-    householdId: text('household_id')
-      .notNull()
-      .references(() => households.id, { onDelete: 'cascade' }),
-    label: text('label').notNull(),
-    flexQueryId: text('flex_query_id').notNull(),
-    /** Key name in OS Keychain / SecretStore; actual token is NEVER stored in SQLite. */
-    secretKey: text('secret_key').notNull(),
-    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-    lastSyncAt: integer('last_sync_at'),
-    lastSyncStatus: text('last_sync_status'), // 'ok' | 'error' | 'running'
-    lastError: text('last_error'),
-    createdAt: integer('created_at').notNull(),
-    updatedAt: integer('updated_at').notNull(),
-  },
-  (table) => [
-    index('idx_ibkr_household').on(table.householdId),
-    index('idx_ibkr_enabled').on(table.enabled),
   ],
 )
 

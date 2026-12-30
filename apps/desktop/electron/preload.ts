@@ -33,11 +33,13 @@ const famfinBridge: FamFinBridge = {
   saveProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
+    connectionId?: string,
   ) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.saveProviderCredentials,
       provider,
       credentials,
+      connectionId,
     ),
   testProviderCredentials: (
     provider: RawIngestionProvider,
@@ -48,19 +50,42 @@ const famfinBridge: FamFinBridge = {
       provider,
       credentials,
     ),
-  deleteProviderCredentials: (provider: RawIngestionProvider) =>
-    ipcRenderer.invoke(IPC_CHANNELS.deleteProviderCredentials, provider),
-  getBrowserSessionStatus: (provider: RawIngestionProvider) =>
-    ipcRenderer.invoke(IPC_CHANNELS.getBrowserSessionStatus, provider),
-  resetBrowserSession: (provider: RawIngestionProvider) =>
-    ipcRenderer.invoke(IPC_CHANNELS.resetBrowserSession, provider),
+  deleteProviderCredentials: (
+    provider: RawIngestionProvider,
+    connectionId?: string,
+  ) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.deleteProviderCredentials,
+      provider,
+      connectionId,
+    ),
+  deleteConnection: (connectionId: string, deleteData?: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.deleteConnection, connectionId, deleteData),
+  getBrowserSessionStatus: (
+    provider: RawIngestionProvider,
+    connectionId?: string,
+  ) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.getBrowserSessionStatus,
+      provider,
+      connectionId,
+    ),
+  resetBrowserSession: (
+    provider: RawIngestionProvider,
+    connectionId?: string,
+  ) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.resetBrowserSession,
+      provider,
+      connectionId,
+    ),
   getBrowserStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getBrowserStatus),
   pickBrowserExecutable: () =>
     ipcRenderer.invoke(IPC_CHANNELS.pickBrowserExecutable),
   resetBrowserExecutable: () =>
     ipcRenderer.invoke(IPC_CHANNELS.resetBrowserExecutable),
-  fetchSyncPlan: (provider?: RawIngestionProvider) =>
-    ipcRenderer.invoke(IPC_CHANNELS.fetchSyncPlan, provider),
+  fetchSyncPlan: (provider?: RawIngestionProvider, connectionId?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.fetchSyncPlan, provider, connectionId),
   runSync: (options: RendererRunSyncOptions) =>
     ipcRenderer.invoke(IPC_CHANNELS.runSync, options),
   onSyncProgress: (cb: (event: SyncProgressEvent) => void) => {

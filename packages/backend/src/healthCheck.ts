@@ -2,8 +2,9 @@ import { normalizeProviderCurrency } from '@famfin/shared'
 import { and, eq, gte, lt } from 'drizzle-orm'
 import { getCardSettlementDiscrepancies } from './cardReconciliation.ts'
 import { toIsraelDateKey } from './cashflow.ts'
+import { listConnections } from './connections.ts'
 import { loadFxAndSymbolQuotes } from './fx.ts'
-import { getIbkrConnection, getPortfolioOverview } from './investments.ts'
+import { getPortfolioOverview } from './investments.ts'
 import { listAccounts } from './ledger.ts'
 import { getPensionOverview } from './pension.ts'
 import { normalizedTransactions } from './schema.ts'
@@ -139,7 +140,7 @@ export const getSetupHealthCheck = defineQuery(
 
     const accounts = listAccounts.handler(ctx)
     const portfolio = getPortfolioOverview.handler(ctx)
-    const ibkrConnection = getIbkrConnection.handler(ctx)
+    const connections = listConnections.handler(ctx, { enabledOnly: true })
     const pension = getPensionOverview.handler(ctx)
     const discrepancies = getCardSettlementDiscrepancies.handler(ctx, {
       nowIso: input?.nowIso ?? new Date(nowMs).toISOString(),
@@ -196,8 +197,45 @@ export const getSetupHealthCheck = defineQuery(
     // -----------------------------------------------------------------------
     const staleReasons: Array<string> = []
 
+    const providerCounts = new Map<string, number>()
+    for (const conn of connections) {
+      providerCounts.set(
+        conn.provider,
+        (providerCounts.get(conn.provider) ?? 0) + 1,
+      )
+    }
+
+    const formatConnectionLabel = (provider: string, label: string) => {
+      const base = formatProviderHe(provider)
+      const trimmed = label.trim()
+      if ((providerCounts.get(provider) ?? 0) > 1 && trimmed) {
+        return `${base} · ${trimmed}`
+      }
+      return base
+    }
+
+    const enabledBankConnections = connections.filter(
+      (c) => c.provider !== 'ibkr',
+    )
+    const providersWithConnections = new Set(
+      enabledBankConnections.map((c) => c.provider),
+    )
+
+    for (const conn of enabledBankConnections) {
+      const label = formatConnectionLabel(conn.provider, conn.label)
+      if (conn.lastSyncStatus === 'error') {
+        staleReasons.push(`${label} (הסנכרון האחרון נכשל)`)
+      } else if (conn.lastSyncAt !== null) {
+        const ageDays = daysSinceMs(conn.lastSyncAt, nowMs)
+        if (ageDays > BANK_STALE_DAYS) {
+          staleReasons.push(`${label} (לפני ${ageDays} ימים)`)
+        }
+      }
+    }
+
     const latestSyncByBankProvider = new Map<string, number>()
     for (const acct of accounts) {
+      if (providersWithConnections.has(acct.provider)) continue
       const prev = latestSyncByBankProvider.get(acct.provider)
       if (prev === undefined || acct.lastSuccessfulSyncAt > prev) {
         latestSyncByBankProvider.set(acct.provider, acct.lastSuccessfulSyncAt)
@@ -212,26 +250,42 @@ export const getSetupHealthCheck = defineQuery(
       }
     }
 
+    const ibkrConnections = connections.filter((c) => c.provider === 'ibkr')
     const ibkrAccounts = portfolio.brokerageAccounts.filter(
       (acct) => acct.provider === 'ibkr',
     )
     const hasConnectedIbkr =
-      Boolean(ibkrConnection?.hasToken && ibkrConnection.enabled) ||
-      ibkrAccounts.length > 0
-    if (hasConnectedIbkr) {
+      ibkrConnections.length > 0 || ibkrAccounts.length > 0
+
+    if (ibkrConnections.length > 0) {
+      for (const conn of ibkrConnections) {
+        const label = formatConnectionLabel('ibkr', conn.label)
+        if (conn.lastSyncStatus === 'error') {
+          staleReasons.push(`${label} (הסנכרון האחרון נכשל)`)
+        } else {
+          const latestIbkrSyncAt =
+            conn.lastSyncAt ??
+            (ibkrConnections.length === 1
+              ? Math.max(0, ...ibkrAccounts.map((a) => a.lastSuccessfulSyncAt))
+              : 0)
+          if (latestIbkrSyncAt === 0) {
+            staleReasons.push(`${label} (טרם סונכרן)`)
+          } else {
+            const ageDays = daysSinceMs(latestIbkrSyncAt, nowMs)
+            if (ageDays > IBKR_STALE_DAYS) {
+              staleReasons.push(`${label} (לפני ${ageDays} ימים)`)
+            }
+          }
+        }
+      }
+    } else if (ibkrAccounts.length > 0) {
       const latestIbkrSyncAt = Math.max(
-        ibkrConnection?.lastSyncAt ?? 0,
+        0,
         ...ibkrAccounts.map((acct) => acct.lastSuccessfulSyncAt),
       )
-      if (ibkrConnection?.lastSyncStatus === 'error') {
-        staleReasons.push('Interactive Brokers (הסנכרון האחרון נכשל)')
-      } else if (latestIbkrSyncAt === 0) {
-        staleReasons.push('Interactive Brokers (טרם סונכרן)')
-      } else {
-        const ageDays = daysSinceMs(latestIbkrSyncAt, nowMs)
-        if (ageDays > IBKR_STALE_DAYS) {
-          staleReasons.push(`Interactive Brokers (לפני ${ageDays} ימים)`)
-        }
+      const ageDays = daysSinceMs(latestIbkrSyncAt, nowMs)
+      if (ageDays > IBKR_STALE_DAYS) {
+        staleReasons.push(`Interactive Brokers (לפני ${ageDays} ימים)`)
       }
     }
 
@@ -248,7 +302,10 @@ export const getSetupHealthCheck = defineQuery(
     }
 
     const hasAnySource =
-      latestSyncByBankProvider.size > 0 || hasConnectedIbkr || hasPension
+      enabledBankConnections.length > 0 ||
+      latestSyncByBankProvider.size > 0 ||
+      hasConnectedIbkr ||
+      hasPension
 
     if (staleReasons.length > 0) {
       checks.push({

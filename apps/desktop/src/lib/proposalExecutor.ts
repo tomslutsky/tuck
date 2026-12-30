@@ -38,13 +38,21 @@ async function runDataSyncTargets(
   let failed = 0
   const errors: Array<string> = []
 
-  const bankProviders: Array<RawIngestionProvider> = []
-  const bankTargetIdsByProvider = new Map<RawIngestionProvider, string>()
+  const bankTargets: Array<{
+    targetId: string
+    provider: RawIngestionProvider
+    connectionId?: string
+    label: string
+  }> = []
 
   for (const item of targets) {
     if (item.kind === 'bank' && item.provider) {
-      bankProviders.push(item.provider)
-      bankTargetIdsByProvider.set(item.provider, item.targetId)
+      bankTargets.push({
+        targetId: item.targetId,
+        provider: item.provider,
+        connectionId: item.connectionId,
+        label: item.label,
+      })
       continue
     }
 
@@ -67,7 +75,10 @@ async function runDataSyncTargets(
         )
         succeeded += 1
       } else if (item.kind === 'ibkr') {
-        await trpc.investments.triggerIbkrSync.mutate({ force: true })
+        await trpc.investments.triggerIbkrSync.mutate({
+          force: true,
+          ...(item.connectionId ? { connectionId: item.connectionId } : {}),
+        })
         onSyncItemState?.(item.targetId, 'done', 'סונכרן')
         succeeded += 1
       }
@@ -79,18 +90,31 @@ async function runDataSyncTargets(
     }
   }
 
-  if (bankProviders.length > 0) {
+  if (bankTargets.length > 0) {
     const bridge = window.famfin
     if (!bridge) {
-      for (const provider of bankProviders) {
-        const tid = bankTargetIdsByProvider.get(provider)!
-        onSyncItemState?.(tid, 'error', 'גשר הסנכרון אינו זמין')
+      for (const target of bankTargets) {
+        onSyncItemState?.(target.targetId, 'error', 'גשר הסנכרון אינו זמין')
         failed += 1
       }
       errors.push('גשר הסנכרון המקומי אינו זמין')
     } else {
+      const targetIdByConnectionId = new Map<string, string>()
+      const targetIdByProvider = new Map<RawIngestionProvider, string>()
+      for (const target of bankTargets) {
+        if (target.connectionId) {
+          targetIdByConnectionId.set(target.connectionId, target.targetId)
+        }
+        if (!targetIdByProvider.has(target.provider)) {
+          targetIdByProvider.set(target.provider, target.targetId)
+        }
+      }
+
       const unsub = bridge.onSyncProgress((ev) => {
-        const tid = bankTargetIdsByProvider.get(ev.provider)
+        const tid =
+          (ev.connectionId
+            ? targetIdByConnectionId.get(ev.connectionId)
+            : undefined) ?? targetIdByProvider.get(ev.provider)
         if (!tid) return
         if (ev.stage === 'completed') {
           onSyncItemState?.(tid, 'done', ev.message)
@@ -101,22 +125,26 @@ async function runDataSyncTargets(
         }
       })
       try {
-        for (const provider of bankProviders) {
-          const tid = bankTargetIdsByProvider.get(provider)!
-          onSyncItemState?.(tid, 'running')
+        for (const target of bankTargets) {
+          onSyncItemState?.(target.targetId, 'running')
           try {
-            const res = await bridge.runSync({ provider })
+            const res = await bridge.runSync({
+              provider: target.provider,
+              ...(target.connectionId
+                ? { connectionId: target.connectionId }
+                : {}),
+            })
             const detail =
               res.status === 'duplicate'
                 ? 'עדכני'
                 : `${res.transactionCount} תנועות`
-            onSyncItemState?.(tid, 'done', detail)
+            onSyncItemState?.(target.targetId, 'done', detail)
             succeeded += 1
           } catch (err) {
             const msg = err instanceof Error ? err.message : 'שגיאת סנכרון'
-            onSyncItemState?.(tid, 'error', msg)
+            onSyncItemState?.(target.targetId, 'error', msg)
             failed += 1
-            errors.push(`${provider}: ${msg}`)
+            errors.push(`${target.label}: ${msg}`)
           }
         }
       } finally {

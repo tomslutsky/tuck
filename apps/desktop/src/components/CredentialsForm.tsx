@@ -56,20 +56,40 @@ import {
   getLoginFieldMeta,
   getProviderDisplayName,
 } from '~/lib/format'
+import { backendKeys } from '~/lib/trpc'
 import type { ProviderDescriptor } from '@famfin/collector'
 
 interface CredentialsFormProps {
   provider: ProviderDescriptor
   hasCredentials: boolean
+  connectionId?: string
+  displayNameOverride?: string
+  manualLoginOverride?: boolean
+  onManualLoginChange?: (enabled: boolean) => void
 }
 
 export function CredentialsForm({
   provider,
   hasCredentials,
+  connectionId,
+  displayNameOverride,
+  manualLoginOverride,
+  onManualLoginChange,
 }: CredentialsFormProps) {
   const queryClient = useQueryClient()
   const { getManualLogin, setManualLogin } = useSyncActivity()
-  const manualLogin = getManualLogin(provider.id)
+  const manualLogin =
+    manualLoginOverride !== undefined
+      ? manualLoginOverride
+      : getManualLogin(provider.id)
+
+  const handleManualLoginChange = (checked: boolean) => {
+    if (onManualLoginChange) {
+      onManualLoginChange(checked)
+    } else {
+      setManualLogin(provider.id, checked)
+    }
+  }
 
   const [feedback, setFeedback] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -78,7 +98,11 @@ export function CredentialsForm({
   )
 
   const sessionQuery = useQuery(
-    browserSessionQueryOptions(provider.id, provider.supportsPersistentSession),
+    browserSessionQueryOptions(
+      provider.id,
+      provider.supportsPersistentSession,
+      connectionId,
+    ),
   )
 
   const credentialsSchema = useMemo(() => {
@@ -113,7 +137,11 @@ export function CredentialsForm({
         trimmed,
       )
       setSubmitPhase('saving')
-      await getBridge().saveProviderCredentials(provider.id, trimmed)
+      await getBridge().saveProviderCredentials(
+        provider.id,
+        trimmed,
+        connectionId,
+      )
       return verified
     },
     onSuccess: (res) => {
@@ -126,6 +154,14 @@ export function CredentialsForm({
       void queryClient.invalidateQueries({
         queryKey: companionKeys.configStatus(),
       })
+      void queryClient.invalidateQueries({
+        queryKey: backendKeys.connections,
+      })
+      if (connectionId) {
+        void queryClient.invalidateQueries({
+          queryKey: backendKeys.connection(connectionId),
+        })
+      }
     },
     onError: (err) => {
       setFeedback(null)
@@ -143,7 +179,7 @@ export function CredentialsForm({
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
-      await getBridge().deleteProviderCredentials(provider.id)
+      await getBridge().deleteProviderCredentials(provider.id, connectionId)
     },
     onSuccess: () => {
       setErrorMessage(null)
@@ -151,6 +187,14 @@ export function CredentialsForm({
       void queryClient.invalidateQueries({
         queryKey: companionKeys.configStatus(),
       })
+      void queryClient.invalidateQueries({
+        queryKey: backendKeys.connections,
+      })
+      if (connectionId) {
+        void queryClient.invalidateQueries({
+          queryKey: backendKeys.connection(connectionId),
+        })
+      }
     },
     onError: (err) => {
       setFeedback(null)
@@ -162,13 +206,13 @@ export function CredentialsForm({
 
   const resetSessionMutation = useMutation({
     mutationFn: async () => {
-      await getBridge().resetBrowserSession(provider.id)
+      await getBridge().resetBrowserSession(provider.id, connectionId)
     },
     onSuccess: () => {
       setErrorMessage(null)
       setFeedback('סשן הדפדפן אופס. בסנכרון הבא תידרש הזדהות מחדש.')
       void queryClient.invalidateQueries({
-        queryKey: companionKeys.browserSession(provider.id),
+        queryKey: companionKeys.browserSession(provider.id, connectionId),
       })
     },
     onError: (err) => {
@@ -192,7 +236,8 @@ export function CredentialsForm({
     },
   })
 
-  const displayName = getProviderDisplayName(provider.id, provider.name)
+  const displayName =
+    displayNameOverride || getProviderDisplayName(provider.id, provider.name)
   const isBusy = verifyAndSaveMutation.isPending
 
   return (
@@ -418,9 +463,7 @@ export function CredentialsForm({
                 <Switch
                   aria-label="התחברות ידנית בדפדפן"
                   checked={manualLogin}
-                  onCheckedChange={(checked) =>
-                    setManualLogin(provider.id, checked)
-                  }
+                  onCheckedChange={handleManualLoginChange}
                 />
               </Field>
             )}

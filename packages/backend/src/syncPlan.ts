@@ -6,8 +6,12 @@ import {
   DEFAULT_FUTURE_MONTHS,
   RAW_INGESTION_PROVIDERS,
 } from '@famfin/shared'
-import { and, desc, eq } from 'drizzle-orm'
-import { normalizedAccounts, rawIngestionBatches } from './schema.ts'
+import { and, asc, desc, eq, ne } from 'drizzle-orm'
+import {
+  normalizedAccounts,
+  providerConnections,
+  rawIngestionBatches,
+} from './schema.ts'
 import { defineQuery } from './server.ts'
 import type { RawIngestionProvider } from '@famfin/shared'
 
@@ -47,7 +51,33 @@ function maxDate(a: string | null, b: string | null | undefined) {
 
 export interface ComputeSyncPlanInput {
   providers?: ReadonlyArray<RawIngestionProvider>
+  connectionId?: string
   now?: number
+}
+
+function buildRecommendedSync(
+  provider: string,
+  batchCount: number,
+  lastSuccessfulSyncAt: number | null,
+  now: number,
+) {
+  if (batchCount === 0 || lastSuccessfulSyncAt === null) {
+    return {
+      kind: 'backfill' as const,
+      startDate: subtractMonthsUtc(now, DEFAULT_BACKFILL_MONTHS),
+      futureMonthsToScrape: DEFAULT_FUTURE_MONTHS,
+      overlapDays: 0,
+    }
+  }
+  const overlapDays = CARD_PROVIDERS.has(provider)
+    ? DEFAULT_CARD_OVERLAP_DAYS
+    : DEFAULT_BANK_OVERLAP_DAYS
+  return {
+    kind: 'incremental' as const,
+    startDate: subtractDaysUtc(lastSuccessfulSyncAt, overlapDays),
+    futureMonthsToScrape: DEFAULT_FUTURE_MONTHS,
+    overlapDays,
+  }
 }
 
 export const computeSyncPlan = defineQuery(
@@ -111,25 +141,12 @@ export const computeSyncPlan = defineQuery(
         }
       }
 
-      const recommendedSync =
-        batchCount === 0 || lastSuccessfulSyncAt === null
-          ? {
-              kind: 'backfill' as const,
-              startDate: subtractMonthsUtc(now, DEFAULT_BACKFILL_MONTHS),
-              futureMonthsToScrape: DEFAULT_FUTURE_MONTHS,
-              overlapDays: 0,
-            }
-          : (() => {
-              const overlapDays = CARD_PROVIDERS.has(provider)
-                ? DEFAULT_CARD_OVERLAP_DAYS
-                : DEFAULT_BANK_OVERLAP_DAYS
-              return {
-                kind: 'incremental' as const,
-                startDate: subtractDaysUtc(lastSuccessfulSyncAt, overlapDays),
-                futureMonthsToScrape: DEFAULT_FUTURE_MONTHS,
-                overlapDays,
-              }
-            })()
+      const recommendedSync = buildRecommendedSync(
+        provider,
+        batchCount,
+        lastSuccessfulSyncAt,
+        now,
+      )
 
       providerPlans.push({
         provider,
@@ -141,9 +158,82 @@ export const computeSyncPlan = defineQuery(
       })
     }
 
+    // Per-connection sync plans strictly scoped to connection_id = ?
+    // Never fall back to connection_id IS NULL so newly added spouse logins
+    // always receive a full 12-month backfill.
+    const providerSet = new Set<string>(providers)
+    const connConditions = [
+      eq(providerConnections.householdId, ctx.householdId),
+      ne(providerConnections.provider, 'ibkr'),
+    ]
+    if (input?.connectionId) {
+      connConditions.push(eq(providerConnections.id, input.connectionId))
+    }
+
+    const connRows = ctx.db
+      .select()
+      .from(providerConnections)
+      .where(and(...connConditions))
+      .orderBy(asc(providerConnections.createdAt), asc(providerConnections.id))
+      .all()
+      .filter((row) =>
+        input?.connectionId ? true : providerSet.has(row.provider),
+      )
+
+    const connectionPlans = connRows.map((conn) => {
+      const batches = ctx.db
+        .select()
+        .from(rawIngestionBatches)
+        .where(
+          and(
+            eq(rawIngestionBatches.householdId, ctx.householdId),
+            eq(rawIngestionBatches.connectionId, conn.id),
+          ),
+        )
+        .orderBy(desc(rawIngestionBatches.receivedAt))
+        .all()
+
+      const batchCount = batches.length
+      const lastSuccessfulSyncAt =
+        batchCount > 0 ? batches[0].receivedAt : null
+
+      let earliestCoveredDate: string | null = null
+      let latestCoveredDate: string | null = null
+      for (const batch of batches) {
+        earliestCoveredDate = minDate(
+          earliestCoveredDate,
+          batch.coverageStartDate.slice(0, 10),
+        )
+        latestCoveredDate = maxDate(
+          latestCoveredDate,
+          batch.coverageScrapedAt.slice(0, 10),
+        )
+      }
+
+      const recommendedSync = buildRecommendedSync(
+        conn.provider,
+        batchCount,
+        lastSuccessfulSyncAt,
+        now,
+      )
+
+      return {
+        connectionId: conn.id,
+        provider: conn.provider as RawIngestionProvider,
+        label: conn.label,
+        enabled: conn.enabled,
+        lastSuccessfulSyncAt,
+        earliestCoveredDate,
+        latestCoveredDate,
+        batchCount,
+        recommendedSync,
+      }
+    })
+
     return {
       generatedAt: now,
       providers: providerPlans,
+      connections: connectionPlans,
     }
   },
 )

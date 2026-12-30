@@ -1,8 +1,10 @@
 import { getProviderDisplayName } from '~/lib/format'
+import type { ProviderConnectionDto } from '@famfin/backend'
 import type {
   KeychainConfigStatus,
   ProviderDescriptor,
   RawIngestionProvider,
+  SyncPlanConnectionStatus,
   SyncPlanProviderStatus,
 } from '@famfin/collector'
 
@@ -49,6 +51,98 @@ export interface ProviderState {
   isActive: boolean
   /** Can a real (non-fixture) sync be launched right now. */
   canSync: boolean
+}
+
+export interface ConnectionState {
+  connection: ProviderConnectionDto
+  provider: ProviderDescriptor
+  /** Disambiguated display name (e.g. "כאל · בת זוג" when label is set or >1 login). */
+  displayName: string
+  baseProviderName: string
+  kind: ProviderKind
+  plan: SyncPlanConnectionStatus | undefined
+  hasCredentials: boolean
+  manualLogin: boolean
+  enabled: boolean
+  /** Can a real (non-fixture) sync be launched right now. */
+  canSync: boolean
+}
+
+export function formatConnectionDisplayName(
+  providerId: RawIngestionProvider,
+  providerName: string | undefined,
+  label: string,
+  indexForProvider: number,
+  totalForProvider: number,
+) {
+  const base = getProviderDisplayName(providerId, providerName)
+  const trimmed = label.trim()
+  if (trimmed) {
+    return `${base} · ${trimmed}`
+  }
+  if (totalForProvider > 1) {
+    return `${base} #${indexForProvider + 1}`
+  }
+  return base
+}
+
+export function buildConnectionStates({
+  connections,
+  providers,
+  connectionPlans,
+}: {
+  connections: Array<ProviderConnectionDto>
+  providers: Array<ProviderDescriptor>
+  connectionPlans: Array<SyncPlanConnectionStatus> | undefined
+}): Array<ConnectionState> {
+  const descriptorById = new Map(providers.map((p) => [p.id, p] as const))
+  const planByConnId = new Map(
+    (connectionPlans ?? []).map((p) => [p.connectionId, p] as const),
+  )
+
+  const bankConns = connections.filter((c) => c.provider !== 'ibkr')
+  const countByProvider = new Map<string, number>()
+  for (const conn of bankConns) {
+    countByProvider.set(
+      conn.provider,
+      (countByProvider.get(conn.provider) ?? 0) + 1,
+    )
+  }
+
+  const seenByProvider = new Map<string, number>()
+  const result: Array<ConnectionState> = []
+  for (const conn of bankConns) {
+    const providerId = conn.provider as RawIngestionProvider
+    const descriptor = descriptorById.get(providerId)
+    if (!descriptor) continue
+    const idx = seenByProvider.get(conn.provider) ?? 0
+    seenByProvider.set(conn.provider, idx + 1)
+    const total = countByProvider.get(conn.provider) ?? 1
+
+    const manualLogin = descriptor.supportsManualLogin
+      ? conn.manualLogin
+      : false
+
+    result.push({
+      connection: conn,
+      provider: descriptor,
+      baseProviderName: getProviderDisplayName(providerId, descriptor.name),
+      displayName: formatConnectionDisplayName(
+        providerId,
+        descriptor.name,
+        conn.label,
+        idx,
+        total,
+      ),
+      kind: getProviderKind(providerId),
+      plan: planByConnId.get(conn.id),
+      hasCredentials: conn.hasCredentials,
+      manualLogin,
+      enabled: conn.enabled,
+      canSync: conn.enabled && (conn.hasCredentials || manualLogin),
+    })
+  }
+  return result
 }
 
 export function buildProviderStates({

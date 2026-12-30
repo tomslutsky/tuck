@@ -238,11 +238,11 @@ export function providerAccountKey(provider: RawIngestionProvider) {
   return `provider:${provider}`
 }
 
-export async function loadProviderCredentials(
+export async function loadCredentialsByKey(
   store: SecretStore,
-  provider: RawIngestionProvider,
+  key: string,
 ) {
-  const raw = await store.get(providerAccountKey(provider))
+  const raw = await store.get(key)
   if (!raw) return null
   try {
     const parsed: unknown = JSON.parse(raw)
@@ -250,9 +250,9 @@ export async function loadProviderCredentials(
       return null
     }
     const result: Record<string, string> = {}
-    for (const [key, value] of Object.entries(parsed)) {
+    for (const [k, value] of Object.entries(parsed)) {
       if (typeof value === 'string') {
-        result[key] = value
+        result[k] = value
       }
     }
     return result
@@ -261,19 +261,41 @@ export async function loadProviderCredentials(
   }
 }
 
+export async function saveCredentialsByKey(
+  store: SecretStore,
+  key: string,
+  credentials: Record<string, string>,
+) {
+  await store.set(key, JSON.stringify(credentials))
+}
+
+export async function deleteCredentialsByKey(
+  store: SecretStore,
+  key: string,
+) {
+  await store.delete(key)
+}
+
+export async function loadProviderCredentials(
+  store: SecretStore,
+  provider: RawIngestionProvider,
+) {
+  return loadCredentialsByKey(store, providerAccountKey(provider))
+}
+
 export async function saveProviderCredentialsToStore(
   store: SecretStore,
   provider: RawIngestionProvider,
   credentials: Record<string, string>,
 ) {
-  await store.set(providerAccountKey(provider), JSON.stringify(credentials))
+  await saveCredentialsByKey(store, providerAccountKey(provider), credentials)
 }
 
 export async function deleteProviderCredentialsFromStore(
   store: SecretStore,
   provider: RawIngestionProvider,
 ) {
-  await store.delete(providerAccountKey(provider))
+  await deleteCredentialsByKey(store, providerAccountKey(provider))
 }
 
 export async function listConfiguredProviders(

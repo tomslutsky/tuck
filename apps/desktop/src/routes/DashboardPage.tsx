@@ -33,9 +33,9 @@ import { Skeleton } from '~/components/ui/skeleton'
 import { Spinner } from '~/components/ui/spinner'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import { formatRelativeTime, getStageLabel } from '~/lib/format'
-import { useProviderStates } from '~/lib/hooks'
+import { useConnectionStates } from '~/lib/hooks'
 import { FEATURED_PROVIDER } from '~/lib/providers'
-import type { ProviderState } from '~/lib/providers'
+import type { ConnectionState } from '~/lib/providers'
 
 export function DashboardPage({
   pickerOpen,
@@ -44,22 +44,30 @@ export function DashboardPage({
   pickerOpen: boolean
   setPickerOpen: (value: boolean) => void
 }) {
-  const { states, providersQuery, syncPlanQuery, isLoading } =
-    useProviderStates()
+  const {
+    connections,
+    providers,
+    providersQuery,
+    syncPlanQuery,
+    isLoading,
+  } = useConnectionStates()
 
-  const activeProviders = useMemo(
+  const sortedConnections = useMemo(
     () =>
-      states
-        .filter((item) => item.isActive)
-        .sort((a, b) => {
-          if (a.provider.id === FEATURED_PROVIDER) return -1
-          if (b.provider.id === FEATURED_PROVIDER) return 1
-          return (
-            (b.plan?.lastSuccessfulSyncAt ?? 0) -
-            (a.plan?.lastSuccessfulSyncAt ?? 0)
-          )
-        }),
-    [states],
+      [...connections].sort((a, b) => {
+        if (a.enabled !== b.enabled) return a.enabled ? -1 : 1
+        if (a.provider.id === FEATURED_PROVIDER && b.provider.id !== FEATURED_PROVIDER) {
+          return -1
+        }
+        if (b.provider.id === FEATURED_PROVIDER && a.provider.id !== FEATURED_PROVIDER) {
+          return 1
+        }
+        const aSync = a.plan?.lastSuccessfulSyncAt ?? a.connection.lastSyncAt ?? 0
+        const bSync = b.plan?.lastSuccessfulSyncAt ?? b.connection.lastSyncAt ?? 0
+        if (aSync !== bSync) return bSync - aSync
+        return a.connection.createdAt - b.connection.createdAt
+      }),
+    [connections],
   )
 
   return (
@@ -95,13 +103,13 @@ export function DashboardPage({
             <Skeleton className="h-14 w-full rounded-lg" />
           </div>
         </Card>
-      ) : activeProviders.length === 0 ? null : (
+      ) : sortedConnections.length === 0 ? null : (
         <Card className="py-1">
           <ItemGroup className="gap-0">
-            {activeProviders.map((item, index) => (
-              <Fragment key={item.provider.id}>
+            {sortedConnections.map((item, index) => (
+              <Fragment key={item.connection.id}>
                 {index > 0 && <ItemSeparator className="my-0" />}
-                <ProviderRow item={item} />
+                <ConnectionRow item={item} />
               </Fragment>
             ))}
           </ItemGroup>
@@ -111,25 +119,34 @@ export function DashboardPage({
       <AddProviderDialog
         open={pickerOpen}
         onOpenChange={setPickerOpen}
-        providers={states}
+        providers={providers}
+        existingConnections={connections}
       />
     </div>
   )
 }
 
-function ProviderRow({ item }: { item: ProviderState }) {
+function ConnectionRow({ item }: { item: ConnectionState }) {
   const { active, isRunning, triggerSync } = useSyncActivity()
-  const isThisRunning = active?.provider === item.provider.id
+  const isThisRunning =
+    active?.connectionId === item.connection.id ||
+    (!active?.connectionId && active?.provider === item.provider.id)
+  const lastSyncAt =
+    item.plan?.lastSuccessfulSyncAt ?? item.connection.lastSyncAt
 
   const statusLine = isThisRunning
     ? active.stage
       ? getStageLabel(active.stage, { fixture: active.mode === 'fixture' })
       : 'מתחיל סנכרון…'
-    : item.plan?.lastSuccessfulSyncAt
-      ? `סונכרן ${formatRelativeTime(item.plan.lastSuccessfulSyncAt)}`
-      : item.canSync
-        ? 'מוכן לסנכרון ראשון'
-        : 'נדרשים פרטי התחברות כדי לסנכרן'
+    : !item.enabled
+      ? 'החיבור מושבת ולא משתתף בסנכרון אוטומטי'
+      : item.connection.lastSyncStatus === 'error'
+        ? 'הסנכרון האחרון נכשל'
+        : lastSyncAt
+          ? `סונכרן ${formatRelativeTime(lastSyncAt)}`
+          : item.canSync
+            ? 'מוכן לסנכרון ראשון'
+            : 'נדרשים פרטי התחברות כדי לסנכרן'
 
   return (
     <Item className="flex-wrap rounded-none px-4 py-3.5">
@@ -138,11 +155,15 @@ function ProviderRow({ item }: { item: ProviderState }) {
       <ItemContent>
         <ItemTitle>
           <span>{item.displayName}</span>
-          {!item.hasCredentials && item.manualLogin && (
+          {!item.enabled && <Badge variant="secondary">מושבת</Badge>}
+          {item.enabled && !item.hasCredentials && item.manualLogin && (
             <Badge variant="secondary">התחברות ידנית</Badge>
           )}
-          {!item.hasCredentials && !item.manualLogin && (
+          {item.enabled && !item.hasCredentials && !item.manualLogin && (
             <Badge variant="warning">ללא פרטי התחברות</Badge>
+          )}
+          {item.enabled && item.connection.lastSyncStatus === 'error' && (
+            <Badge variant="destructive">שגיאה</Badge>
           )}
         </ItemTitle>
         <ItemDescription>{statusLine}</ItemDescription>
@@ -154,7 +175,13 @@ function ProviderRow({ item }: { item: ProviderState }) {
             size="sm"
             disabled={isRunning}
             onClick={() =>
-              triggerSync({ provider: item.provider.id, mode: 'auto' })
+              triggerSync({
+                provider: item.provider.id,
+                connectionId: item.connection.id,
+                displayLabel: item.displayName,
+                manualLogin: item.manualLogin,
+                mode: 'auto',
+              })
             }
           >
             {isThisRunning ? (
@@ -171,8 +198,8 @@ function ProviderRow({ item }: { item: ProviderState }) {
             nativeButton={false}
             render={
               <Link
-                to="/providers/$providerId"
-                params={{ providerId: item.provider.id }}
+                to="/connections/$connectionId"
+                params={{ connectionId: item.connection.id }}
               />
             }
           >
@@ -197,7 +224,13 @@ function ProviderRow({ item }: { item: ProviderState }) {
               <DropdownMenuItem
                 disabled={!item.canSync || isRunning}
                 onClick={() =>
-                  triggerSync({ provider: item.provider.id, mode: 'backfill' })
+                  triggerSync({
+                    provider: item.provider.id,
+                    connectionId: item.connection.id,
+                    displayLabel: item.displayName,
+                    manualLogin: item.manualLogin,
+                    mode: 'backfill',
+                  })
                 }
               >
                 <History aria-hidden />
@@ -206,8 +239,8 @@ function ProviderRow({ item }: { item: ProviderState }) {
               <DropdownMenuItem
                 render={
                   <Link
-                    to="/providers/$providerId"
-                    params={{ providerId: item.provider.id }}
+                    to="/connections/$connectionId"
+                    params={{ connectionId: item.connection.id }}
                   />
                 }
               >

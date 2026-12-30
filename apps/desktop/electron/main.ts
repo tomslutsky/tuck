@@ -5,15 +5,22 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import {
+  bootstrapLegacyKeychainConnections,
   createLocalBackend,
+  deleteConnection,
   exportDatabaseBackup,
+  getConnection,
   listAutoBackups,
+  listConnections,
+  listIbkrConnectionRecords,
   resolveFamFinDataDir,
+  updateConnectionSyncState,
   validateBackupFile,
 } from '@famfin/backend'
 import {
   MacOsKeychainStore,
   createCollector,
+  resetProfileDir,
   resolveBrowserExecutablePath,
 } from '@famfin/collector'
 import {
@@ -437,6 +444,11 @@ function getLocalBackend() {
       migrationsFolder,
       secretStore,
     })
+    void bootstrapLegacyKeychainConnections(localBackendInstance).catch(
+      (err) => {
+        crashLogger.logError('bootstrapLegacyKeychainConnections', err)
+      },
+    )
     disposeTrpcIpc = registerTrpcIpcHandler({
       router: localBackendInstance.router,
       createContext: () => localBackendInstance!.createContext(),
@@ -446,6 +458,43 @@ function getLocalBackend() {
   return localBackendInstance
 }
 
+function resolveConnectionTarget(
+  provider: RawIngestionProvider,
+  connectionId?: string,
+) {
+  const backend = getLocalBackend()
+  if (connectionId) {
+    const conn = backend.runQuery(getConnection, { connectionId })
+    if (!conn) {
+      throw new Error('החיבור המבוקש לא נמצא.')
+    }
+    return {
+      connectionId: conn.id,
+      provider: conn.provider as RawIngestionProvider,
+      secretKey: conn.secretKey,
+      sessionProfileKey: conn.sessionProfileKey ?? undefined,
+    }
+  }
+
+  const matches = backend.runQuery(listConnections, { provider })
+  if (matches.length === 1) {
+    const conn = matches[0]
+    return {
+      connectionId: conn.id,
+      provider: conn.provider as RawIngestionProvider,
+      secretKey: conn.secretKey,
+      sessionProfileKey: conn.sessionProfileKey ?? undefined,
+    }
+  }
+
+  return {
+    connectionId: undefined,
+    provider,
+    secretKey: undefined,
+    sessionProfileKey: provider === 'hapoalim' ? 'hapoalim' : undefined,
+  }
+}
+
 function getCollector() {
   if (!collectorInstance) {
     collectorInstance = createCollector({
@@ -453,12 +502,18 @@ function getCollector() {
       getBrowserExecutablePath: () =>
         resolveBrowserExecutablePath({ customPath: loadCustomBrowserPath() }),
       localSyncTarget: {
-        computeSyncPlan: (provider) =>
+        computeSyncPlan: (provider, connectionId) =>
           getLocalBackend()
             .createCaller()
-            .sync.computePlan(provider ? { provider } : undefined),
-        ingestBankBatch: (payload) =>
-          getLocalBackend().createCaller().sync.ingestBankBatch(payload),
+            .sync.computePlan(
+              provider || connectionId ? { provider, connectionId } : undefined,
+            ),
+        ingestBankBatch: (payload, connectionId) =>
+          getLocalBackend()
+            .createCaller()
+            .sync.ingestBankBatch(
+              connectionId ? { payload, connectionId } : payload,
+            ),
       },
     })
   }
@@ -477,12 +532,56 @@ function getScheduler() {
   if (!schedulerInstance) {
     schedulerInstance = createCompanionScheduler({
       getCollector,
+      getConnectionsToSync: async () => {
+        const backend = getLocalBackend()
+        await bootstrapLegacyKeychainConnections(backend).catch(() => {})
+        const accounts = new Set(await secretStore.listAccounts())
+        const enabledConns = backend.runQuery(listConnections, {
+          enabledOnly: true,
+        })
+        return enabledConns
+          .filter(
+            (conn) =>
+              conn.provider !== 'ibkr' && accounts.has(conn.secretKey),
+          )
+          .map((conn) => ({
+            connectionId: conn.id,
+            provider: conn.provider as RawIngestionProvider,
+            secretKey: conn.secretKey,
+            sessionProfileKey: conn.sessionProfileKey ?? undefined,
+            label: conn.label || undefined,
+          }))
+      },
+      onConnectionSyncState: (connectionId, status, lastError) => {
+        try {
+          getLocalBackend().runMutation(updateConnectionSyncState, {
+            connectionId,
+            status,
+            lastError: lastError ?? null,
+          })
+        } catch {
+          // Best-effort status update.
+        }
+      },
       onPostBankSync: async () => {
-        const caller = getLocalBackend().createCaller()
+        const backend = getLocalBackend()
+        const caller = backend.createCaller()
+        const ibkrConns = backend
+          .runQuery(listIbkrConnectionRecords)
+          .filter((c) => c.enabled)
+        const ibkrTasks =
+          ibkrConns.length > 0
+            ? ibkrConns.map((c) =>
+                caller.investments.triggerIbkrSync({
+                  force: false,
+                  connectionId: c.id,
+                }),
+              )
+            : [caller.investments.triggerIbkrSync({ force: false })]
         await Promise.allSettled([
           caller.fx.syncBoiRates(),
           caller.fx.syncSymbolPrices(),
-          caller.investments.triggerIbkrSync({ force: false }),
+          ...ibkrTasks,
         ])
         const relayStatus = await relayPublisher.getStatus()
         if (relayStatus.configured && relayStatus.autoPublish) {
@@ -572,9 +671,15 @@ function registerIpcHandlers() {
       event,
       provider: RawIngestionProvider,
       credentials: Record<string, string>,
+      connectionId?: string,
     ) => {
       assertAuthorizedSender(event)
-      await getCollector().saveProviderCredentials(provider, credentials)
+      const target = resolveConnectionTarget(provider, connectionId)
+      await getCollector().saveProviderCredentials(
+        target.provider,
+        credentials,
+        target.secretKey,
+      )
     },
   )
 
@@ -592,25 +697,53 @@ function registerIpcHandlers() {
 
   ipcMain.handle(
     IPC_CHANNELS.deleteProviderCredentials,
-    async (event, provider: RawIngestionProvider) => {
+    async (event, provider: RawIngestionProvider, connectionId?: string) => {
       assertAuthorizedSender(event)
-      await getCollector().deleteProviderCredentials(provider)
+      const target = resolveConnectionTarget(provider, connectionId)
+      await getCollector().deleteProviderCredentials(
+        target.provider,
+        target.secretKey,
+      )
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.deleteConnection,
+    async (event, connectionId: string, deleteData?: boolean) => {
+      assertAuthorizedSender(event)
+      return await deleteConnection(
+        getLocalBackend(),
+        { connectionId, deleteData },
+        {
+          onResetSession: async (profileKey) => {
+            await resetProfileDir(profileKey)
+          },
+        },
+      )
     },
   )
 
   ipcMain.handle(
     IPC_CHANNELS.getBrowserSessionStatus,
-    async (event, provider: RawIngestionProvider) => {
+    async (event, provider: RawIngestionProvider, connectionId?: string) => {
       assertAuthorizedSender(event)
-      return await getCollector().getBrowserSessionStatus(provider)
+      const target = resolveConnectionTarget(provider, connectionId)
+      return await getCollector().getBrowserSessionStatus(
+        target.provider,
+        target.sessionProfileKey,
+      )
     },
   )
 
   ipcMain.handle(
     IPC_CHANNELS.resetBrowserSession,
-    async (event, provider: RawIngestionProvider) => {
+    async (event, provider: RawIngestionProvider, connectionId?: string) => {
       assertAuthorizedSender(event)
-      await getCollector().resetBrowserSession(provider)
+      const target = resolveConnectionTarget(provider, connectionId)
+      await getCollector().resetBrowserSession(
+        target.provider,
+        target.sessionProfileKey,
+      )
     },
   )
 
@@ -647,9 +780,9 @@ function registerIpcHandlers() {
 
   ipcMain.handle(
     IPC_CHANNELS.fetchSyncPlan,
-    async (event, provider?: RawIngestionProvider) => {
+    async (event, provider?: RawIngestionProvider, connectionId?: string) => {
       assertAuthorizedSender(event)
-      return await getCollector().fetchSyncPlan(provider)
+      return await getCollector().fetchSyncPlan(provider, connectionId)
     },
   )
 
@@ -659,15 +792,49 @@ function registerIpcHandlers() {
       assertAuthorizedSender(event)
       const collector = getCollector()
       const scheduler = getScheduler()
+      const target = resolveConnectionTarget(
+        options.provider,
+        options.connectionId,
+      )
       return await scheduler.runWithSyncLock(async () => {
-        return await collector.runSync({
-          ...options,
-          onProgress: (progressEvent: SyncProgressEvent) => {
-            if (!event.sender.isDestroyed()) {
-              event.sender.send(IPC_CHANNELS.syncProgress, progressEvent)
+        if (target.connectionId) {
+          try {
+            getLocalBackend().runMutation(updateConnectionSyncState, {
+              connectionId: target.connectionId,
+              status: 'running',
+            })
+          } catch {
+            // Best-effort status update.
+          }
+        }
+        try {
+          return await collector.runSync({
+            ...options,
+            provider: target.provider,
+            connectionId: target.connectionId,
+            secretKey: target.secretKey,
+            sessionProfileKey: target.sessionProfileKey,
+            onProgress: (progressEvent: SyncProgressEvent) => {
+              if (!event.sender.isDestroyed()) {
+                event.sender.send(IPC_CHANNELS.syncProgress, progressEvent)
+              }
+            },
+          })
+        } catch (err) {
+          if (target.connectionId) {
+            try {
+              getLocalBackend().runMutation(updateConnectionSyncState, {
+                connectionId: target.connectionId,
+                status: 'error',
+                lastError:
+                  err instanceof Error ? err.message : 'Unexpected sync error',
+              })
+            } catch {
+              // Best-effort status update.
             }
-          },
-        })
+          }
+          throw err
+        }
       })
     },
   )

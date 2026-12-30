@@ -29,6 +29,7 @@ import type {
   NetWealthInput,
   PensionOverviewDto,
   PlanningProfileDto,
+  ProviderConnectionDto,
   ScenarioComparisonDto,
   ScenarioDto,
   SetupHealthCheckDto,
@@ -241,6 +242,9 @@ export const backendKeys = {
     ['backend', 'assistantThread', threadId] as const,
   visitDiff: ['backend', 'visitDiff'] as const,
   dataSources: ['backend', 'dataSources'] as const,
+  connections: ['backend', 'connections'] as const,
+  connection: (connectionId: string) =>
+    ['backend', 'connection', connectionId] as const,
   setupHealthCheck: ['backend', 'setupHealthCheck'] as const,
 }
 
@@ -868,5 +872,54 @@ export function useSetupHealthCheck() {
     queryKey: backendKeys.setupHealthCheck,
     queryFn: () => trpc.healthCheck.get.query(),
     staleTime: Infinity,
+  })
+}
+
+export function useProviderConnections(input?: {
+  provider?: string
+  enabledOnly?: boolean
+}) {
+  return useQuery<Array<ProviderConnectionDto>>({
+    queryKey: input
+      ? [...backendKeys.connections, input]
+      : backendKeys.connections,
+    queryFn: () => trpc.connections.list.query(input),
+    staleTime: Infinity,
+  })
+}
+
+export function useProviderConnection(connectionId: string) {
+  return useQuery<ProviderConnectionDto | null>({
+    queryKey: backendKeys.connection(connectionId),
+    queryFn: () => trpc.connections.get.query({ connectionId }),
+    staleTime: Infinity,
+    enabled: connectionId.length > 0,
+  })
+}
+
+export function useCreateConnection() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.connections.create.mutate>[0],
+    ) => trpc.connections.create.mutate(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: backendKeys.connections })
+    },
+  })
+}
+
+export function useUpdateConnection() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.connections.update.mutate>[0],
+    ) => trpc.connections.update.mutate(input),
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: backendKeys.connections })
+      void queryClient.invalidateQueries({
+        queryKey: backendKeys.connection(updated.id),
+      })
+    },
   })
 }

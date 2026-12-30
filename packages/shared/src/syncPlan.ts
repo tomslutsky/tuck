@@ -22,9 +22,31 @@ export type SyncPlanProviderStatus = z.infer<
   typeof syncPlanProviderStatusSchema
 >
 
+export const syncPlanConnectionStatusSchema = z.object({
+  connectionId: z.string().min(1),
+  provider: rawIngestionProviderSchema,
+  label: z.string(),
+  enabled: z.boolean(),
+  lastSuccessfulSyncAt: z.number().nullable(),
+  earliestCoveredDate: z.iso.date().nullable(),
+  latestCoveredDate: z.iso.date().nullable(),
+  batchCount: z.number().int().min(0),
+  recommendedSync: z.object({
+    kind: z.enum(['backfill', 'incremental']),
+    startDate: z.iso.date(),
+    futureMonthsToScrape: z.number().int().min(0).max(24),
+    overlapDays: z.number().int().min(0),
+  }),
+})
+
+export type SyncPlanConnectionStatus = z.infer<
+  typeof syncPlanConnectionStatusSchema
+>
+
 export const syncPlanResponseSchema = z.object({
   generatedAt: z.number(),
   providers: z.array(syncPlanProviderStatusSchema),
+  connections: z.array(syncPlanConnectionStatusSchema).optional(),
 })
 
 export type SyncPlanResponse = z.infer<typeof syncPlanResponseSchema>

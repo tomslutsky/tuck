@@ -88,6 +88,7 @@ export const IPC_CHANNELS = {
   resetBrowserExecutable: 'collector:resetBrowserExecutable',
   fetchSyncPlan: 'collector:fetchSyncPlan',
   runSync: 'collector:runSync',
+  deleteConnection: 'collector:deleteConnection',
   syncProgress: 'collector:syncProgress',
   getScheduleStatus: 'collector:getScheduleStatus',
   updateScheduleConfig: 'collector:updateScheduleConfig',
@@ -129,7 +130,10 @@ export interface WindowChromeState {
   isFullScreen: boolean
 }
 
-export type RendererRunSyncOptions = Omit<RunSyncOptions, 'onProgress'>
+export type RendererRunSyncOptions = Omit<
+  RunSyncOptions,
+  'onProgress' | 'secretKey' | 'sessionProfileKey'
+>
 
 export interface FamFinBridge {
   listProviders: () => Promise<Array<ProviderDescriptor>>
@@ -137,20 +141,42 @@ export interface FamFinBridge {
   saveProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
+    connectionId?: string,
   ) => Promise<void>
   testProviderCredentials: (
     provider: RawIngestionProvider,
     credentials: Record<string, string>,
   ) => Promise<TestCredentialsResult>
-  deleteProviderCredentials: (provider: RawIngestionProvider) => Promise<void>
+  deleteProviderCredentials: (
+    provider: RawIngestionProvider,
+    connectionId?: string,
+  ) => Promise<void>
+  deleteConnection: (
+    connectionId: string,
+    deleteData?: boolean,
+  ) => Promise<{
+    deleted: true
+    connectionId: string
+    provider: string
+    deletedAccounts: number
+    deletedTransactions: number
+    deletedBatches: number
+  }>
   getBrowserSessionStatus: (
     provider: RawIngestionProvider,
+    connectionId?: string,
   ) => Promise<BrowserSessionStatus>
-  resetBrowserSession: (provider: RawIngestionProvider) => Promise<void>
+  resetBrowserSession: (
+    provider: RawIngestionProvider,
+    connectionId?: string,
+  ) => Promise<void>
   getBrowserStatus: () => Promise<BrowserStatus>
   pickBrowserExecutable: () => Promise<BrowserStatus>
   resetBrowserExecutable: () => Promise<BrowserStatus>
-  fetchSyncPlan: (provider?: RawIngestionProvider) => Promise<SyncPlanResponse>
+  fetchSyncPlan: (
+    provider?: RawIngestionProvider,
+    connectionId?: string,
+  ) => Promise<SyncPlanResponse>
   runSync: (options: RendererRunSyncOptions) => Promise<RunSyncResult>
   onSyncProgress: (cb: (event: SyncProgressEvent) => void) => () => void
   getScheduleStatus: () => Promise<ScheduleStatus>

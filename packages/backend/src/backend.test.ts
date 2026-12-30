@@ -454,7 +454,7 @@ describe('Local-first FamFin Backend', () => {
       'super-secret-flex-token',
     )
     const rawRows = backend.backendDb.sqlite
-      .prepare('SELECT * FROM ibkr_connections')
+      .prepare("SELECT * FROM provider_connections WHERE provider = 'ibkr'")
       .all() as Array<Record<string, unknown>>
     expect(JSON.stringify(rawRows)).not.toContain('super-secret-flex-token')
 

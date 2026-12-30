@@ -1,6 +1,7 @@
 import { TRPCError } from '@trpc/server'
-import { and, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm'
 import {
+  connectionAccounts,
   equityGrants,
   equityVestingTranches,
   normalizedAccounts,
@@ -10,6 +11,7 @@ import {
   normalizedPositions,
   normalizedTransactions,
   pensionAccounts,
+  providerConnections,
   rawIngestionBatches,
 } from './schema.ts'
 import { defineMutation, defineQuery } from './server.ts'
@@ -28,6 +30,7 @@ export interface DataSourceSummaryDto {
 export interface RemoveDataSourceInput {
   provider: string
   kind: DataSourceKind
+  connectionId?: string
 }
 
 export interface RemoveDataSourceResult {
@@ -198,32 +201,134 @@ export const removeDataSource = defineMutation<
   RemoveDataSourceResult
 >(
   (ctx, input) => {
-    const { provider, kind } = input
+    const { provider, kind, connectionId } = input
     let deletedAccounts = 0
     let deletedRecords = 0
 
     switch (kind) {
       case 'bank': {
-        const txRes = ctx.db
-          .delete(normalizedTransactions)
-          .where(
-            and(
-              eq(normalizedTransactions.householdId, ctx.householdId),
-              eq(normalizedTransactions.provider, provider),
-            ),
-          )
-          .run()
-        const acctRes = ctx.db
-          .delete(normalizedAccounts)
-          .where(
-            and(
-              eq(normalizedAccounts.householdId, ctx.householdId),
-              eq(normalizedAccounts.provider, provider),
-            ),
-          )
-          .run()
-        deletedRecords = txRes.changes
-        deletedAccounts = acctRes.changes
+        if (connectionId) {
+          const linkedRows = ctx.db
+            .select({ accountId: connectionAccounts.accountId })
+            .from(connectionAccounts)
+            .where(eq(connectionAccounts.connectionId, connectionId))
+            .all()
+
+          const exclusiveAccountIds: Array<string> = []
+          for (const { accountId } of linkedRows) {
+            const shared = ctx.db
+              .select({ connectionId: connectionAccounts.connectionId })
+              .from(connectionAccounts)
+              .where(
+                and(
+                  eq(connectionAccounts.accountId, accountId),
+                  ne(connectionAccounts.connectionId, connectionId),
+                ),
+              )
+              .get()
+            if (!shared) {
+              exclusiveAccountIds.push(accountId)
+            }
+          }
+
+          if (exclusiveAccountIds.length > 0) {
+            const exclusiveAccounts = ctx.db
+              .select({
+                id: normalizedAccounts.id,
+                provider: normalizedAccounts.provider,
+                accountNumber: normalizedAccounts.accountNumber,
+              })
+              .from(normalizedAccounts)
+              .where(
+                and(
+                  eq(normalizedAccounts.householdId, ctx.householdId),
+                  inArray(normalizedAccounts.id, exclusiveAccountIds),
+                ),
+              )
+              .all()
+
+            for (const acct of exclusiveAccounts) {
+              deletedRecords += ctx.db
+                .delete(normalizedTransactions)
+                .where(
+                  and(
+                    eq(normalizedTransactions.householdId, ctx.householdId),
+                    eq(normalizedTransactions.provider, acct.provider),
+                    eq(normalizedTransactions.accountNumber, acct.accountNumber),
+                  ),
+                )
+                .run().changes
+            }
+
+            deletedAccounts += ctx.db
+              .delete(normalizedAccounts)
+              .where(
+                and(
+                  eq(normalizedAccounts.householdId, ctx.householdId),
+                  inArray(normalizedAccounts.id, exclusiveAccountIds),
+                ),
+              )
+              .run().changes
+          }
+
+          ctx.db
+            .delete(connectionAccounts)
+            .where(eq(connectionAccounts.connectionId, connectionId))
+            .run()
+
+          ctx.db
+            .update(providerConnections)
+            .set({
+              lastSyncAt: null,
+              lastSyncStatus: null,
+              lastError: null,
+              updatedAt: Date.now(),
+            })
+            .where(
+              and(
+                eq(providerConnections.id, connectionId),
+                eq(providerConnections.householdId, ctx.householdId),
+              ),
+            )
+            .run()
+        } else {
+          const txRes = ctx.db
+            .delete(normalizedTransactions)
+            .where(
+              and(
+                eq(normalizedTransactions.householdId, ctx.householdId),
+                eq(normalizedTransactions.provider, provider),
+              ),
+            )
+            .run()
+          const acctRes = ctx.db
+            .delete(normalizedAccounts)
+            .where(
+              and(
+                eq(normalizedAccounts.householdId, ctx.householdId),
+                eq(normalizedAccounts.provider, provider),
+              ),
+            )
+            .run()
+          deletedRecords = txRes.changes
+          deletedAccounts = acctRes.changes
+
+          ctx.db
+            .update(providerConnections)
+            .set({
+              lastSyncAt: null,
+              lastSyncStatus: null,
+              lastError: null,
+              updatedAt: Date.now(),
+            })
+            .where(
+              and(
+                eq(providerConnections.householdId, ctx.householdId),
+                eq(providerConnections.provider, provider),
+              ),
+            )
+            .run()
+        }
         break
       }
 
@@ -266,6 +371,28 @@ export const removeDataSource = defineMutation<
           .run()
         deletedRecords = posRes.changes + cashRes.changes + actRes.changes
         deletedAccounts = acctRes.changes
+
+        if (provider === 'ibkr') {
+          const ibkrCond = connectionId
+            ? and(
+                eq(providerConnections.id, connectionId),
+                eq(providerConnections.householdId, ctx.householdId),
+              )
+            : and(
+                eq(providerConnections.householdId, ctx.householdId),
+                eq(providerConnections.provider, 'ibkr'),
+              )
+          ctx.db
+            .update(providerConnections)
+            .set({
+              lastSyncAt: null,
+              lastSyncStatus: null,
+              lastError: null,
+              updatedAt: Date.now(),
+            })
+            .where(ibkrCond)
+            .run()
+        }
         break
       }
 
@@ -332,11 +459,16 @@ export const removeDataSource = defineMutation<
     const batchRes = ctx.db
       .delete(rawIngestionBatches)
       .where(
-        and(
-          eq(rawIngestionBatches.householdId, ctx.householdId),
-          eq(rawIngestionBatches.provider, provider),
-          eq(rawIngestionBatches.payloadKind, kind),
-        ),
+        connectionId
+          ? and(
+              eq(rawIngestionBatches.householdId, ctx.householdId),
+              eq(rawIngestionBatches.connectionId, connectionId),
+            )
+          : and(
+              eq(rawIngestionBatches.householdId, ctx.householdId),
+              eq(rawIngestionBatches.provider, provider),
+              eq(rawIngestionBatches.payloadKind, kind),
+            ),
       )
       .run()
 
@@ -359,6 +491,7 @@ export const deleteIngestionBatch = defineMutation<
         id: rawIngestionBatches.id,
         provider: rawIngestionBatches.provider,
         payloadKind: rawIngestionBatches.payloadKind,
+        connectionId: rawIngestionBatches.connectionId,
       })
       .from(rawIngestionBatches)
       .where(
@@ -558,6 +691,37 @@ export const deleteIngestionBatch = defineMutation<
         ),
       )
       .run()
+
+    // Recompute connection.lastSyncAt from remaining batches if attributed.
+    if (batch.connectionId) {
+      const latestRemaining = ctx.db
+        .select({ receivedAt: rawIngestionBatches.receivedAt })
+        .from(rawIngestionBatches)
+        .where(
+          and(
+            eq(rawIngestionBatches.householdId, ctx.householdId),
+            eq(rawIngestionBatches.connectionId, batch.connectionId),
+          ),
+        )
+        .orderBy(desc(rawIngestionBatches.receivedAt))
+        .limit(1)
+        .get()
+
+      ctx.db
+        .update(providerConnections)
+        .set({
+          lastSyncAt: latestRemaining?.receivedAt ?? null,
+          ...(latestRemaining ? {} : { lastSyncStatus: null }),
+          updatedAt: Date.now(),
+        })
+        .where(
+          and(
+            eq(providerConnections.id, batch.connectionId),
+            eq(providerConnections.householdId, ctx.householdId),
+          ),
+        )
+        .run()
+    }
 
     return {
       deletedRecords,

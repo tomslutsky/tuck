@@ -33,6 +33,16 @@ import {
   upsertCashflowEarmark,
 } from './cashflow.ts'
 import {
+  bootstrapLegacyKeychainConnections,
+  createConnection,
+  deleteConnection,
+  getConnection,
+  listConnections,
+  listSecretAccounts,
+  toConnectionDto,
+  updateConnection,
+} from './connections.ts'
+import {
   fetchBoiRates,
   fetchYahooSymbolPrices,
   listTrackedSymbols,
@@ -47,6 +57,7 @@ import {
   getIbkrConnection,
   getIbkrConnectionRecord,
   getPortfolioOverview,
+  listIbkrConnections,
   persistBrokerageBatch,
   persistEquityBatch,
   saveIbkrConnectionRow,
@@ -350,18 +361,28 @@ export const appRouter = router({
       ctx.runQuery(getIbkrConnection),
     ),
 
+    listIbkrConnections: endpoint.query(({ ctx }) =>
+      ctx.runQuery(listIbkrConnections),
+    ),
+
     testIbkrConnection: endpoint
       .input(
         z.object({
+          connectionId: z.string().min(1).optional(),
           flexQueryId: z.string().trim().min(1).max(64),
           flexToken: z.string().trim().max(256),
         }),
       )
       .mutation(async ({ ctx, input }) => {
+        const existing = input.connectionId
+          ? ctx.runQuery(getIbkrConnectionRecord, {
+              connectionId: input.connectionId,
+            })
+          : ctx.runQuery(getIbkrConnectionRecord)
         const token =
           input.flexToken.trim() ||
           (await ctx.runAction(readSecret, {
-            key: IBKR_FLEX_TOKEN_SECRET_KEY,
+            key: existing?.secretKey ?? IBKR_FLEX_TOKEN_SECRET_KEY,
           }))
         if (!token) return { status: 'missing' as const }
         const { status } = await ctx.runAction(fetchIbkrFlexXml, {
@@ -374,6 +395,7 @@ export const appRouter = router({
     saveIbkrConnection: endpoint
       .input(
         z.object({
+          connectionId: z.string().min(1).optional(),
           label: z.string().min(1),
           flexQueryId: z.string().min(1),
           flexToken: z.string(),
@@ -381,25 +403,46 @@ export const appRouter = router({
         }),
       )
       .mutation(async ({ ctx, input }) => {
+        const existing = input.connectionId
+          ? ctx.runQuery(getIbkrConnectionRecord, {
+              connectionId: input.connectionId,
+            })
+          : ctx.runQuery(getIbkrConnectionRecord)
+        const secretKey =
+          existing?.secretKey ??
+          (input.connectionId
+            ? `conn:${input.connectionId}`
+            : IBKR_FLEX_TOKEN_SECRET_KEY)
         const trimmedToken = input.flexToken.trim()
         if (trimmedToken.length > 0) {
           await ctx.runAction(saveSecret, {
-            key: IBKR_FLEX_TOKEN_SECRET_KEY,
+            key: secretKey,
             value: trimmedToken,
           })
         }
         return ctx.runMutation(saveIbkrConnectionRow, {
+          connectionId: input.connectionId,
           label: input.label,
           flexQueryId: input.flexQueryId,
+          secretKey,
           enabled: input.enabled,
         })
       }),
 
     triggerIbkrSync: endpoint
-      .input(z.object({ force: z.boolean().optional() }).optional())
+      .input(
+        z
+          .object({
+            force: z.boolean().optional(),
+            connectionId: z.string().min(1).optional(),
+          })
+          .optional(),
+      )
       .mutation(async ({ ctx, input }) => {
         const force = input?.force ?? true
-        const conn = ctx.runQuery(getIbkrConnectionRecord)
+        const conn = ctx.runQuery(getIbkrConnectionRecord, {
+          connectionId: input?.connectionId,
+        })
 
         if (!conn) {
           if (force) {
@@ -450,6 +493,7 @@ export const appRouter = router({
             rawBlob: { content: report.statementXml, ext: 'xml' },
             batchIdPrefix: `ibkr-flex:${conn.flexQueryId}`,
             transport: 'local-cron',
+            connectionId: conn.id,
             source: {
               collector: 'ibkr-flex',
               collectorVersion: '1.0.0',
@@ -658,23 +702,42 @@ export const appRouter = router({
 
   sync: router({
     computePlan: endpoint
-      .input(z.object({ provider: providerSchema.optional() }).optional())
+      .input(
+        z
+          .object({
+            provider: providerSchema.optional(),
+            connectionId: z.string().min(1).optional(),
+          })
+          .optional(),
+      )
       .query(({ ctx, input }) =>
         ctx.runQuery(computeSyncPlan, {
           providers: input?.provider
             ? [input.provider]
             : RAW_INGESTION_PROVIDERS,
+          connectionId: input?.connectionId,
         }),
       ),
 
     ingestBankBatch: endpoint
-      .input(rawIngestionPayloadSchema)
-      .mutation(({ ctx, input }) =>
-        ctx.runMutation(ingestRawBankPayload, {
-          rawPayload: input,
+      .input(
+        z.union([
+          rawIngestionPayloadSchema,
+          z.object({
+            payload: rawIngestionPayloadSchema,
+            connectionId: z.string().min(1).optional(),
+          }),
+        ]),
+      )
+      .mutation(({ ctx, input }) => {
+        const rawPayload = 'payload' in input ? input.payload : input
+        const connectionId = 'payload' in input ? input.connectionId : undefined
+        return ctx.runMutation(ingestRawBankPayload, {
+          rawPayload,
+          connectionId,
           transport: 'local-collector',
-        }),
-      ),
+        })
+      }),
 
     ingestBatch: endpoint
       .input(famfinBatchSchema)
@@ -928,6 +991,77 @@ export const appRouter = router({
       ),
   }),
 
+  connections: router({
+    list: endpoint
+      .input(
+        z
+          .object({
+            provider: z.string().min(1).max(128).optional(),
+            enabledOnly: z.boolean().optional(),
+          })
+          .optional(),
+      )
+      .query(async ({ ctx, input }) => {
+        const rows = ctx.runQuery(listConnections, input)
+        const accounts = await ctx.runAction(listSecretAccounts)
+        const accountSet = new Set(accounts)
+        return rows.map((row) => toConnectionDto(row, accountSet))
+      }),
+
+    get: endpoint
+      .input(z.object({ connectionId: z.string().min(1) }))
+      .query(async ({ ctx, input }) => {
+        const row = ctx.runQuery(getConnection, input)
+        if (!row) return null
+        const accounts = await ctx.runAction(listSecretAccounts)
+        return toConnectionDto(row, new Set(accounts))
+      }),
+
+    create: endpoint
+      .input(
+        z.object({
+          provider: z.string().min(1).max(128),
+          label: z.string().max(80).optional(),
+          manualLogin: z.boolean().optional(),
+          configJson: z.string().nullable().optional(),
+          enabled: z.boolean().optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) => {
+        const created = ctx.runMutation(createConnection, input)
+        return toConnectionDto(created, new Set())
+      }),
+
+    update: endpoint
+      .input(
+        z.object({
+          connectionId: z.string().min(1),
+          label: z.string().max(80).optional(),
+          manualLogin: z.boolean().optional(),
+          enabled: z.boolean().optional(),
+          configJson: z.string().nullable().optional(),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        const updated = ctx.runMutation(updateConnection, input)
+        const accounts = await ctx.runAction(listSecretAccounts)
+        return toConnectionDto(updated, new Set(accounts))
+      }),
+
+    delete: endpoint
+      .input(
+        z.object({
+          connectionId: z.string().min(1),
+          deleteData: z.boolean().optional(),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => deleteConnection(ctx, input)),
+
+    bootstrapLegacy: endpoint.mutation(async ({ ctx }) =>
+      bootstrapLegacyKeychainConnections(ctx),
+    ),
+  }),
+
   sources: router({
     list: endpoint.query(({ ctx }) => ctx.runQuery(listDataSources)),
 
@@ -936,6 +1070,7 @@ export const appRouter = router({
         z.object({
           provider: z.string().min(1).max(128),
           kind: z.enum(['bank', 'brokerage', 'equity', 'pension']),
+          connectionId: z.string().min(1).optional(),
         }),
       )
       .mutation(({ ctx, input }) => ctx.runMutation(removeDataSource, input)),

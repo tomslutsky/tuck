@@ -7,7 +7,11 @@ import {
   isSyncDue,
   normalizeScheduleConfig,
 } from './scheduleLogic.ts'
-import type { CollectorApi, SyncProgressEvent } from '@famfin/collector'
+import type {
+  CollectorApi,
+  RawIngestionProvider,
+  SyncProgressEvent,
+} from '@famfin/collector'
 import type {
   ScheduleConfig,
   ScheduleRunError,
@@ -28,8 +32,22 @@ interface PersistedScheduleData {
   lastSummary: ScheduleRunSummary | null
 }
 
+export interface ScheduledConnectionTarget {
+  connectionId: string
+  provider: RawIngestionProvider
+  secretKey: string
+  sessionProfileKey?: string
+  label?: string
+}
+
 export interface CompanionSchedulerOptions {
   getCollector: () => CollectorApi
+  getConnectionsToSync?: () => Promise<Array<ScheduledConnectionTarget>>
+  onConnectionSyncState?: (
+    connectionId: string,
+    status: 'running' | 'error',
+    lastError?: string,
+  ) => void
   onPostBankSync?: () => Promise<void>
   onSyncProgress: (event: SyncProgressEvent) => void
   onScheduleUpdated: (status: ScheduleStatus) => void
@@ -230,9 +248,19 @@ export function createCompanionScheduler(
   }) {
     return await runWithSyncLock(async () => {
       const collector = options.getCollector()
-      const configStatus = await collector.getConfigStatus()
+      const connectionTargets = options.getConnectionsToSync
+        ? await options.getConnectionsToSync()
+        : null
+      const legacyProviders =
+        connectionTargets === null
+          ? (await collector.getConfigStatus()).configuredProviders
+          : []
 
-      const hasBankProviders = configStatus.configuredProviders.length > 0
+      const totalTargets =
+        connectionTargets !== null
+          ? connectionTargets.length
+          : legacyProviders.length
+      const hasBankProviders = totalTargets > 0
 
       if (!hasBankProviders && !options.onPostBankSync) {
         if (params.manualTrigger) {
@@ -251,8 +279,43 @@ export function createCompanionScheduler(
       const errors: Array<ScheduleRunError> = []
 
       try {
-        if (hasBankProviders) {
-          for (const provider of configStatus.configuredProviders) {
+        if (connectionTargets !== null) {
+          for (const target of connectionTargets) {
+            options.onConnectionSyncState?.(target.connectionId, 'running')
+            try {
+              await collector.runSync({
+                provider: target.provider,
+                connectionId: target.connectionId,
+                secretKey: target.secretKey,
+                sessionProfileKey: target.sessionProfileKey,
+                mode: 'auto',
+                manualLogin: false,
+                onProgress: (event) => {
+                  options.onSyncProgress(event)
+                },
+              })
+              succeeded += 1
+            } catch (err) {
+              failed += 1
+              const message =
+                err instanceof Error
+                  ? err.message
+                  : 'אירעה שגיאה לא צפויה בסנכרון.'
+              options.onConnectionSyncState?.(
+                target.connectionId,
+                'error',
+                message,
+              )
+              errors.push({
+                provider: target.label
+                  ? `${target.provider} (${target.label})`
+                  : target.provider,
+                message,
+              })
+            }
+          }
+        } else if (hasBankProviders) {
+          for (const provider of legacyProviders) {
             try {
               await collector.runSync({
                 provider,
@@ -268,7 +331,9 @@ export function createCompanionScheduler(
               errors.push({
                 provider,
                 message:
-                  err instanceof Error ? err.message : 'אירעה שגיאה לא צפויה בסנכרון.',
+                  err instanceof Error
+                    ? err.message
+                    : 'אירעה שגיאה לא צפויה בסנכרון.',
               })
             }
           }
@@ -283,7 +348,7 @@ export function createCompanionScheduler(
         const ranAt = Date.now()
         lastSummary = {
           ranAt,
-          totalProviders: hasBankProviders ? configStatus.configuredProviders.length : 0,
+          totalProviders: totalTargets,
           succeeded,
           failed,
           missedCatchUp: params.missedCatchUp,

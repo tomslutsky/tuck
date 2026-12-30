@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { parseIbkrFlexXml, parseSchwabEacExport } from '@famfin/shared'
 import { TRPCError } from '@trpc/server'
-import { and, desc, eq, isNull, notInArray } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, notInArray } from 'drizzle-orm'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import {
   fromMinorUnits,
@@ -13,11 +13,11 @@ import {
   equityGrants,
   equityVestingTranches,
   fxRateSnapshots,
-  ibkrConnections,
   normalizedBrokerageAccounts,
   normalizedBrokerageActivities,
   normalizedCashBalances,
   normalizedPositions,
+  providerConnections,
   rawIngestionBatches,
 } from './schema.ts'
 import { parseSchwabXlsxToJson } from './schwabXlsx.ts'
@@ -119,6 +119,7 @@ export type PersistBrokerageBatchInput =
       source: BrokerageBatchSource
       scrapedAt: string
       payload: BrokerageIngestionPayload
+      connectionId?: string
     }
   | {
       rawBlob: { content: string; ext: string }
@@ -127,6 +128,7 @@ export type PersistBrokerageBatchInput =
       source: BrokerageBatchSource
       scrapedAt: string
       payload: BrokerageIngestionPayload
+      connectionId?: string
     }
 
 export interface PersistEquityBatchInput {
@@ -197,6 +199,7 @@ function persistBrokerageBatchImpl(
     .values({
       id: batchRowId,
       householdId: ctx.householdId,
+      connectionId: input.connectionId ?? null,
       batchId,
       payloadHash,
       payloadKind: 'brokerage',
@@ -1239,10 +1242,21 @@ export const upsertEquityGrant = defineMutation(
   },
 )
 
+function parseIbkrFlexQueryId(configJson: string | null | undefined) {
+  if (!configJson) return ''
+  try {
+    const parsed = JSON.parse(configJson) as { flexQueryId?: unknown }
+    return typeof parsed.flexQueryId === 'string' ? parsed.flexQueryId : ''
+  } catch {
+    return ''
+  }
+}
+
 export const saveIbkrConnectionRow = defineMutation(
   (
     ctx,
     input: {
+      connectionId?: string
       label: string
       flexQueryId: string
       secretKey?: string
@@ -1250,37 +1264,62 @@ export const saveIbkrConnectionRow = defineMutation(
     },
   ) => {
     const now = Date.now()
-    const secretKey = input.secretKey ?? IBKR_FLEX_TOKEN_SECRET_KEY
-    const existing = ctx.db
-      .select()
-      .from(ibkrConnections)
-      .where(eq(ibkrConnections.householdId, ctx.householdId))
-      .get()
+    const configJson = JSON.stringify({
+      flexQueryId: input.flexQueryId.trim(),
+    })
+
+    const existing = input.connectionId
+      ? ctx.db
+          .select()
+          .from(providerConnections)
+          .where(
+            and(
+              eq(providerConnections.householdId, ctx.householdId),
+              eq(providerConnections.provider, 'ibkr'),
+              eq(providerConnections.id, input.connectionId),
+            ),
+          )
+          .get()
+      : ctx.db
+          .select()
+          .from(providerConnections)
+          .where(
+            and(
+              eq(providerConnections.householdId, ctx.householdId),
+              eq(providerConnections.provider, 'ibkr'),
+            ),
+          )
+          .orderBy(asc(providerConnections.createdAt))
+          .get()
 
     if (existing) {
       ctx.db
-        .update(ibkrConnections)
+        .update(providerConnections)
         .set({
           label: input.label.trim(),
-          flexQueryId: input.flexQueryId.trim(),
-          secretKey,
+          configJson,
+          ...(input.secretKey ? { secretKey: input.secretKey } : {}),
           enabled: input.enabled ?? true,
           updatedAt: now,
         })
-        .where(eq(ibkrConnections.id, existing.id))
+        .where(eq(providerConnections.id, existing.id))
         .run()
       return existing.id
     }
 
-    const id = randomUUID()
+    const id = input.connectionId ?? randomUUID()
+    const secretKey = input.secretKey ?? IBKR_FLEX_TOKEN_SECRET_KEY
     ctx.db
-      .insert(ibkrConnections)
+      .insert(providerConnections)
       .values({
         id,
         householdId: ctx.householdId,
+        provider: 'ibkr',
         label: input.label.trim(),
-        flexQueryId: input.flexQueryId.trim(),
         secretKey,
+        sessionProfileKey: null,
+        manualLogin: false,
+        configJson,
         enabled: input.enabled ?? true,
         createdAt: now,
         updatedAt: now,
@@ -1301,7 +1340,7 @@ export const updateIbkrSyncState = defineMutation(
     },
   ) => {
     ctx.db
-      .update(ibkrConnections)
+      .update(providerConnections)
       .set({
         lastSyncStatus: input.status,
         lastError: input.lastError ?? null,
@@ -1312,8 +1351,8 @@ export const updateIbkrSyncState = defineMutation(
       })
       .where(
         and(
-          eq(ibkrConnections.id, input.connectionId),
-          eq(ibkrConnections.householdId, ctx.householdId),
+          eq(providerConnections.id, input.connectionId),
+          eq(providerConnections.householdId, ctx.householdId),
         ),
       )
       .run()
@@ -1321,44 +1360,123 @@ export const updateIbkrSyncState = defineMutation(
   },
 )
 
-export const getIbkrConnection = defineQuery(
-  (ctx) => {
+export const listIbkrConnections = defineQuery((ctx) => {
+  const rows = ctx.db
+    .select()
+    .from(providerConnections)
+    .where(
+      and(
+        eq(providerConnections.householdId, ctx.householdId),
+        eq(providerConnections.provider, 'ibkr'),
+      ),
+    )
+    .orderBy(asc(providerConnections.createdAt), asc(providerConnections.id))
+    .all()
+
+  return rows.map((conn) => ({
+    id: conn.id,
+    label: conn.label,
+    flexQueryId: parseIbkrFlexQueryId(conn.configJson),
+    hasToken: conn.secretKey.length > 0,
+    enabled: conn.enabled,
+    lastSyncAt: conn.lastSyncAt ?? undefined,
+    lastSyncStatus:
+      (conn.lastSyncStatus as 'ok' | 'error' | 'running' | null) ?? undefined,
+    lastError: conn.lastError ?? undefined,
+  }))
+})
+
+export const getIbkrConnection = defineQuery((ctx) => {
+  const conn = ctx.db
+    .select()
+    .from(providerConnections)
+    .where(
+      and(
+        eq(providerConnections.householdId, ctx.householdId),
+        eq(providerConnections.provider, 'ibkr'),
+      ),
+    )
+    .orderBy(asc(providerConnections.createdAt), asc(providerConnections.id))
+    .get()
+  if (!conn) return null
+
+  return {
+    id: conn.id,
+    label: conn.label,
+    flexQueryId: parseIbkrFlexQueryId(conn.configJson),
+    hasToken: conn.secretKey.length > 0,
+    enabled: conn.enabled,
+    lastSyncAt: conn.lastSyncAt ?? undefined,
+    lastSyncStatus:
+      (conn.lastSyncStatus as 'ok' | 'error' | 'running' | null) ?? undefined,
+    lastError: conn.lastError ?? undefined,
+  }
+})
+
+export const getIbkrConnectionRecord = defineQuery(
+  (ctx, input?: { connectionId?: string }) => {
+    const cond = input?.connectionId
+      ? and(
+          eq(providerConnections.householdId, ctx.householdId),
+          eq(providerConnections.provider, 'ibkr'),
+          eq(providerConnections.id, input.connectionId),
+        )
+      : and(
+          eq(providerConnections.householdId, ctx.householdId),
+          eq(providerConnections.provider, 'ibkr'),
+        )
+
     const conn = ctx.db
-      .select()
-      .from(ibkrConnections)
-      .where(eq(ibkrConnections.householdId, ctx.householdId))
+      .select({
+        id: providerConnections.id,
+        label: providerConnections.label,
+        configJson: providerConnections.configJson,
+        secretKey: providerConnections.secretKey,
+        enabled: providerConnections.enabled,
+      })
+      .from(providerConnections)
+      .where(cond)
+      .orderBy(asc(providerConnections.createdAt), asc(providerConnections.id))
       .get()
     if (!conn) return null
 
     return {
       id: conn.id,
       label: conn.label,
-      flexQueryId: conn.flexQueryId,
-      hasToken: conn.secretKey.length > 0,
+      flexQueryId: parseIbkrFlexQueryId(conn.configJson),
+      secretKey: conn.secretKey,
       enabled: conn.enabled,
-      lastSyncAt: conn.lastSyncAt ?? undefined,
-      lastSyncStatus:
-        (conn.lastSyncStatus as 'ok' | 'error' | 'running' | null) ?? undefined,
-      lastError: conn.lastError ?? undefined,
     }
   },
 )
 
-export const getIbkrConnectionRecord = defineQuery(
-  (ctx) => {
-    const conn = ctx.db
-      .select({
-        id: ibkrConnections.id,
-        flexQueryId: ibkrConnections.flexQueryId,
-        secretKey: ibkrConnections.secretKey,
-        enabled: ibkrConnections.enabled,
-      })
-      .from(ibkrConnections)
-      .where(eq(ibkrConnections.householdId, ctx.householdId))
-      .get()
-    return conn ?? null
-  },
-)
+export const listIbkrConnectionRecords = defineQuery((ctx) => {
+  const rows = ctx.db
+    .select({
+      id: providerConnections.id,
+      label: providerConnections.label,
+      configJson: providerConnections.configJson,
+      secretKey: providerConnections.secretKey,
+      enabled: providerConnections.enabled,
+    })
+    .from(providerConnections)
+    .where(
+      and(
+        eq(providerConnections.householdId, ctx.householdId),
+        eq(providerConnections.provider, 'ibkr'),
+      ),
+    )
+    .orderBy(asc(providerConnections.createdAt), asc(providerConnections.id))
+    .all()
+
+  return rows.map((conn) => ({
+    id: conn.id,
+    label: conn.label,
+    flexQueryId: parseIbkrFlexQueryId(conn.configJson),
+    secretKey: conn.secretKey,
+    enabled: conn.enabled,
+  }))
+})
 
 export const getPortfolioOverview = defineQuery((ctx) => {
   const brokerageAccounts = ctx.db

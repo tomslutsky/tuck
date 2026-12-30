@@ -6,6 +6,7 @@ export interface BackendSecretStore {
   get: (account: string) => Promise<string | null>
   set: (account: string, value: string) => Promise<void>
   delete: (account: string) => Promise<void>
+  listAccounts?: () => Promise<Array<string>>
 }
 
 export class InMemoryBackendSecretStore implements BackendSecretStore {
@@ -21,5 +22,9 @@ export class InMemoryBackendSecretStore implements BackendSecretStore {
 
   async delete(account: string) {
     this.store.delete(account)
+  }
+
+  async listAccounts() {
+    return [...this.store.keys()].sort()
   }
 }

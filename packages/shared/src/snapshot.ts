@@ -45,6 +45,18 @@ export const snapshotOverviewSchema = z.strictObject({
         latestCoveredDate: z.string().optional(),
       }),
     ),
+    connections: z
+      .array(
+        z.strictObject({
+          connectionId: z.string(),
+          provider: z.string(),
+          label: z.string().optional(),
+          enabled: z.boolean(),
+          lastSyncAt: z.string().optional(),
+          latestCoveredDate: z.string().optional(),
+        }),
+      )
+      .optional(),
     pensionAsOfDate: z.string().optional(),
     recentBatchCount: z.number().int().min(0),
   }),

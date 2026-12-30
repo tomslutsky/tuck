@@ -619,6 +619,16 @@ export function createBackendReadAdapter(
                 : undefined,
               latestCoveredDate: p.latestCoveredDate ?? undefined,
             })),
+          connections: (syncPlan.connections ?? []).map((c) => ({
+            connectionId: c.connectionId,
+            provider: c.provider,
+            label: c.label ? redactSensitiveText(c.label) : undefined,
+            enabled: c.enabled,
+            lastSyncAt: c.lastSuccessfulSyncAt
+              ? new Date(c.lastSuccessfulSyncAt).toISOString()
+              : undefined,
+            latestCoveredDate: c.latestCoveredDate ?? undefined,
+          })),
           pensionAsOfDate: pension.asOfDate,
           recentBatchCount: portfolio.recentBatches.length,
         },

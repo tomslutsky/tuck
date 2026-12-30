@@ -20,10 +20,20 @@ export const companionKeys = {
   all: ['companion'] as const,
   providers: () => [...companionKeys.all, 'providers'] as const,
   configStatus: () => [...companionKeys.all, 'configStatus'] as const,
-  syncPlan: (provider?: RawIngestionProvider) =>
-    [...companionKeys.all, 'syncPlan', provider ?? 'all'] as const,
-  browserSession: (provider: RawIngestionProvider) =>
-    [...companionKeys.all, 'browserSession', provider] as const,
+  syncPlan: (provider?: RawIngestionProvider, connectionId?: string) =>
+    [
+      ...companionKeys.all,
+      'syncPlan',
+      provider ?? 'all',
+      connectionId ?? 'all',
+    ] as const,
+  browserSession: (provider: RawIngestionProvider, connectionId?: string) =>
+    [
+      ...companionKeys.all,
+      'browserSession',
+      provider,
+      connectionId ?? 'default',
+    ] as const,
   scheduleStatus: () => [...companionKeys.all, 'scheduleStatus'] as const,
   relayStatus: () => [...companionKeys.all, 'relayStatus'] as const,
   relayHealth: () => [...companionKeys.all, 'relayHealth'] as const,
@@ -49,10 +59,11 @@ export function configStatusQueryOptions() {
 export function syncPlanQueryOptions(
   provider?: RawIngestionProvider,
   enabled = true,
+  connectionId?: string,
 ) {
   return queryOptions({
-    queryKey: companionKeys.syncPlan(provider),
-    queryFn: () => getBridge().fetchSyncPlan(provider),
+    queryKey: companionKeys.syncPlan(provider, connectionId),
+    queryFn: () => getBridge().fetchSyncPlan(provider, connectionId),
     enabled,
     retry: false,
   })
@@ -61,10 +72,11 @@ export function syncPlanQueryOptions(
 export function browserSessionQueryOptions(
   provider: RawIngestionProvider,
   enabled = true,
+  connectionId?: string,
 ) {
   return queryOptions({
-    queryKey: companionKeys.browserSession(provider),
-    queryFn: () => getBridge().getBrowserSessionStatus(provider),
+    queryKey: companionKeys.browserSession(provider, connectionId),
+    queryFn: () => getBridge().getBrowserSessionStatus(provider, connectionId),
     enabled,
   })
 }

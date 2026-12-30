@@ -7,7 +7,8 @@ import {
   providersQueryOptions,
   syncPlanQueryOptions,
 } from '~/lib/collectorClient'
-import { buildProviderStates } from '~/lib/providers'
+import { buildConnectionStates, buildProviderStates } from '~/lib/providers'
+import { useProviderConnections } from '~/lib/trpc'
 
 /** Connection status from the Keychain, shared by every screen. */
 export function useConnection() {
@@ -18,6 +19,43 @@ export function useConnection() {
   })
   const isConnected = bridgeAvailable
   return { bridgeAvailable, configQuery, isConnected }
+}
+
+/** First-class provider connections merged with descriptors and per-connection sync plans. */
+export function useConnectionStates() {
+  const { bridgeAvailable, isConnected } = useConnection()
+  const providersQuery = useQuery({
+    ...providersQueryOptions(),
+    enabled: bridgeAvailable,
+  })
+  const connectionsQuery = useProviderConnections()
+  const syncPlanQuery = useQuery(
+    syncPlanQueryOptions(undefined, bridgeAvailable && isConnected),
+  )
+
+  const connections = useMemo(
+    () =>
+      buildConnectionStates({
+        connections: connectionsQuery.data ?? [],
+        providers: providersQuery.data ?? [],
+        connectionPlans: syncPlanQuery.data?.connections,
+      }),
+    [
+      connectionsQuery.data,
+      providersQuery.data,
+      syncPlanQuery.data?.connections,
+    ],
+  )
+
+  return {
+    connections,
+    providers: providersQuery.data ?? [],
+    providersQuery,
+    connectionsQuery,
+    syncPlanQuery,
+    isConnected,
+    isLoading: providersQuery.isLoading || connectionsQuery.isLoading,
+  }
 }
 
 /** Providers merged with Keychain credentials and the local sync plan. */

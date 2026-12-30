@@ -8,6 +8,7 @@ import {
   getTransactionsByIds,
   listCashflowEarmarks,
   listCategoryRules,
+  listIbkrConnections,
   listTransactions,
 } from '@famfin/backend'
 import {
@@ -593,11 +594,39 @@ export function buildDataSyncProposal(
 
   const syncPlan = runQuery(computeSyncPlan, {})
   const portfolio = runQuery(getPortfolioOverview)
-  const ibkr = runQuery(getIbkrConnection)
+  const ibkrConnections = runQuery(listIbkrConnections).filter((c) => c.enabled)
+  const ibkrFallback = runQuery(getIbkrConnection)
+  const enabledBankConnections = (syncPlan.connections ?? []).filter(
+    (c) => c.enabled,
+  )
 
   const planByProvider = new Map(
     syncPlan.providers.map((p) => [p.provider, p]),
   )
+  const bankConnsByProvider = new Map<
+    string,
+    Array<(typeof enabledBankConnections)[number]>
+  >()
+  for (const conn of enabledBankConnections) {
+    const list = bankConnsByProvider.get(conn.provider) ?? []
+    list.push(conn)
+    bankConnsByProvider.set(conn.provider, list)
+  }
+
+  const formatBankConnLabel = (
+    provider: string,
+    label: string,
+    index: number,
+    totalForProvider: number,
+  ) => {
+    const base = PROVIDER_LABELS_HE[provider] ?? provider
+    const trimmed = label.trim()
+    if (totalForProvider > 1) {
+      return trimmed ? `${base} · ${trimmed}` : `${base} #${index + 1}`
+    }
+    return trimmed ? `${base} · ${trimmed}` : base
+  }
+
   const providerSet = new Set<string>(RAW_INGESTION_PROVIDERS)
 
   const items: Array<DataSyncTargetItem> = []
@@ -631,50 +660,127 @@ export function buildDataSyncProposal(
           : 'טרם סונכרן',
       })
     } else if (token === 'ibkr') {
-      addItem({
-        targetId: 'ibkr',
-        kind: 'ibkr',
-        label: 'Interactive Brokers (Flex)',
-        lastSyncAt: ibkr?.lastSyncAt
-          ? new Date(ibkr.lastSyncAt).toISOString()
-          : undefined,
-        detail: ibkr
-          ? ibkr.lastSyncAt
-            ? `סנכרון אחרון: ${new Date(ibkr.lastSyncAt).toISOString().slice(0, 10)}`
-            : 'מחובר — טרם סונכרן'
-          : 'לא מוגדר חיבור IBKR',
-      })
-    } else if (token === 'all_banks') {
-      for (const p of syncPlan.providers) {
-        if (!p.lastSuccessfulSyncAt && !p.latestCoveredDate) continue
+      if (ibkrConnections.length > 0) {
+        ibkrConnections.forEach((conn, idx) => {
+          const base = 'Interactive Brokers (Flex)'
+          const label =
+            ibkrConnections.length > 1
+              ? conn.label.trim()
+                ? `${base} · ${conn.label.trim()}`
+                : `${base} #${idx + 1}`
+              : base
+          addItem({
+            targetId:
+              ibkrConnections.length > 1 ? `ibkr:${conn.id}` : 'ibkr',
+            kind: 'ibkr',
+            connectionId: conn.id,
+            label,
+            lastSyncAt: conn.lastSyncAt
+              ? new Date(conn.lastSyncAt).toISOString()
+              : undefined,
+            detail: conn.lastSyncAt
+              ? `סנכרון אחרון: ${new Date(conn.lastSyncAt).toISOString().slice(0, 10)}`
+              : 'מחובר — טרם סונכרן',
+          })
+        })
+      } else {
         addItem({
-          targetId: `bank:${p.provider}`,
+          targetId: 'ibkr',
+          kind: 'ibkr',
+          label: 'Interactive Brokers (Flex)',
+          lastSyncAt: ibkrFallback?.lastSyncAt
+            ? new Date(ibkrFallback.lastSyncAt).toISOString()
+            : undefined,
+          detail: ibkrFallback
+            ? ibkrFallback.lastSyncAt
+              ? `סנכרון אחרון: ${new Date(ibkrFallback.lastSyncAt).toISOString().slice(0, 10)}`
+              : 'מחובר — טרם סונכרן'
+            : 'לא מוגדר חיבור IBKR',
+        })
+      }
+    } else if (token === 'all_banks') {
+      if (enabledBankConnections.length > 0) {
+        for (const [provider, conns] of bankConnsByProvider) {
+          conns.forEach((conn, idx) => {
+            addItem({
+              targetId: `bank:${provider}:${conn.connectionId}`,
+              kind: 'bank',
+              provider: conn.provider,
+              connectionId: conn.connectionId,
+              label: formatBankConnLabel(
+                provider,
+                conn.label,
+                idx,
+                conns.length,
+              ),
+              lastSyncAt: conn.lastSuccessfulSyncAt
+                ? new Date(conn.lastSuccessfulSyncAt).toISOString()
+                : undefined,
+              detail: conn.latestCoveredDate
+                ? `כיסוי עד ${conn.latestCoveredDate}`
+                : 'טרם סונכרן',
+            })
+          })
+        }
+      } else {
+        for (const p of syncPlan.providers) {
+          if (!p.lastSuccessfulSyncAt && !p.latestCoveredDate) continue
+          addItem({
+            targetId: `bank:${p.provider}`,
+            kind: 'bank',
+            provider: p.provider,
+            label: PROVIDER_LABELS_HE[p.provider] ?? p.provider,
+            lastSyncAt: p.lastSuccessfulSyncAt
+              ? new Date(p.lastSuccessfulSyncAt).toISOString()
+              : undefined,
+            detail: p.latestCoveredDate
+              ? `כיסוי עד ${p.latestCoveredDate}`
+              : 'טרם סונכרן',
+          })
+        }
+      }
+    } else if (providerSet.has(token)) {
+      const provider = token as RawIngestionProvider
+      const conns = bankConnsByProvider.get(provider) ?? []
+      if (conns.length > 0) {
+        conns.forEach((conn, idx) => {
+          addItem({
+            targetId:
+              conns.length > 1
+                ? `bank:${provider}:${conn.connectionId}`
+                : `bank:${provider}`,
+            kind: 'bank',
+            provider,
+            connectionId: conn.connectionId,
+            label: formatBankConnLabel(
+              provider,
+              conn.label,
+              idx,
+              conns.length,
+            ),
+            lastSyncAt: conn.lastSuccessfulSyncAt
+              ? new Date(conn.lastSuccessfulSyncAt).toISOString()
+              : undefined,
+            detail: conn.latestCoveredDate
+              ? `כיסוי עד ${conn.latestCoveredDate}`
+              : 'טרם סונכרן',
+          })
+        })
+      } else {
+        const p = planByProvider.get(provider)
+        addItem({
+          targetId: `bank:${provider}`,
           kind: 'bank',
-          provider: p.provider,
-          label: PROVIDER_LABELS_HE[p.provider] ?? p.provider,
-          lastSyncAt: p.lastSuccessfulSyncAt
+          provider,
+          label: PROVIDER_LABELS_HE[provider] ?? provider,
+          lastSyncAt: p?.lastSuccessfulSyncAt
             ? new Date(p.lastSuccessfulSyncAt).toISOString()
             : undefined,
-          detail: p.latestCoveredDate
+          detail: p?.latestCoveredDate
             ? `כיסוי עד ${p.latestCoveredDate}`
             : 'טרם סונכרן',
         })
       }
-    } else if (providerSet.has(token)) {
-      const provider = token as RawIngestionProvider
-      const p = planByProvider.get(provider)
-      addItem({
-        targetId: `bank:${provider}`,
-        kind: 'bank',
-        provider,
-        label: PROVIDER_LABELS_HE[provider] ?? provider,
-        lastSyncAt: p?.lastSuccessfulSyncAt
-          ? new Date(p.lastSuccessfulSyncAt).toISOString()
-          : undefined,
-        detail: p?.latestCoveredDate
-          ? `כיסוי עד ${p.latestCoveredDate}`
-          : 'טרם סונכרן',
-      })
     } else {
       throw new Error(`Unsupported sync target: ${String(token)}`)
     }

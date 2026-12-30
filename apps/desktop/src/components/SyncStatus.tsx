@@ -56,7 +56,7 @@ export function SyncStatus() {
   }, [outcome, dismissOutcome])
   if (active) {
     const fixture = active.mode === 'fixture'
-    const name = getProviderDisplayName(active.provider)
+    const name = active.displayLabel || getProviderDisplayName(active.provider)
     const stageLabel = active.stage
       ? getStageLabel(active.stage, { fixture })
       : 'מתחיל…'
@@ -100,6 +100,8 @@ export function SyncStatus() {
         onRetry={() =>
           triggerSync({
             provider: outcome.provider,
+            connectionId: outcome.connectionId,
+            displayLabel: outcome.displayLabel,
             mode: outcome.mode,
             dryRun: outcome.mode === 'fixture' ? true : undefined,
           })
@@ -151,7 +153,7 @@ function SyncFailure({
   onDismiss: () => void
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const name = getProviderDisplayName(outcome.provider)
+  const name = outcome.displayLabel || getProviderDisplayName(outcome.provider)
 
   return (
     <Alert variant="destructive">

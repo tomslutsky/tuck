@@ -312,7 +312,7 @@ describe('Unified Setup & Data Health Check', () => {
       .run(nowMs - 10 * 86_400_000)
     backend.backendDb.sqlite
       .prepare(
-        "UPDATE ibkr_connections SET last_sync_at = ?, last_sync_status = 'ok'",
+        "UPDATE provider_connections SET last_sync_at = ?, last_sync_status = 'ok' WHERE provider = 'ibkr'",
       )
       .run(nowMs - 20 * 86_400_000)
 

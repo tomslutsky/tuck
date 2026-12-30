@@ -13,6 +13,7 @@ import {
   isElectronBridgeAvailable,
 } from '~/lib/collectorClient'
 import { stripIpcErrorPrefix } from '~/lib/format'
+import { backendKeys } from '~/lib/trpc'
 import type { ReactNode } from 'react'
 import type {
   RawIngestionProvider,
@@ -23,6 +24,11 @@ import type { RendererRunSyncOptions } from '~/types/famfin.d.ts'
 
 export type SyncMode = NonNullable<RendererRunSyncOptions['mode']>
 
+export interface TriggerSyncOptions extends RendererRunSyncOptions {
+  /** Optional display label for status banners (e.g. "כאל · בת זוג"). */
+  displayLabel?: string
+}
+
 export interface ActivityLogEntry {
   id: string
   timestamp: number
@@ -31,6 +37,8 @@ export interface ActivityLogEntry {
 
 export interface ActiveSync {
   provider: RawIngestionProvider
+  connectionId?: string
+  displayLabel?: string
   mode: SyncMode
   startedAt: number
   stage: SyncProgressEvent['stage'] | null
@@ -40,6 +48,8 @@ export type SyncOutcome =
   | {
       kind: 'success'
       provider: RawIngestionProvider
+      connectionId?: string
+      displayLabel?: string
       mode: SyncMode
       result: RunSyncResult
       finishedAt: number
@@ -47,6 +57,8 @@ export type SyncOutcome =
   | {
       kind: 'error'
       provider: RawIngestionProvider
+      connectionId?: string
+      displayLabel?: string
       mode: SyncMode
       message: string
       finishedAt: number
@@ -70,7 +82,7 @@ interface SyncActivityContextValue {
   active: ActiveSync | null
   outcome: SyncOutcome | null
   isRunning: boolean
-  triggerSync: (options: RendererRunSyncOptions) => void
+  triggerSync: (options: TriggerSyncOptions) => void
   dismissOutcome: () => void
   clearLogs: () => void
   getManualLogin: (provider: RawIngestionProvider) => boolean
@@ -99,23 +111,28 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
         },
         ...prev.slice(0, 99),
       ])
-      setActive((prev) =>
-        prev && prev.provider === event.provider
-          ? { ...prev, stage: event.stage }
-          : prev,
-      )
+      setActive((prev) => {
+        if (!prev) return prev
+        const matches = prev.connectionId
+          ? event.connectionId === prev.connectionId
+          : prev.provider === event.provider
+        return matches ? { ...prev, stage: event.stage } : prev
+      })
     })
     return unsubscribe
   }, [])
 
   const syncMutation = useMutation({
-    mutationFn: async (options: RendererRunSyncOptions) => {
-      return await getBridge().runSync(options)
+    mutationFn: async (options: TriggerSyncOptions) => {
+      const { displayLabel: _displayLabel, ...bridgeOptions } = options
+      return await getBridge().runSync(bridgeOptions)
     },
     onMutate: (variables) => {
       setOutcome(null)
       setActive({
         provider: variables.provider,
+        connectionId: variables.connectionId,
+        displayLabel: variables.displayLabel,
         mode: variables.mode ?? 'auto',
         startedAt: Date.now(),
         stage: null,
@@ -125,6 +142,8 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
       setOutcome({
         kind: 'success',
         provider: result.provider,
+        connectionId: result.connectionId ?? variables.connectionId,
+        displayLabel: variables.displayLabel,
         mode: variables.mode ?? 'auto',
         result,
         finishedAt: Date.now(),
@@ -133,13 +152,26 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
         queryKey: companionKeys.syncPlan(),
       })
       void queryClient.invalidateQueries({
-        queryKey: companionKeys.browserSession(result.provider),
+        queryKey: companionKeys.browserSession(
+          result.provider,
+          result.connectionId ?? variables.connectionId,
+        ),
       })
+      void queryClient.invalidateQueries({
+        queryKey: backendKeys.connections,
+      })
+      if (variables.connectionId) {
+        void queryClient.invalidateQueries({
+          queryKey: backendKeys.connection(variables.connectionId),
+        })
+      }
     },
     onError: (error, variables) => {
       setOutcome({
         kind: 'error',
         provider: variables.provider,
+        connectionId: variables.connectionId,
+        displayLabel: variables.displayLabel,
         mode: variables.mode ?? 'auto',
         message:
           error instanceof Error
@@ -147,6 +179,14 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
             : 'אירעה שגיאה לא צפויה.',
         finishedAt: Date.now(),
       })
+      void queryClient.invalidateQueries({
+        queryKey: backendKeys.connections,
+      })
+      if (variables.connectionId) {
+        void queryClient.invalidateQueries({
+          queryKey: backendKeys.connection(variables.connectionId),
+        })
+      }
     },
     onSettled: () => {
       setActive(null)
@@ -179,7 +219,7 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const { mutate, isPending } = syncMutation
 
   const triggerSync = useCallback(
-    (options: RendererRunSyncOptions) => {
+    (options: TriggerSyncOptions) => {
       const manualLogin =
         options.manualLogin ??
         (options.mode === 'fixture'
