@@ -39,6 +39,7 @@ import {
   storeGlobalBoiRates,
   storeSymbolPrices,
 } from './fx.ts'
+import { getSetupHealthCheck } from './healthCheck.ts'
 import { getLocalHousehold } from './household.ts'
 import { fetchIbkrFlexXml, readSecret, saveSecret } from './ibkr.ts'
 import {
@@ -948,6 +949,18 @@ export const appRouter = router({
       .mutation(({ ctx, input }) =>
         ctx.runMutation(deleteIngestionBatch, input),
       ),
+  }),
+
+  healthCheck: router({
+    get: endpoint
+      .input(
+        z
+          .object({
+            nowIso: z.string().min(1).optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) => ctx.runQuery(getSetupHealthCheck, input)),
   }),
 })
 

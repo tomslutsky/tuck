@@ -14,6 +14,8 @@ export function getBridge() {
   return window.famfin
 }
 
+export const LAST_BACKUP_EXPORT_KEY = 'tuck:lastBackupExportAt'
+
 export const companionKeys = {
   all: ['companion'] as const,
   providers: () => [...companionKeys.all, 'providers'] as const,
@@ -23,6 +25,9 @@ export const companionKeys = {
   browserSession: (provider: RawIngestionProvider) =>
     [...companionKeys.all, 'browserSession', provider] as const,
   scheduleStatus: () => [...companionKeys.all, 'scheduleStatus'] as const,
+  relayStatus: () => [...companionKeys.all, 'relayStatus'] as const,
+  relayHealth: () => [...companionKeys.all, 'relayHealth'] as const,
+  backupInfo: () => [...companionKeys.all, 'backupInfo'] as const,
   appUpdate: () => [...companionKeys.all, 'appUpdate'] as const,
 }
 
@@ -68,6 +73,35 @@ export function scheduleStatusQueryOptions() {
   return queryOptions({
     queryKey: companionKeys.scheduleStatus(),
     queryFn: () => getBridge().getScheduleStatus(),
+  })
+}
+
+export function relayStatusQueryOptions() {
+  return queryOptions({
+    queryKey: companionKeys.relayStatus(),
+    queryFn: () => getBridge().relayGetStatus(),
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+  })
+}
+
+export function relayHealthQueryOptions(enabled: boolean) {
+  return queryOptions({
+    queryKey: companionKeys.relayHealth(),
+    queryFn: () => getBridge().relayCheckHealth(),
+    enabled,
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function backupInfoQueryOptions() {
+  return queryOptions({
+    queryKey: companionKeys.backupInfo(),
+    queryFn: () => getBridge().backupGetInfo(),
+    staleTime: 1000 * 60 * 5,
+    retry: false,
   })
 }
 

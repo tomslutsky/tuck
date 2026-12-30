@@ -31,6 +31,7 @@ import type {
   PlanningProfileDto,
   ScenarioComparisonDto,
   ScenarioDto,
+  SetupHealthCheckDto,
   TransactionItemDto,
   TransactionPageCursor,
   VisitDiffDto,
@@ -240,6 +241,7 @@ export const backendKeys = {
     ['backend', 'assistantThread', threadId] as const,
   visitDiff: ['backend', 'visitDiff'] as const,
   dataSources: ['backend', 'dataSources'] as const,
+  setupHealthCheck: ['backend', 'setupHealthCheck'] as const,
 }
 
 const DOMAIN_QUERY_KEYS: Record<
@@ -262,6 +264,7 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
+    ['backend', 'setupHealthCheck'],
   ],
   cashflow: [
     ['backend', 'monthlyCashFlow'],
@@ -269,6 +272,7 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'cashflowEarmarks'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
+    ['backend', 'setupHealthCheck'],
   ],
   investments: [
     ['backend', 'portfolio'],
@@ -276,12 +280,14 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
+    ['backend', 'setupHealthCheck'],
   ],
   pension: [
     ['backend', 'pension'],
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
+    ['backend', 'setupHealthCheck'],
   ],
   planning: [
     ['backend', 'planningProfile'],
@@ -295,6 +301,7 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
+    ['backend', 'setupHealthCheck'],
   ],
   visitDiff: [['backend', 'visitDiff']],
   sync: [backendKeys.all],
@@ -853,5 +860,13 @@ export function useDeleteIngestionBatch() {
   return useMutation({
     mutationFn: (batchRowId: string) =>
       trpc.sources.deleteBatch.mutate({ batchRowId }),
+  })
+}
+
+export function useSetupHealthCheck() {
+  return useQuery<SetupHealthCheckDto>({
+    queryKey: backendKeys.setupHealthCheck,
+    queryFn: () => trpc.healthCheck.get.query(),
+    staleTime: Infinity,
   })
 }

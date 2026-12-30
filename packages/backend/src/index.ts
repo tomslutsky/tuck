@@ -44,6 +44,7 @@ import {
   storeGlobalBoiRates,
   storeSymbolPrices,
 } from './fx.ts'
+import { getSetupHealthCheck } from './healthCheck.ts'
 import {
   ensureLocalHousehold,
   findLocalHousehold,
@@ -186,6 +187,13 @@ import type {
   SyncBoiRatesResult,
   SyncSymbolPricesResult,
 } from './fx.ts'
+import type {
+  HealthCheckActionPath,
+  HealthCheckItemDto,
+  HealthCheckSeverity,
+  SetupHealthCheckDto,
+  SetupHealthCheckInput,
+} from './healthCheck.ts'
 import type { LocalHousehold } from './household.ts'
 import type { FetchIbkrFlexXmlResult, SyncIbkrResult } from './ibkr.ts'
 import type {
@@ -341,6 +349,7 @@ export {
   getPensionOverview,
   getPlanningProfile,
   getPortfolioOverview,
+  getSetupHealthCheck,
   getTransactionStats,
   getTransactionsByIds,
   getVisitDiff,
@@ -457,6 +466,9 @@ export type {
   FetchIbkrFlexXmlResult,
   FinalizeAssistantMessageInput,
   FxRateEntry,
+  HealthCheckActionPath,
+  HealthCheckItemDto,
+  HealthCheckSeverity,
   HouseholdAnnotationDto,
   IbkrConnectionDto,
   IbkrConnectionRecord,
@@ -501,6 +513,8 @@ export type {
   ScenarioParamsInput,
   ScenarioProjectionResultDto,
   SearchTransactionsSummaryResult,
+  SetupHealthCheckDto,
+  SetupHealthCheckInput,
   SymbolPriceEntry,
   SymbolPriceQuote,
   SyncBoiRatesResult,

@@ -84,6 +84,7 @@ import {
 } from '~/lib/assistantPrefs'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import {
+  LAST_BACKUP_EXPORT_KEY,
   appUpdateQueryOptions,
   companionKeys,
   getBridge,
@@ -461,6 +462,11 @@ export function SettingsPage() {
     try {
       const res = await bridge.backupExport()
       if (!res.cancelled && res.path) {
+        try {
+          window.localStorage.setItem(LAST_BACKUP_EXPORT_KEY, String(Date.now()))
+        } catch {
+          // ignore storage errors
+        }
         const fileName = res.path.split(/[\\/]/).pop() ?? res.path
         setBackupFeedback({
           tone: 'success',

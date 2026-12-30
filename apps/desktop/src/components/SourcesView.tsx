@@ -13,6 +13,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { Disclosure } from './Disclosure'
+import { SetupHealthCheckCard } from './SetupHealthCheckCard'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -336,6 +337,7 @@ export function SourcesView() {
           </p>
         )}
       <SyncFeedbackAlert feedback={ibkr.feedback} onDismiss={ibkr.dismiss} />
+      <SetupHealthCheckCard />
       <LocalBankSyncSection
         pickerOpen={pickerOpen}
         setPickerOpen={setPickerOpen}
