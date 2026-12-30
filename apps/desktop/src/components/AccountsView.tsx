@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { isCardAccount, normalizeProviderCurrency } from '@famfin/shared'
 import { Landmark } from 'lucide-react'
 import { Disclosure } from './Disclosure'
+import { ManualAssetsSection } from './ManualAssetsSection'
 import { Button } from './ui/button'
 import { Card, CardContent } from './ui/card'
 import {
@@ -34,27 +35,30 @@ export function AccountsView({
   if (!accounts) return <Skeleton className="h-44" />
   if (!accounts.length)
     return (
-      <Card>
-        <CardContent>
-          <Empty className="py-12">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Landmark />
-              </EmptyMedia>
-              <EmptyTitle>עוד אין חשבונות מחוברים</EmptyTitle>
-              <EmptyDescription>
-                חברו בנק או כרטיס אשראי כדי לראות יתרות, חיובים פתוחים וכיסוי
-                תאריכים.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button nativeButton={false} render={<Link to="/sources" />}>
-                להגדרת מקורות נתונים
-              </Button>
-            </EmptyContent>
-          </Empty>
-        </CardContent>
-      </Card>
+      <div className="flex flex-col gap-6">
+        <Card>
+          <CardContent>
+            <Empty className="py-12">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Landmark />
+                </EmptyMedia>
+                <EmptyTitle>עוד אין חשבונות מחוברים</EmptyTitle>
+                <EmptyDescription>
+                  חברו בנק או כרטיס אשראי כדי לראות יתרות, חיובים פתוחים וכיסוי
+                  תאריכים.
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button nativeButton={false} render={<Link to="/sources" />}>
+                  להגדרת מקורות נתונים
+                </Button>
+              </EmptyContent>
+            </Empty>
+          </CardContent>
+        </Card>
+        <ManualAssetsSection />
+      </div>
     )
   const banks = accounts.filter((a) => !isCardAccount(a))
   const cards = accounts.filter((a) => isCardAccount(a))
@@ -145,6 +149,7 @@ export function AccountsView({
     <div className="flex flex-col gap-6">
       {group('חשבונות בנק', banks)}
       {group('חיובי אשראי פתוחים', cards, true)}
+      <ManualAssetsSection />
     </div>
   )
 }
