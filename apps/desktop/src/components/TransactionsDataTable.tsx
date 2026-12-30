@@ -8,7 +8,9 @@ import {
 import { cn } from 'cn'
 import {
   ArrowUpDown,
+  CalendarOff,
   ChevronDown,
+  EyeOff,
   PencilLine,
   Search,
   SlidersHorizontal,
@@ -41,7 +43,13 @@ import {
   TableHeader,
   TableRow,
 } from '~/components/ui/table'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '~/components/ui/tooltip'
 import { formatShortDate, formatSignedCurrency } from '~/lib/format'
+import { useUpdateTransactionHousehold } from '~/lib/trpc'
 import type {
   ColumnDef,
   SortingState,
@@ -79,6 +87,7 @@ export function TransactionsDataTable({
   onSelectTransaction,
 }: TransactionsDataTableProps) {
   const [sorting, setSorting] = useState<SortingState>([])
+  const updateTransaction = useUpdateTransactionHousehold()
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({
     status: false,
   })
@@ -164,12 +173,21 @@ export function TransactionsDataTable({
           const isExcluded = Boolean(
             txn.household?.excluded ?? txn.autoExcluded,
           )
+          const isOneOff = Boolean(txn.household?.oneOff)
 
           return (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="whitespace-normal wrap-anywhere">
                 {category ?? '—'}
               </span>{' '}
+              {isOneOff && (
+                <Badge
+                  variant="outline"
+                  className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                >
+                  חד־פעמי
+                </Badge>
+              )}
               {isExcluded && <Badge variant="outline">מוחרג</Badge>}
             </div>
           )
@@ -227,23 +245,116 @@ export function TransactionsDataTable({
       {
         id: 'actions',
         enableHiding: false,
-        header: () => <span className="sr-only">עריכה</span>,
-        cell: ({ row }) => (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={'עריכת תנועה ' + row.original.description}
-            onClick={(e) => {
-              e.stopPropagation()
-              onSelectTransaction(row.original)
-            }}
-          >
-            <PencilLine />
-          </Button>
-        ),
+        header: () => <span className="sr-only">פעולות</span>,
+        cell: ({ row }) => {
+          const txn = row.original
+          const isOneOff = Boolean(txn.household?.oneOff)
+          const isExcluded = Boolean(
+            txn.household?.excluded ?? txn.autoExcluded,
+          )
+          const isBusy =
+            updateTransaction.isPending &&
+            updateTransaction.variables?.transactionId === txn.id
+
+          return (
+            <div className="flex items-center justify-end gap-0.5">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={isBusy}
+                      aria-label={
+                        isOneOff
+                          ? 'הסר סימון חד־פעמית'
+                          : 'סמן כהוצאה חד־פעמית (מחוץ לתזרים השוטף)'
+                      }
+                      className={cn(
+                        isOneOff
+                          ? 'text-amber-600 hover:text-amber-700 dark:text-amber-400'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        updateTransaction.mutate({
+                          transactionId: txn.id,
+                          oneOff: !isOneOff,
+                        })
+                      }}
+                    />
+                  }
+                >
+                  <CalendarOff className="size-4" aria-hidden />
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  {isOneOff
+                    ? 'הסר סימון חד־פעמית'
+                    : 'הוצאה חד־פעמית (מחוץ לתזרים השוטף)'}
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={isBusy}
+                      aria-label={
+                        isExcluded
+                          ? 'כלול חזרה בתזרים'
+                          : 'החרג מחישובי הוצאות'
+                      }
+                      className={cn(
+                        isExcluded
+                          ? 'text-destructive hover:text-destructive'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        updateTransaction.mutate({
+                          transactionId: txn.id,
+                          excluded: !isExcluded,
+                        })
+                      }}
+                    />
+                  }
+                >
+                  <EyeOff className="size-4" aria-hidden />
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  {isExcluded ? 'כלול חזרה בתזרים' : 'החרג מחישובי הוצאות'}
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={'עריכת תנועה ' + txn.description}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onSelectTransaction(txn)
+                      }}
+                    />
+                  }
+                >
+                  <PencilLine className="size-4" aria-hidden />
+                </TooltipTrigger>
+                <TooltipContent side="top">עריכת תנועה</TooltipContent>
+              </Tooltip>
+            </div>
+          )
+        },
       },
     ],
-    [onSelectTransaction, columnVisibility.status],
+    [onSelectTransaction, columnVisibility.status, updateTransaction],
   )
 
   const table = useReactTable({

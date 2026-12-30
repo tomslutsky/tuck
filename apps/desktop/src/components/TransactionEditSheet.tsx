@@ -1,4 +1,3 @@
-import { Disclosure } from './Disclosure'
 import { useMemo } from 'react'
 import { CANONICAL_CATEGORIES } from '@famfin/shared'
 import { useForm } from '@tanstack/react-form'
@@ -339,15 +338,18 @@ export function TransactionEditSheet({
                 />
 
                 <div className="flex flex-col gap-3">
-                  <Disclosure keepMounted title="אופן החישוב">
+                  <div className="flex flex-col gap-3 rounded-xl border bg-muted/20 p-3.5">
                     <form.Field
-                      name="excluded"
+                      name="oneOff"
                       children={(field) => (
                         <Field orientation="horizontal">
                           <div className="flex flex-1 flex-col gap-0.5">
                             <FieldLabel htmlFor={field.name}>
-                              החרגה מחישובי הוצאות
+                              הוצאה חד־פעמית
                             </FieldLabel>
+                            <FieldDescription>
+                              מוצגת בנפרד מההוצאות השוטפות.
+                            </FieldDescription>
                           </div>
                           <Switch
                             id={field.name}
@@ -363,16 +365,13 @@ export function TransactionEditSheet({
                     <Separator />
 
                     <form.Field
-                      name="oneOff"
+                      name="excluded"
                       children={(field) => (
                         <Field orientation="horizontal">
                           <div className="flex flex-1 flex-col gap-0.5">
                             <FieldLabel htmlFor={field.name}>
-                              הוצאה חד־פעמית
+                              החרגה מחישובי הוצאות
                             </FieldLabel>
-                            <FieldDescription>
-                              מוצגת בנפרד מההוצאות השוטפות.
-                            </FieldDescription>
                           </div>
                           <Switch
                             id={field.name}
@@ -420,7 +419,7 @@ export function TransactionEditSheet({
                         </Field>
                       )}
                     />
-                  </Disclosure>
+                  </div>
 
                   <form.Field
                     name="applyToSimilar"
