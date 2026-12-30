@@ -58,6 +58,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          body: |
+            ### Install / Upgrade on macOS (Apple Silicon)
+            1. Download `Tuck-*-arm64.dmg` below and drag **Tuck** into **Applications**.
+            2. Because this build is unsigned, remove the macOS download quarantine flag once in Terminal:
+               ```bash
+               xattr -cr /Applications/Tuck.app
+               ```
+            3. Open **Tuck** normally. Your local database and macOS Keychain credentials are preserved across upgrades.
           files: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.dmg.blockmap

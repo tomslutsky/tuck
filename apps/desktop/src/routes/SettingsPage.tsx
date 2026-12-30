@@ -165,7 +165,7 @@ export function SettingsPage() {
     null,
   )
   const [copiedRelayField, setCopiedRelayField] = useState<
-    'mcpUrl' | 'passphrase' | null
+    'mcpUrl' | 'passphrase' | 'xattr' | null
   >(null)
   const [relayActionError, setRelayActionError] = useState<string | null>(null)
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null)
@@ -319,7 +319,7 @@ export function SettingsPage() {
   }
 
   async function copyRelayValue(
-    field: 'mcpUrl' | 'passphrase',
+    field: 'mcpUrl' | 'passphrase' | 'xattr',
     value: string,
   ) {
     try {
@@ -1966,6 +1966,38 @@ export function SettingsPage() {
                     GitHub Releases
                   </Button>
                 )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3 py-2 text-xs">
+                <span className="text-muted-foreground">
+                  לאחר העתקת האפליקציה ל־Applications (עבור גרסה לא חתומה):
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <code
+                    dir="ltr"
+                    className="rounded bg-background/80 px-2 py-0.5 font-mono text-[11px] text-foreground"
+                  >
+                    xattr -cr /Applications/Tuck.app
+                  </code>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() =>
+                      void copyRelayValue(
+                        'xattr',
+                        'xattr -cr /Applications/Tuck.app',
+                      )
+                    }
+                  >
+                    {copiedRelayField === 'xattr' ? (
+                      <Check data-icon="inline-start" />
+                    ) : (
+                      <Copy data-icon="inline-start" />
+                    )}
+                    {copiedRelayField === 'xattr' ? 'הועתק' : 'העתקה'}
+                  </Button>
+                </div>
               </div>
             </>
           )}
