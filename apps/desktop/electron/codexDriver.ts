@@ -736,8 +736,17 @@ export function createCodexCliDriver(
 
         try {
           if (!cachedCliVersion) {
+            const cliDir = path.dirname(cliPath)
+            const currentPath = process.env.PATH ?? ''
+            const versionEnv = {
+              ...process.env,
+              PATH: currentPath.includes(cliDir)
+                ? currentPath
+                : `${cliDir}${path.delimiter}${currentPath}`,
+            }
             const { stdout } = await execFileAsync(cliPath, ['--version'], {
               timeout: 5000,
+              env: versionEnv,
             })
             cachedCliVersion = stdout.trim()
           }
