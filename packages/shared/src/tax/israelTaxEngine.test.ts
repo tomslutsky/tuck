@@ -95,16 +95,16 @@ describe('Israeli Tax Tables & Progressive Tax Engine', () => {
     expect(aboveCap.marginalCombinedRatePct).toBe(47)
   })
 
-  it('applies Amendment 277 surtax (+3% ordinary / +5% capital gains) ONLY on the slice above ₪721,560', () => {
+  it('applies Amendment 277 surtax (+3% on total above ₪721,560; +2% additional ONLY when capital gains alone exceed ₪721,560)', () => {
     // Base salary ₪650,000 (above NI cap ₪608,340, below surtax threshold ₪721,560 by ₪71,560)
     // Add ₪100,000 ordinary bonus + ₪100,000 capital gain:
     // - Ordinary crosses threshold by ₪28,440 (750,000 - 721,560):
     //   * Income tax: 100,000 * 47% = 47,000
     //   * NI/Health: 0 (already above cap)
     //   * Ordinary surtax: 28,440 * 3% = 853.20
-    // - Capital gain (₪100,000) sits entirely above threshold (750,000 -> 850,000):
+    // - Capital gain (₪100,000) sits above total threshold (750k -> 850k) but is below ₪721,560 on its own:
     //   * Base CG tax: 100,000 * 25% = 25,000
-    //   * CG surtax: 100,000 * 5% = 5,000
+    //   * CG surtax: 100,000 * 3% = 3,000 (no +2% capital-only surtax since 100,000 < 721,560)
     const sim = simulateMarginalTaxEvent({
       taxYear: 2026,
       baseAnnualGrossIls: 650000,
@@ -120,20 +120,34 @@ describe('Israeli Tax Tables & Progressive Tax Engine', () => {
     expect(sim.incrementalOrdinarySurtaxIls).toBe(853.2)
     expect(sim.capitalGainsBaseTaxIls).toBe(25000)
     expect(sim.capitalGainsSurtaxSliceIls).toBe(100000)
-    expect(sim.incrementalCapitalGainsSurtaxIls).toBe(5000)
-    expect(sim.incrementalSurtaxIls).toBe(5853.2)
-    expect(sim.totalIncrementalTaxIls).toBe(77853.2)
-    expect(sim.netProceedsIls).toBe(122146.8)
+    expect(sim.incrementalCapitalGainsSurtaxIls).toBe(3000)
+    expect(sim.incrementalSurtaxIls).toBe(3853.2)
+    expect(sim.totalIncrementalTaxIls).toBe(75853.2)
+    expect(sim.netProceedsIls).toBe(124146.8)
+
+    // Large capital gain (₪900,000 alone > ₪721,560) triggers BOTH 3% base surtax + 2% capital-only surtax on ₪178,440
+    const largeCg = simulateMarginalTaxEvent({
+      taxYear: 2026,
+      baseAnnualGrossIls: 400000,
+      creditPoints: 2.25,
+      ordinaryIncomeDeltaIls: 0,
+      capitalGainsDeltaIls: 900000,
+    })
+    // Total = 1,300,000 => 578,440 above 721,560 * 3% = 17,353.20
+    // Capital-only above 721,560 = 178,440 * 2% = 3,568.80
+    // Total CG surtax = 20,922
+    expect(largeCg.capitalGainsSurtaxSliceIls).toBe(578440)
+    expect(largeCg.incrementalCapitalGainsSurtaxIls).toBe(20922)
   })
 
   it('computes 2-year 50/50 split tax savings when crossing surtax threshold with a Section 102 RSU sale', () => {
     // Base salary ₪650,000; Section 102 RSU sale: ₪50,000 ordinary + ₪150,000 capital gain
     // Single year:
     //   - Ordinary brings income to ₪700,000 (below ₪721,560 => 0 ordinary surtax)
-    //   - Capital gain brings total to ₪850,000 => ₪128,440 above threshold * 5% = ₪6,422 surtax
+    //   - Capital gain brings total to ₪850,000 => ₪128,440 above threshold * 3% = ₪3,853.20 surtax
     // 2-year split (each year: ₪25,000 ordinary + ₪75,000 capital gain):
-    //   - Each year total = ₪750,000 => ₪28,440 above threshold * 5% = ₪1,422 surtax/yr => ₪2,844 total
-    //   - Tax saved = ₪6,422 - ₪2,844 = ₪3,578!
+    //   - Each year total = ₪750,000 => ₪28,440 above threshold * 3% = ₪853.20 surtax/yr => ₪1,706.40 total
+    //   - Tax saved = ₪3,853.20 - ₪1,706.40 = ₪2,146.80!
     const sim = simulateMarginalTaxEvent({
       taxYear: 2026,
       baseAnnualGrossIls: 650000,
@@ -144,13 +158,15 @@ describe('Israeli Tax Tables & Progressive Tax Engine', () => {
 
     expect(sim.ordinarySurtaxSliceIls).toBe(0)
     expect(sim.capitalGainsSurtaxSliceIls).toBe(128440)
-    expect(sim.incrementalCapitalGainsSurtaxIls).toBe(6422)
-    expect(sim.twoYearSplitComparison.taxSavedIls).toBe(3578)
-    expect(sim.twoYearSplitComparison.totalTwoYearTaxIls).toBe(
-      sim.totalIncrementalTaxIls - 3578,
+    expect(sim.incrementalCapitalGainsSurtaxIls).toBe(3853.2)
+    expect(sim.twoYearSplitComparison.taxSavedIls).toBe(2146.8)
+    expect(sim.twoYearSplitComparison.totalTwoYearTaxIls).toBeCloseTo(
+      sim.totalIncrementalTaxIls - 2146.8,
+      2,
     )
-    expect(sim.twoYearSplitComparison.twoYearNetProceedsIls).toBe(
-      sim.netProceedsIls + 3578,
+    expect(sim.twoYearSplitComparison.twoYearNetProceedsIls).toBeCloseTo(
+      sim.netProceedsIls + 2146.8,
+      2,
     )
   })
 })

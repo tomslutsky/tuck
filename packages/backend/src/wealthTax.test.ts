@@ -569,7 +569,7 @@ describe('Net-of-tax wealth & planning profile (Slice A)', () => {
       expect(wealth.effectiveRates.ordinaryTaxRatePct).toBe(47)
       expect(wealth.effectiveRates.capitalGainsTaxRatePct).toBe(25)
       expect(wealth.brokerage.netUnrealizedGainIls).toBe(100000)
-      expect(wealth.brokerage.estimatedTaxIls).toBe(26422)
+      expect(wealth.brokerage.estimatedTaxIls).toBe(25853.2)
 
       // Direct query defaults baseAnnualGrossIls & creditPoints from planning_profile
       const directSim = backend.runQuery(simulateTax, {
@@ -578,7 +578,7 @@ describe('Net-of-tax wealth & planning profile (Slice A)', () => {
       })
       expect(directSim.baseAnnualGrossIls).toBe(650000)
       expect(directSim.creditPoints).toBe(2.25)
-      expect(directSim.twoYearSplitComparison.taxSavedIls).toBe(3578)
+      expect(directSim.twoYearSplitComparison.taxSavedIls).toBe(2146.8)
 
       // tRPC endpoint planning.simulateTax works identically
       const caller = backend.createCaller()
@@ -589,7 +589,7 @@ describe('Net-of-tax wealth & planning profile (Slice A)', () => {
       expect(rpcSim.totalIncrementalTaxIls).toBe(
         directSim.totalIncrementalTaxIls,
       )
-      expect(rpcSim.twoYearSplitComparison.taxSavedIls).toBe(3578)
+      expect(rpcSim.twoYearSplitComparison.taxSavedIls).toBe(2146.8)
     } finally {
       backend.close()
     }

@@ -276,10 +276,17 @@ function computeSingleYearEventInternal(
     Math.max(0, totalAfterOrdinary - surtaxThreshold)
 
   const capitalGainsBaseTax = cgDelta * (capitalGainsBaseRatePct / 100)
-  const capitalGainsSurtaxRatePct =
-    table.surtax.ordinaryRatePct + table.surtax.additionalCapitalGainsRatePct
+  // Amendment 277 (2025):
+  // - 3% surtax applies to total taxable income (ordinary + capital) above ₪721,560.
+  // - Additional +2% surtax applies ONLY to capital income exceeding ₪721,560 on its own.
+  const capitalGainsAdditionalSurtaxSlice = Math.max(
+    0,
+    cgDelta - surtaxThreshold,
+  )
   const incrementalCapitalGainsSurtax =
-    capitalGainsSurtaxSlice * (capitalGainsSurtaxRatePct / 100)
+    capitalGainsSurtaxSlice * (table.surtax.ordinaryRatePct / 100) +
+    capitalGainsAdditionalSurtaxSlice *
+      (table.surtax.additionalCapitalGainsRatePct / 100)
 
   const incrementalSurtax =
     incrementalOrdinarySurtax + incrementalCapitalGainsSurtax
