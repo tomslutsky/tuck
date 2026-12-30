@@ -35,6 +35,7 @@ import type {
   ScenarioComparisonDto,
   ScenarioDto,
   SetupHealthCheckDto,
+  SimulateTaxInput,
   TransactionItemDto,
   TransactionPageCursor,
   VisitDiffDto,
@@ -238,6 +239,8 @@ export const backendKeys = {
   planningProfile: ['backend', 'planningProfile'] as const,
   netWealth: (params?: NetWealthInput) =>
     ['backend', 'netWealth', params ?? {}] as const,
+  simulateTax: (params?: SimulateTaxInput) =>
+    ['backend', 'simulateTax', params ?? {}] as const,
   scenarios: ['backend', 'scenarios'] as const,
   scenarioComparison: (params?: CompareScenariosInput) =>
     ['backend', 'scenarioComparison', params ?? {}] as const,
@@ -638,6 +641,15 @@ export function useNetWealthBreakdown(params?: NetWealthInput) {
   return useQuery<NetWealthBreakdownDto>({
     queryKey: backendKeys.netWealth(params),
     queryFn: () => trpc.planning.getNetWealth.query(params),
+    staleTime: Infinity,
+  })
+}
+
+export function useSimulateTax(params?: SimulateTaxInput, enabled = true) {
+  return useQuery({
+    queryKey: backendKeys.simulateTax(params),
+    queryFn: () => trpc.planning.simulateTax.query(params),
+    enabled,
     staleTime: Infinity,
   })
 }

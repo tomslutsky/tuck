@@ -7,6 +7,7 @@ import {
   ingestRawBankPayload,
   persistBrokerageBatch,
   persistPensionPayload,
+  simulateTax,
   storeGlobalBoiRates,
   storeSymbolPrices,
   updateCashflowSettings,
@@ -485,6 +486,110 @@ describe('Net-of-tax wealth & planning profile (Slice A)', () => {
       expect(wealth.equity.grants[0]?.grossIls).toBe(7000)
       expect(wealth.equity.grants[0]?.estimatedTaxIls).toBe(2520)
       expect(wealth.equity.grants[0]?.netIls).toBe(4480)
+    } finally {
+      backend.close()
+    }
+  })
+
+  it('uses Israeli progressive tax engine for salary-backed net wealth and planning.simulateTax tRPC endpoint', async () => {
+    const backend = createLocalBackend({ dbPath: ':memory:' })
+    try {
+      const initial = backend.runQuery(getPlanningProfile)
+      expect(initial.annualGrossSalaryIls).toBeNull()
+      expect(initial.taxCreditPoints).toBe(2.25)
+      expect(initial.taxYear).toBe(2026)
+
+      // Persist salary-backed tax profile: ₪650,000/yr (above NI cap, ₪71,560 below surtax threshold)
+      const updated = backend.runMutation(updatePlanningProfile, {
+        annualGrossSalaryIls: 650000,
+        taxCreditPoints: 2.25,
+        taxYear: 2026,
+      })
+      expect(updated.annualGrossSalaryIls).toBe(650000)
+      expect(updated.taxCreditPoints).toBe(2.25)
+      expect(updated.taxYear).toBe(2026)
+
+      backend.runMutation(storeGlobalBoiRates, [
+        {
+          fromCurrency: 'USD',
+          toCurrency: 'ILS',
+          rate: 4.0,
+          reportDate: '2026-11-15',
+        },
+      ])
+
+      // Brokerage unrealized gain = $25,000 * 4.0 = ₪100,000
+      // With ₪650,000 salary, only ₪28,440 crosses ₪721,560 surtax threshold:
+      // Base CG tax = ₪100,000 * 25% = ₪25,000
+      // Surtax = ₪28,440 * 5% = ₪1,422
+      // Total brokerage tax = ₪26,422
+      backend.runMutation(persistBrokerageBatch, {
+        batchId: 'tax-salary-ibkr-001',
+        payloadHash: 'hash-salary-ibkr-001',
+        transport: 'batch-import',
+        source: {
+          collector: 'test',
+          collectorVersion: '1.0.0',
+          provider: 'ibkr',
+          mode: 'fixture',
+        },
+        scrapedAt: '2026-11-15T10:00:00.000Z',
+        payload: {
+          provider: 'ibkr',
+          coverageStart: '2026-11-01',
+          coverageEnd: '2026-11-15',
+          accounts: [
+            {
+              accountNumber: 'U999999',
+              baseCurrency: 'USD',
+              navInBase: 50000,
+              navDate: '2026-11-15',
+              cashBalances: [],
+              positions: [
+                {
+                  symbol: 'VWRA',
+                  currency: 'USD',
+                  quantity: 100,
+                  marketValue: 50000,
+                  costBasis: 25000,
+                  asOfDate: '2026-11-15',
+                  restrictionStatus: 'sellable',
+                },
+              ],
+              activities: [],
+            },
+          ],
+          fxRates: [],
+        },
+      })
+
+      const wealth = backend.runQuery(getNetWealthBreakdown, {
+        asOfDate: '2026-11-15',
+      })
+      expect(wealth.effectiveRates.ordinaryTaxRatePct).toBe(47)
+      expect(wealth.effectiveRates.capitalGainsTaxRatePct).toBe(25)
+      expect(wealth.brokerage.netUnrealizedGainIls).toBe(100000)
+      expect(wealth.brokerage.estimatedTaxIls).toBe(25853.2)
+
+      // Direct query defaults baseAnnualGrossIls & creditPoints from planning_profile
+      const directSim = backend.runQuery(simulateTax, {
+        ordinaryIncomeDeltaIls: 50000,
+        capitalGainsDeltaIls: 150000,
+      })
+      expect(directSim.baseAnnualGrossIls).toBe(650000)
+      expect(directSim.creditPoints).toBe(2.25)
+      expect(directSim.twoYearSplitComparison.taxSavedIls).toBe(2146.8)
+
+      // tRPC endpoint planning.simulateTax works identically
+      const caller = backend.createCaller()
+      const rpcSim = await caller.planning.simulateTax({
+        ordinaryIncomeDeltaIls: 50000,
+        capitalGainsDeltaIls: 150000,
+      })
+      expect(rpcSim.totalIncrementalTaxIls).toBe(
+        directSim.totalIncrementalTaxIls,
+      )
+      expect(rpcSim.twoYearSplitComparison.taxSavedIls).toBe(2146.8)
     } finally {
       backend.close()
     }

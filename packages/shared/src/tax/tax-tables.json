@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "tables": {
+    "2025": {
+      "taxYear": 2025,
+      "currency": "ILS",
+      "sourceNote": "Israel Tax Authority 2025 statutory tables (Amendment 277 surtax; brackets frozen 2025–2027).",
+      "incomeTaxBrackets": [
+        { "upToIls": 84120, "ratePct": 10 },
+        { "upToIls": 120720, "ratePct": 14 },
+        { "upToIls": 193800, "ratePct": 20 },
+        { "upToIls": 269280, "ratePct": 31 },
+        { "upToIls": 560280, "ratePct": 35 },
+        { "upToIls": null, "ratePct": 47 }
+      ],
+      "surtax": {
+        "annualThresholdIls": 721560,
+        "ordinaryRatePct": 3,
+        "additionalCapitalGainsRatePct": 2
+      },
+      "creditPoint": {
+        "annualValueIls": 2904,
+        "monthlyValueIls": 242,
+        "defaultResidentPoints": 2.25
+      },
+      "nationalInsurance": {
+        "reducedTierMonthlyCeilingIls": 7522,
+        "monthlyCapIls": 50695,
+        "reducedNiRatePct": 0.4,
+        "reducedHealthRatePct": 3.1,
+        "fullNiRatePct": 7.0,
+        "fullHealthRatePct": 5.0
+      },
+      "capitalGains": {
+        "standardRatePct": 25
+      },
+      "recognizedCaps": {
+        "kerenHishtalmutMonthlyCapIls": 15712,
+        "pensionSection45aCreditRatePct": 35,
+        "pensionSection45aRecognizedMonthlyIncomeCapIls": 9700,
+        "pensionSection45aEmployeeRateCapPct": 7
+      }
+    },
+    "2026": {
+      "taxYear": 2026,
+      "currency": "ILS",
+      "sourceNote": "Israel Tax Authority 2026 statutory tables (Amendment 277 surtax; brackets frozen 2025–2027).",
+      "incomeTaxBrackets": [
+        { "upToIls": 84120, "ratePct": 10 },
+        { "upToIls": 120720, "ratePct": 14 },
+        { "upToIls": 193800, "ratePct": 20 },
+        { "upToIls": 269280, "ratePct": 31 },
+        { "upToIls": 560280, "ratePct": 35 },
+        { "upToIls": null, "ratePct": 47 }
+      ],
+      "surtax": {
+        "annualThresholdIls": 721560,
+        "ordinaryRatePct": 3,
+        "additionalCapitalGainsRatePct": 2
+      },
+      "creditPoint": {
+        "annualValueIls": 2904,
+        "monthlyValueIls": 242,
+        "defaultResidentPoints": 2.25
+      },
+      "nationalInsurance": {
+        "reducedTierMonthlyCeilingIls": 7522,
+        "monthlyCapIls": 50695,
+        "reducedNiRatePct": 0.4,
+        "reducedHealthRatePct": 3.1,
+        "fullNiRatePct": 7.0,
+        "fullHealthRatePct": 5.0
+      },
+      "capitalGains": {
+        "standardRatePct": 25
+      },
+      "recognizedCaps": {
+        "kerenHishtalmutMonthlyCapIls": 15712,
+        "pensionSection45aCreditRatePct": 35,
+        "pensionSection45aRecognizedMonthlyIncomeCapIls": 9700,
+        "pensionSection45aEmployeeRateCapPct": 7
+      }
+    }
+  }
+}

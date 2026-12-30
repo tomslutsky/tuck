@@ -2,8 +2,14 @@ import { useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useForm } from '@tanstack/react-form'
 import {
+  DEFAULT_ISRAEL_TAX_YEAR,
+  SUPPORTED_ISRAEL_TAX_YEARS,
+  calculateIsraeliIncomeTax,
+} from '@famfin/shared'
+import {
   AlertCircle,
   AlertTriangle,
+  Calculator,
   CheckCircle2,
   Pencil,
   Plus,
@@ -22,9 +28,17 @@ import {
 } from 'recharts'
 import { z } from 'zod'
 import { Disclosure } from '~/components/Disclosure'
+import { IsraeliTaxSimulatorDialog } from '~/components/IsraeliTaxSimulatorDialog'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '~/components/ui/card'
 import {
   Field,
   FieldDescription,
@@ -33,6 +47,15 @@ import {
   FieldLabel,
 } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '~/components/ui/select'
+import { Separator } from '~/components/ui/separator'
 import {
   Sheet,
   SheetClose,
@@ -52,6 +75,7 @@ import {
   TableHeader,
   TableRow,
 } from '~/components/ui/table'
+import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
 import { formatShortDate, formatWholeCurrency } from '~/lib/format'
 import {
   useDeleteScenario,
@@ -93,6 +117,7 @@ export function ScenariosView() {
   const [targetAmountText, setTargetAmountText] = useState('')
   const [showStressBar, setShowStressBar] = useState(false)
   const [profileSheetOpen, setProfileSheetOpen] = useState(false)
+  const [taxSimulatorOpen, setTaxSimulatorOpen] = useState(false)
   const [scenarioSheetOpen, setScenarioSheetOpen] = useState(false)
   const [editingScenario, setEditingScenario] =
     useState<ScenarioProjectionResultDto | null>(null)
@@ -189,14 +214,24 @@ export function ScenariosView() {
                   כל תרחיש שתיצרו יושווה אוטומטית מול המספרים האמיתיים האלה.
                 </p>
               </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setProfileSheetOpen(true)}
-              >
-                <SlidersHorizontal data-icon="inline-start" />
-                הנחות מס ותכנון
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setTaxSimulatorOpen(true)}
+                >
+                  <Calculator data-icon="inline-start" />
+                  סימולטור מס ישראלי
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setProfileSheetOpen(true)}
+                >
+                  <SlidersHorizontal data-icon="inline-start" />
+                  הנחות מס ותכנון
+                </Button>
+              </div>
             </div>
 
             <div className="grid divide-y @xl/page:grid-cols-3 @xl/page:divide-x @xl/page:divide-y-0">
@@ -378,6 +413,14 @@ export function ScenariosView() {
                     {activeStressCount}
                   </Badge>
                 )}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setTaxSimulatorOpen(true)}
+              >
+                <Calculator data-icon="inline-start" />
+                סימולטור מס ישראלי
               </Button>
               <Button
                 size="sm"
@@ -810,6 +853,12 @@ export function ScenariosView() {
         onOpenChange={setProfileSheetOpen}
       />
 
+      <IsraeliTaxSimulatorDialog
+        open={taxSimulatorOpen}
+        profile={profile ?? null}
+        onOpenChange={setTaxSimulatorOpen}
+      />
+
       <ScenarioEditSheet
         open={scenarioSheetOpen}
         scenario={editingScenario}
@@ -821,6 +870,16 @@ export function ScenariosView() {
 }
 
 const profileSchema = z.object({
+  annualGrossSalaryInput: z.string().refine((v) => {
+    if (v.trim() === '') return true
+    const n = Number(v)
+    return Number.isFinite(n) && n >= 0
+  }, 'סכום חיובי או ריק'),
+  taxCreditPoints: z.string().refine((v) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n >= 0 && n <= 30
+  }, 'ערך בין 0 ל-30'),
+  taxYear: z.string(),
   marginalTaxRatePct: z.string().refine((v) => {
     const n = Number(v)
     return Number.isFinite(n) && n >= 0 && n <= 70
@@ -876,8 +935,19 @@ function PlanningProfileForm({
   onSaved: () => void
 }) {
   const updateProfile = useUpdatePlanningProfile()
+  const [salaryCadence, setSalaryCadence] = useState<'annual' | 'monthly'>(
+    'annual',
+  )
+
   const form = useForm({
     defaultValues: {
+      annualGrossSalaryInput:
+        profile?.annualGrossSalaryIls !== null &&
+        profile?.annualGrossSalaryIls !== undefined
+          ? String(profile.annualGrossSalaryIls)
+          : '',
+      taxCreditPoints: String(profile?.taxCreditPoints ?? 2.25),
+      taxYear: String(profile?.taxYear ?? DEFAULT_ISRAEL_TAX_YEAR),
       marginalTaxRatePct: String(profile?.marginalTaxRatePct ?? 47),
       includeSurtax: profile?.includeSurtax ?? false,
       capitalGainsTaxRatePct: String(profile?.capitalGainsTaxRatePct ?? 25),
@@ -890,7 +960,17 @@ function PlanningProfileForm({
     },
     validators: { onSubmit: profileSchema },
     onSubmit: async ({ value }) => {
+      const rawSalary = value.annualGrossSalaryInput.trim()
+      const annualGrossSalaryIls =
+        rawSalary === ''
+          ? null
+          : salaryCadence === 'monthly'
+            ? Math.round(Number(rawSalary) * 12)
+            : Number(rawSalary)
       await updateProfile.mutateAsync({
+        annualGrossSalaryIls,
+        taxCreditPoints: Number(value.taxCreditPoints),
+        taxYear: Number(value.taxYear) || DEFAULT_ISRAEL_TAX_YEAR,
         marginalTaxRatePct: Number(value.marginalTaxRatePct),
         includeSurtax: value.includeSurtax,
         capitalGainsTaxRatePct: Number(value.capitalGainsTaxRatePct),
@@ -904,6 +984,20 @@ function PlanningProfileForm({
     },
   })
 
+  const switchSalaryCadence = (next: 'annual' | 'monthly') => {
+    if (next === salaryCadence) return
+    const current = form.getFieldValue('annualGrossSalaryInput').trim()
+    if (current !== '') {
+      const num = Number(current)
+      if (Number.isFinite(num) && num >= 0) {
+        const converted =
+          next === 'monthly' ? Math.round(num / 12) : Math.round(num * 12)
+        form.setFieldValue('annualGrossSalaryInput', String(converted))
+      }
+    }
+    setSalaryCadence(next)
+  }
+
   return (
     <>
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
@@ -916,6 +1010,208 @@ function PlanningProfileForm({
           }}
         >
           <FieldGroup>
+            <form.Field
+              name="annualGrossSalaryInput"
+              children={(field) => {
+                const isInvalid =
+                  field.state.meta.isTouched && !field.state.meta.isValid
+                return (
+                  <Field data-invalid={isInvalid || undefined}>
+                    <div className="flex items-center justify-between gap-2">
+                      <FieldLabel htmlFor={field.name}>
+                        שכר ברוטו ({salaryCadence === 'annual' ? 'שנתי' : 'חודשי'}
+                        , ₪)
+                      </FieldLabel>
+                      <ToggleGroup
+                        value={[salaryCadence]}
+                        variant="outline"
+                        size="sm"
+                        spacing={0}
+                        onValueChange={(vals) => {
+                          const next = vals[0] as
+                            | 'annual'
+                            | 'monthly'
+                            | undefined
+                          if (next) switchSalaryCadence(next)
+                        }}
+                      >
+                        <ToggleGroupItem value="annual">שנתי</ToggleGroupItem>
+                        <ToggleGroupItem value="monthly">חודשי</ToggleGroupItem>
+                      </ToggleGroup>
+                    </div>
+                    <Input
+                      id={field.name}
+                      type="number"
+                      step={salaryCadence === 'annual' ? '10000' : '1000'}
+                      dir="ltr"
+                      placeholder={
+                        salaryCadence === 'annual'
+                          ? 'לדוגמה 480000'
+                          : 'לדוגמה 40000'
+                      }
+                      aria-invalid={isInvalid || undefined}
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                    />
+                    <FieldDescription>
+                      כאשר מוזן שכר ברוטו, מנוע המס הישראלי מחשב אוטומטית מדרגות
+                      ומס יסף מדויקים להון הנקי. השאירו ריק לשימוש באחוזים
+                      ידניים.
+                    </FieldDescription>
+                    {isInvalid && (
+                      <FieldError errors={field.state.meta.errors} />
+                    )}
+                  </Field>
+                )
+              }}
+            />
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <form.Field
+                name="taxCreditPoints"
+                children={(field) => {
+                  const isInvalid =
+                    field.state.meta.isTouched && !field.state.meta.isValid
+                  return (
+                    <Field data-invalid={isInvalid || undefined}>
+                      <FieldLabel htmlFor={field.name}>נקודות זיכוי</FieldLabel>
+                      <Input
+                        id={field.name}
+                        type="number"
+                        step="0.25"
+                        dir="ltr"
+                        aria-invalid={isInvalid || undefined}
+                        value={field.state.value}
+                        onBlur={field.handleBlur}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                      />
+                      <FieldDescription>
+                        ברירת מחדל 2.25 לתושב ישראל.
+                      </FieldDescription>
+                      {isInvalid && (
+                        <FieldError errors={field.state.meta.errors} />
+                      )}
+                    </Field>
+                  )
+                }}
+              />
+
+              <form.Field
+                name="taxYear"
+                children={(field) => (
+                  <Field>
+                    <FieldLabel htmlFor={field.name}>שנת מס</FieldLabel>
+                    <Select
+                      value={field.state.value}
+                      onValueChange={(v) => {
+                        if (v) field.handleChange(v)
+                      }}
+                    >
+                      <SelectTrigger id={field.name}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {SUPPORTED_ISRAEL_TAX_YEARS.map((yr) => (
+                            <SelectItem key={yr} value={String(yr)}>
+                              {yr}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              />
+            </div>
+
+            <form.Subscribe
+              selector={(state) => ({
+                salaryInput: state.values.annualGrossSalaryInput,
+                creditPoints: state.values.taxCreditPoints,
+                taxYear: state.values.taxYear,
+              })}
+              children={({ salaryInput, creditPoints, taxYear }) => {
+                const raw = salaryInput.trim()
+                const parsed = Number(raw)
+                if (raw === '' || !Number.isFinite(parsed) || parsed <= 0) {
+                  return null
+                }
+                const annualGrossIls =
+                  salaryCadence === 'monthly' ? parsed * 12 : parsed
+                const pts = Number(creditPoints)
+                const summary = calculateIsraeliIncomeTax({
+                  taxYear: Number(taxYear) || DEFAULT_ISRAEL_TAX_YEAR,
+                  annualGrossIls,
+                  creditPoints: Number.isFinite(pts) && pts >= 0 ? pts : 2.25,
+                })
+
+                return (
+                  <Card size="sm">
+                    <CardHeader>
+                      <CardTitle className="flex items-center justify-between gap-2 text-sm">
+                        <span>תצוגה מקדימה — מנוע מס ישראלי</span>
+                        <Badge variant="secondary" className="tabular-nums">
+                          מדרגה {summary.marginalIncomeTaxRatePct}%
+                        </Badge>
+                      </CardTitle>
+                      <CardDescription>
+                        נטו חודשי משוער:{' '}
+                        <bdi dir="ltr" className="font-medium text-foreground">
+                          {formatWholeCurrency(summary.netMonthlyIls)}
+                        </bdi>
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground">
+                          מס אפקטיבי כולל (מס הכנסה + ב״ל + בריאות)
+                        </span>
+                        <span className="font-medium tabular-nums">
+                          {summary.effectiveTaxRatePct}%
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground">
+                          מס שולי משולב על השקל הבא
+                        </span>
+                        <span className="font-medium tabular-nums">
+                          {summary.marginalCombinedRatePct}%
+                        </span>
+                      </div>
+                      <Separator />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground">
+                          {summary.aboveSurtaxThresholdIls > 0
+                            ? 'מעל תקרת מס יסף'
+                            : 'מרחק מתקרת מס יסף (₪721,560)'}
+                        </span>
+                        <Badge
+                          variant={
+                            summary.aboveSurtaxThresholdIls > 0
+                              ? 'destructive'
+                              : 'outline'
+                          }
+                          className="tabular-nums"
+                        >
+                          <bdi dir="ltr">
+                            {formatWholeCurrency(
+                              summary.aboveSurtaxThresholdIls > 0
+                                ? summary.aboveSurtaxThresholdIls
+                                : summary.distanceToSurtaxThresholdIls,
+                            )}
+                          </bdi>
+                        </Badge>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              }}
+            />
+
+            <Separator />
+
             <form.Field
               name="marginalTaxRatePct"
               children={(field) => {

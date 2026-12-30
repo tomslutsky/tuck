@@ -1,7 +1,11 @@
 import {
+  DEFAULT_ISRAEL_TAX_YEAR,
+  calculateIsraeliIncomeTax,
   classifyPensionWealthBucket,
+  getIsraelTaxTable,
   isCardAccount,
   normalizeProviderCurrency,
+  simulateMarginalTaxEvent,
 } from '@famfin/shared'
 import { asc, desc, eq } from 'drizzle-orm'
 import { getMonthlyCashFlow, toIsraelDateKey } from './cashflow.ts'
@@ -35,6 +39,9 @@ export const DEFAULT_PLANNING_PROFILE = {
   capitalGainsTaxRatePct: 25,
   gemelEffectiveTaxRatePct: 10,
   currentMonthlyRent: null as number | null,
+  annualGrossSalaryIls: null as number | null,
+  taxCreditPoints: 2.25,
+  taxYear: DEFAULT_ISRAEL_TAX_YEAR as number,
 } as const
 
 export interface PlanningProfileDto {
@@ -43,6 +50,9 @@ export interface PlanningProfileDto {
   capitalGainsTaxRatePct: number
   gemelEffectiveTaxRatePct: number
   currentMonthlyRent: number | null
+  annualGrossSalaryIls: number | null
+  taxCreditPoints: number
+  taxYear: number
   updatedAt: number | null
 }
 
@@ -52,6 +62,18 @@ export interface UpdatePlanningProfileInput {
   capitalGainsTaxRatePct?: number
   gemelEffectiveTaxRatePct?: number
   currentMonthlyRent?: number | null
+  annualGrossSalaryIls?: number | null
+  taxCreditPoints?: number
+  taxYear?: number
+}
+
+export interface SimulateTaxInput {
+  taxYear?: number
+  baseAnnualGrossIls?: number
+  creditPoints?: number
+  ordinaryIncomeDeltaIls?: number
+  capitalGainsDeltaIls?: number
+  capitalGainsBaseRatePct?: number
 }
 
 export interface NetWealthInput {
@@ -246,6 +268,11 @@ function readPlanningProfileRow(
     capitalGainsTaxRatePct: row.capitalGainsTaxRatePct,
     gemelEffectiveTaxRatePct: row.gemelEffectiveTaxRatePct,
     currentMonthlyRent: fromOptionalMinorUnits(row.currentMonthlyRentMinor) ?? null,
+    annualGrossSalaryIls:
+      fromOptionalMinorUnits(row.annualGrossSalaryMinor) ?? null,
+    taxCreditPoints:
+      row.taxCreditPoints ?? DEFAULT_PLANNING_PROFILE.taxCreditPoints,
+    taxYear: row.taxYear ?? DEFAULT_PLANNING_PROFILE.taxYear,
     updatedAt: row.updatedAt,
   }
 }
@@ -258,6 +285,28 @@ export const getPlanningProfile = defineQuery((ctx) => {
     .get()
   return readPlanningProfileRow(row)
 })
+
+export const simulateTax = defineQuery(
+  (ctx, input: SimulateTaxInput = {}) => {
+    const row = ctx.db
+      .select()
+      .from(planningProfile)
+      .where(eq(planningProfile.householdId, ctx.householdId))
+      .get()
+    const profile = readPlanningProfileRow(row)
+
+    return simulateMarginalTaxEvent({
+      taxYear: input.taxYear ?? profile.taxYear,
+      baseAnnualGrossIls:
+        input.baseAnnualGrossIls ?? profile.annualGrossSalaryIls ?? 0,
+      creditPoints: input.creditPoints ?? profile.taxCreditPoints,
+      ordinaryIncomeDeltaIls: input.ordinaryIncomeDeltaIls ?? 0,
+      capitalGainsDeltaIls: input.capitalGainsDeltaIls ?? 0,
+      capitalGainsBaseRatePct:
+        input.capitalGainsBaseRatePct ?? profile.capitalGainsTaxRatePct,
+    })
+  },
+)
 
 export const updatePlanningProfile = defineMutation(
   (ctx, input: UpdatePlanningProfileInput) => {
@@ -293,6 +342,21 @@ export const updatePlanningProfile = defineMutation(
           ? null
           : Math.max(0, toOptionalMinorUnits(input.currentMonthlyRent) ?? 0)
         : (existing?.currentMonthlyRentMinor ?? null)
+    const annualGrossSalaryMinor =
+      input.annualGrossSalaryIls !== undefined
+        ? input.annualGrossSalaryIls === null
+          ? null
+          : Math.max(0, toOptionalMinorUnits(input.annualGrossSalaryIls) ?? 0)
+        : (existing?.annualGrossSalaryMinor ?? null)
+    const taxCreditPoints =
+      input.taxCreditPoints !== undefined
+        ? clampPct(input.taxCreditPoints, 0, 30)
+        : (existing?.taxCreditPoints ??
+          DEFAULT_PLANNING_PROFILE.taxCreditPoints)
+    const taxYear =
+      input.taxYear !== undefined
+        ? getIsraelTaxTable(input.taxYear).taxYear
+        : (existing?.taxYear ?? DEFAULT_PLANNING_PROFILE.taxYear)
 
     if (existing) {
       ctx.db
@@ -303,6 +367,9 @@ export const updatePlanningProfile = defineMutation(
           capitalGainsTaxRatePct,
           gemelEffectiveTaxRatePct,
           currentMonthlyRentMinor,
+          annualGrossSalaryMinor,
+          taxCreditPoints,
+          taxYear,
           updatedAt: now,
         })
         .where(eq(planningProfile.householdId, ctx.householdId))
@@ -317,6 +384,9 @@ export const updatePlanningProfile = defineMutation(
           capitalGainsTaxRatePct,
           gemelEffectiveTaxRatePct,
           currentMonthlyRentMinor,
+          annualGrossSalaryMinor,
+          taxCreditPoints,
+          taxYear,
           updatedAt: now,
         })
         .run()
@@ -328,6 +398,10 @@ export const updatePlanningProfile = defineMutation(
       capitalGainsTaxRatePct,
       gemelEffectiveTaxRatePct,
       currentMonthlyRent: fromOptionalMinorUnits(currentMonthlyRentMinor) ?? null,
+      annualGrossSalaryIls:
+        fromOptionalMinorUnits(annualGrossSalaryMinor) ?? null,
+      taxCreditPoints,
+      taxYear,
       updatedAt: now,
     } satisfies PlanningProfileDto
   },
@@ -344,17 +418,47 @@ export const getNetWealthBreakdown = defineQuery(
       .get()
     const profile = readPlanningProfileRow(profileRow)
 
+    const salaryBackedTax =
+      profile.annualGrossSalaryIls !== null && profile.annualGrossSalaryIls > 0
+    const taxTable = getIsraelTaxTable(profile.taxYear)
+    const salaryTaxSummary = salaryBackedTax
+      ? calculateIsraeliIncomeTax({
+          taxYear: profile.taxYear,
+          annualGrossIls: profile.annualGrossSalaryIls!,
+          creditPoints: profile.taxCreditPoints,
+        })
+      : null
+
     // Israeli 2025 Amendment 277 surtax: +3% on ordinary income, +5% total on capital gains above threshold.
-    const ordinaryTaxRatePct = clampPct(
-      profile.marginalTaxRatePct + (profile.includeSurtax ? 3 : 0),
-      0,
-      75,
-    )
-    const capitalGainsTaxRatePct = clampPct(
-      profile.capitalGainsTaxRatePct + (profile.includeSurtax ? 5 : 0),
-      0,
-      65,
-    )
+    const ordinaryTaxRatePct = salaryTaxSummary
+      ? clampPct(
+          salaryTaxSummary.marginalIncomeTaxRatePct +
+            (salaryTaxSummary.aboveSurtaxThresholdIls > 0
+              ? taxTable.surtax.ordinaryRatePct
+              : 0),
+          0,
+          75,
+        )
+      : clampPct(
+          profile.marginalTaxRatePct + (profile.includeSurtax ? 3 : 0),
+          0,
+          75,
+        )
+    const capitalGainsTaxRatePct = salaryTaxSummary
+      ? clampPct(
+          profile.capitalGainsTaxRatePct +
+            (salaryTaxSummary.aboveSurtaxThresholdIls > 0
+              ? taxTable.surtax.ordinaryRatePct +
+                taxTable.surtax.additionalCapitalGainsRatePct
+              : 0),
+          0,
+          65,
+        )
+      : clampPct(
+          profile.capitalGainsTaxRatePct + (profile.includeSurtax ? 5 : 0),
+          0,
+          65,
+        )
     const gemelEffectiveTaxRatePct = clampPct(
       profile.gemelEffectiveTaxRatePct,
       0,
@@ -528,7 +632,17 @@ export const getNetWealthBreakdown = defineQuery(
     }
 
     const netUnrealizedGainIls = Math.max(0, sumUnrealizedPnlIls)
-    const brokerageEstimatedTaxIls = netUnrealizedGainIls * cgRate
+    const brokerageEstimatedTaxIls =
+      salaryBackedTax && netUnrealizedGainIls > 0
+        ? simulateMarginalTaxEvent({
+            taxYear: profile.taxYear,
+            baseAnnualGrossIls: profile.annualGrossSalaryIls!,
+            creditPoints: profile.taxCreditPoints,
+            ordinaryIncomeDeltaIls: 0,
+            capitalGainsDeltaIls: netUnrealizedGainIls,
+            capitalGainsBaseRatePct: profile.capitalGainsTaxRatePct,
+          }).totalIncrementalTaxIls
+        : netUnrealizedGainIls * cgRate
     const brokerageGrossIls = brokerageCashIls + positionsGrossIls
     const brokerageNetIls = brokerageGrossIls - brokerageEstimatedTaxIls
 
@@ -720,41 +834,95 @@ export const getNetWealthBreakdown = defineQuery(
           : null
 
       let taxMethod: EquityGrantTaxMethod
-      let post102TaxInQuoteCcy: number
+      let post102TaxIls: number
 
-      if (alreadyWithheldAtVest) {
-        taxMethod = 'post_vest_capital_gains'
-        const basis = avgFmvAtVest ?? grantPriceInQuoteCcy ?? quotePrice
-        const gainPerShare = Math.max(0, quotePrice - basis)
-        post102TaxInQuoteCcy = gainPerShare * heldVestedShares * cgRate
-      } else if (grantPriceInQuoteCcy !== null) {
-        taxMethod = 'section_102'
-        const ordinaryPerShare = Math.min(quotePrice, grantPriceInQuoteCcy)
-        const gainPerShare = Math.max(0, quotePrice - grantPriceInQuoteCcy)
-        post102TaxInQuoteCcy =
-          (ordinaryPerShare * ordinaryRate + gainPerShare * cgRate) *
-          heldVestedShares
-      } else if (avgFmvAtVest !== undefined) {
-        taxMethod = 'section_102_fmv_fallback'
-        usedFmvFallback = true
-        const ordinaryPerShare = Math.min(quotePrice, avgFmvAtVest)
-        const gainPerShare = Math.max(0, quotePrice - avgFmvAtVest)
-        post102TaxInQuoteCcy =
-          (ordinaryPerShare * ordinaryRate + gainPerShare * cgRate) *
-          heldVestedShares
+      if (salaryBackedTax) {
+        let ordinaryPortionInQuoteCcy = 0
+        let gainPortionInQuoteCcy = 0
+        if (alreadyWithheldAtVest) {
+          taxMethod = 'post_vest_capital_gains'
+          const basis = avgFmvAtVest ?? grantPriceInQuoteCcy ?? quotePrice
+          gainPortionInQuoteCcy =
+            Math.max(0, quotePrice - basis) * heldVestedShares
+        } else if (grantPriceInQuoteCcy !== null) {
+          taxMethod = 'section_102'
+          ordinaryPortionInQuoteCcy =
+            Math.min(quotePrice, grantPriceInQuoteCcy) * heldVestedShares
+          gainPortionInQuoteCcy =
+            Math.max(0, quotePrice - grantPriceInQuoteCcy) * heldVestedShares
+        } else if (avgFmvAtVest !== undefined) {
+          taxMethod = 'section_102_fmv_fallback'
+          usedFmvFallback = true
+          ordinaryPortionInQuoteCcy =
+            Math.min(quotePrice, avgFmvAtVest) * heldVestedShares
+          gainPortionInQuoteCcy =
+            Math.max(0, quotePrice - avgFmvAtVest) * heldVestedShares
+        } else {
+          taxMethod = 'section_102_marginal_fallback'
+          usedMarginalFallback = true
+          ordinaryPortionInQuoteCcy = grossInQuoteCcy
+        }
+
+        const ordinaryPortionIls =
+          convertToIls(
+            ordinaryPortionInQuoteCcy,
+            quoteCurrency,
+            fxRatesToIls,
+            missingCurrencies,
+          ) ?? 0
+        const gainPortionIls =
+          convertToIls(
+            gainPortionInQuoteCcy,
+            quoteCurrency,
+            fxRatesToIls,
+            missingCurrencies,
+          ) ?? 0
+        post102TaxIls = simulateMarginalTaxEvent({
+          taxYear: profile.taxYear,
+          baseAnnualGrossIls: profile.annualGrossSalaryIls!,
+          creditPoints: profile.taxCreditPoints,
+          ordinaryIncomeDeltaIls: ordinaryPortionIls,
+          capitalGainsDeltaIls: gainPortionIls,
+          capitalGainsBaseRatePct: profile.capitalGainsTaxRatePct,
+        }).totalIncrementalTaxIls
       } else {
-        taxMethod = 'section_102_marginal_fallback'
-        usedMarginalFallback = true
-        post102TaxInQuoteCcy = grossInQuoteCcy * ordinaryRate
+        let post102TaxInQuoteCcy: number
+
+        if (alreadyWithheldAtVest) {
+          taxMethod = 'post_vest_capital_gains'
+          const basis = avgFmvAtVest ?? grantPriceInQuoteCcy ?? quotePrice
+          const gainPerShare = Math.max(0, quotePrice - basis)
+          post102TaxInQuoteCcy = gainPerShare * heldVestedShares * cgRate
+        } else if (grantPriceInQuoteCcy !== null) {
+          taxMethod = 'section_102'
+          const ordinaryPerShare = Math.min(quotePrice, grantPriceInQuoteCcy)
+          const gainPerShare = Math.max(0, quotePrice - grantPriceInQuoteCcy)
+          post102TaxInQuoteCcy =
+            (ordinaryPerShare * ordinaryRate + gainPerShare * cgRate) *
+            heldVestedShares
+        } else if (avgFmvAtVest !== undefined) {
+          taxMethod = 'section_102_fmv_fallback'
+          usedFmvFallback = true
+          const ordinaryPerShare = Math.min(quotePrice, avgFmvAtVest)
+          const gainPerShare = Math.max(0, quotePrice - avgFmvAtVest)
+          post102TaxInQuoteCcy =
+            (ordinaryPerShare * ordinaryRate + gainPerShare * cgRate) *
+            heldVestedShares
+        } else {
+          taxMethod = 'section_102_marginal_fallback'
+          usedMarginalFallback = true
+          post102TaxInQuoteCcy = grossInQuoteCcy * ordinaryRate
+        }
+
+        post102TaxIls =
+          convertToIls(
+            post102TaxInQuoteCcy,
+            quoteCurrency,
+            fxRatesToIls,
+            missingCurrencies,
+          ) ?? 0
       }
 
-      const post102TaxIls =
-        convertToIls(
-          post102TaxInQuoteCcy,
-          quoteCurrency,
-          fxRatesToIls,
-          missingCurrencies,
-        ) ?? 0
       const post102NetIls = grossIls - post102TaxIls
 
       const isReleased102 =
@@ -764,7 +932,16 @@ export const getNetWealthBreakdown = defineQuery(
 
       const earlySaleTaxIls = isReleased102
         ? post102TaxIls
-        : grossIls * ordinaryRate
+        : salaryBackedTax
+          ? simulateMarginalTaxEvent({
+              taxYear: profile.taxYear,
+              baseAnnualGrossIls: profile.annualGrossSalaryIls!,
+              creditPoints: profile.taxCreditPoints,
+              ordinaryIncomeDeltaIls: grossIls,
+              capitalGainsDeltaIls: 0,
+              capitalGainsBaseRatePct: profile.capitalGainsTaxRatePct,
+            }).totalIncrementalTaxIls
+          : grossIls * ordinaryRate
       const earlySaleNetIls = isReleased102
         ? post102NetIls
         : grossIls - earlySaleTaxIls
@@ -951,7 +1128,11 @@ export const getNetWealthBreakdown = defineQuery(
         `בקופת גמל להשקעה הופעל שיעור מס אפקטיבי של ${gemelEffectiveTaxRatePct}% (למסלקה אין נתון עלות קרן מקורית).`,
       )
     }
-    if (profile.includeSurtax) {
+    if (salaryBackedTax) {
+      caveats.push(
+        `חישוב המס מבוסס על שכר ברוטו שנתי של ${Math.round(profile.annualGrossSalaryIls!).toLocaleString('he-IL')} ₪ (${profile.taxCreditPoints} נק״ז, שנת מס ${profile.taxYear}) כולל מדרגות מס ומס יסף מדויק מעל ${taxTable.surtax.annualThresholdIls.toLocaleString('he-IL')} ₪.`,
+      )
+    } else if (profile.includeSurtax) {
       caveats.push(
         'כולל מס יסף (תיקון 277: +3% על הכנסה פירותית / +5% על רווחי הון מעל תקרת ההכנסה השנתית).',
       )
