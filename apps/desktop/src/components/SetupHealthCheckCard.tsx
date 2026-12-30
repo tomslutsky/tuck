@@ -20,6 +20,13 @@ import {
   CollapsibleTrigger,
 } from '~/components/ui/collapsible'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '~/components/ui/dialog'
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -265,46 +272,207 @@ function CheckSeverityIcon({ severity }: { severity: HealthCheckSeverity }) {
 }
 
 /**
- * Compact top-navbar warning badge linking directly to `/sources` health checks.
- * Hidden completely when there are 0 active (non-dismissed) warnings.
+ * Compact top-navbar health indicator button that opens a dedicated Health Check Dialog.
+ * Shows an amber warning count when active warnings exist, or a subtle muted shield when all clear.
  */
 export function NavbarHealthIndicator() {
-  const { data } = useUnifiedHealthCheck()
+  const { data, dismissCheck, restoreCheck, restoreAllChecks } =
+    useUnifiedHealthCheck()
+  const [open, setOpen] = useState(false)
+  const [showDismissed, setShowDismissed] = useState(false)
 
-  if (!data || data.warningCount === 0) return null
+  if (!data || data.checks.length === 0) return null
+
+  const hasWarnings = data.warningCount > 0
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-amber-700 hover:bg-amber-500/12 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300"
-            render={<Link to="/sources" />}
-          />
-        }
-      >
-        <AlertTriangle className="size-4" aria-hidden />
-        <span className="tabular-nums text-xs font-semibold">
-          {data.warningCount}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" className="max-w-xs">
-        <div className="flex flex-col gap-1">
-          <span className="font-medium">
-            {data.warningCount === 1
-              ? 'נקודה אחת לבדיקה בנתונים'
-              : `${data.warningCount} נקודות לבדיקה בנתונים`}
-          </span>
-          {data.activeWarnings.slice(0, 3).map((w) => (
-            <span key={w.id} className="text-xs opacity-90">
-              • {w.title}
-            </span>
-          ))}
-        </div>
-      </TooltipContent>
-    </Tooltip>
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="בדיקת תקינות נתונים"
+              className={cn(
+                'gap-1.5',
+                hasWarnings
+                  ? 'text-amber-700 hover:bg-amber-500/12 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+              onClick={() => setOpen(true)}
+            />
+          }
+        >
+          {hasWarnings ? (
+            <>
+              <AlertTriangle className="size-4" aria-hidden />
+              <span className="tabular-nums text-xs font-semibold">
+                {data.warningCount}
+              </span>
+            </>
+          ) : (
+            <ShieldCheck className="size-4" aria-hidden />
+          )}
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-xs">
+          {hasWarnings ? (
+            <div className="flex flex-col gap-1">
+              <span className="font-medium">
+                {data.warningCount === 1
+                  ? 'נקודה אחת לבדיקה בנתונים'
+                  : `${data.warningCount} נקודות לבדיקה בנתונים`}
+              </span>
+              {data.activeWarnings.slice(0, 3).map((w) => (
+                <span key={w.id} className="text-xs opacity-90">
+                  • {w.title}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span>בדיקת תקינות נתונים · הכל תקין</span>
+          )}
+        </TooltipContent>
+      </Tooltip>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <DialogTitle>בדיקת תקינות נתונים</DialogTitle>
+              {hasWarnings ? (
+                <Badge
+                  variant="outline"
+                  className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                >
+                  {data.warningCount === 1
+                    ? 'נקודה אחת לבדיקה'
+                    : `${data.warningCount} נקודות לבדיקה`}
+                </Badge>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                >
+                  הכל תקין ✓
+                </Badge>
+              )}
+            </div>
+            <DialogDescription>
+              מעקב אוטומטי אחר פערים בין הבנק לכרטיסים, מקורות לא עדכניים
+              והמלצות תחזוקה.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col divide-y rounded-lg border">
+            {data.activeChecks.map((check) => (
+              <div
+                key={check.id}
+                className="flex items-start justify-between gap-2 px-3.5 py-3 text-sm transition-colors hover:bg-muted/40"
+              >
+                <Link
+                  to={check.actionPath}
+                  onClick={() => setOpen(false)}
+                  className="group flex min-w-0 flex-1 items-start justify-between gap-3 focus-visible:outline-ring"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <CheckSeverityIcon severity={check.severity} />
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span
+                        className={cn(
+                          'font-medium group-hover:underline',
+                          check.severity === 'ok' && 'text-muted-foreground',
+                        )}
+                      >
+                        {check.title}
+                      </span>
+                      <span className="text-xs/relaxed text-muted-foreground">
+                        {check.detail}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="flex shrink-0 items-center gap-1 pt-0.5 text-xs font-medium text-muted-foreground group-hover:text-foreground">
+                    <span>{check.actionLabel}</span>
+                    <ChevronLeft aria-hidden className="size-3.5" />
+                  </span>
+                </Link>
+
+                {check.severity !== 'ok' && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`השתק התראה: ${check.title}`}
+                          className="shrink-0 text-muted-foreground hover:text-foreground"
+                          onClick={() => dismissCheck(check.id)}
+                        />
+                      }
+                    >
+                      <BellOff className="size-3.5" aria-hidden />
+                    </TooltipTrigger>
+                    <TooltipContent side="top">השתק ל־30 יום</TooltipContent>
+                  </Tooltip>
+                )}
+              </div>
+            ))}
+
+            {data.dismissedChecks.length > 0 && (
+              <div className="flex flex-col gap-2 bg-muted/20 px-3.5 py-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <button
+                    type="button"
+                    className="font-medium hover:text-foreground hover:underline"
+                    onClick={() => setShowDismissed((prev) => !prev)}
+                  >
+                    {showDismissed
+                      ? 'הסתר התראות מושתקות'
+                      : `הצג ${data.dismissedChecks.length} התראות מושתקות`}
+                  </button>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 font-medium hover:text-foreground hover:underline"
+                    onClick={restoreAllChecks}
+                  >
+                    <RotateCcw className="size-3" aria-hidden />
+                    <span>שחזר הכל</span>
+                  </button>
+                </div>
+
+                {showDismissed && (
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    {data.dismissedChecks.map((check) => (
+                      <div
+                        key={check.id}
+                        className="flex items-center justify-between gap-3 rounded-lg bg-background/60 px-3 py-2 text-xs text-muted-foreground"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-foreground/80">
+                            {check.title}
+                          </div>
+                          <div className="truncate">{check.detail}</div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => restoreCheck(check.id)}
+                        >
+                          שחזור
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 

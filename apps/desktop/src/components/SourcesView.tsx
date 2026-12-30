@@ -4,7 +4,10 @@ import { useQueryClient, useQuery, useMutation } from '@tanstack/react-query'
 import {
   Activity,
   Award,
+  ChevronLeft,
+  FileSpreadsheet,
   FileUp,
+  Landmark,
   Plus,
   RefreshCw,
   Settings2,
@@ -13,7 +16,13 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { Disclosure } from './Disclosure'
-import { SetupHealthCheckCard } from './SetupHealthCheckCard'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '~/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -124,6 +133,7 @@ const RECONCILIATION_META: Record<
 
 export function SourcesView() {
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [addSourceOpen, setAddSourceOpen] = useState(false)
   const { configQuery } = useConnection()
   const { connections: bankConnections } = useConnectionStates()
   const { isRunning } = useSyncActivity()
@@ -274,37 +284,16 @@ export function SourcesView() {
               : 'סנכרון הכול'}
           </Button>
         )}
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button size="sm" />}>
-            <Plus data-icon="inline-start" />
-            הוספת מקור
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => setPickerOpen(true)}>
-                בנק או כרטיס
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setConnectionOpen(true)}>
-                Interactive Brokers
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => openImport('schwab')}>
-                Schwab
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setMaslekaOpen(true)}>
-                המסלקה הפנסיונית
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setCustomImportOpen(true)}>
-                מקור אחר
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Button size="sm" onClick={() => setAddSourceOpen(true)}>
+          <Plus data-icon="inline-start" />
+          הוספת מקור
+        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
             <FileUp data-icon="inline-start" />
             ייבוא קובץ
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" className="min-w-48">
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => openImport('ibkr')}>
                 IBKR Flex
@@ -322,6 +311,88 @@ export function SourcesView() {
           </DropdownMenuContent>
         </DropdownMenu>
       </PageToolbar>
+
+      <Dialog open={addSourceOpen} onOpenChange={setAddSourceOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>הוספת מקור נתונים</DialogTitle>
+            <DialogDescription>
+              בחרו את סוג החשבון או הקובץ שברצונכם לחבר ל־Tuck.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            {[
+              {
+                id: 'bank',
+                title: 'בנק או כרטיס אשראי',
+                description:
+                  'הפועלים, לאומי, כאל, מקס, ישראכרט ועוד — כולל חיבור נוסף לבן/בת זוג',
+                icon: Landmark,
+                onSelect: () => setPickerOpen(true),
+              },
+              {
+                id: 'ibkr',
+                title: 'Interactive Brokers',
+                description: 'סנכרון אוטומטי של תיק השקעות דרך Flex Query',
+                icon: TrendingUp,
+                onSelect: () => setConnectionOpen(true),
+              },
+              {
+                id: 'schwab',
+                title: 'Schwab (מניות עובדים / RSU)',
+                description: 'ייבוא קובץ EquityDetails (.xlsx) כולל לוח הבשלה',
+                icon: Award,
+                onSelect: () => openImport('schwab'),
+              },
+              {
+                id: 'masleka',
+                title: 'המסלקה הפנסיונית',
+                description: 'ייבוא קבצי XML / ZIP של פנסיה, גמל והשתלמות',
+                icon: Shield,
+                onSelect: () => setMaslekaOpen(true),
+              },
+              {
+                id: 'custom',
+                title: 'מקור אחר (CSV / Excel / JSON)',
+                description: 'ייבוא קובץ מותאם מכל בנק או ברוקר',
+                icon: FileSpreadsheet,
+                onSelect: () => setCustomImportOpen(true),
+              },
+            ].map((option) => {
+              const Icon = option.icon
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => {
+                    setAddSourceOpen(false)
+                    option.onSelect()
+                  }}
+                  className="group flex items-center justify-between gap-3 rounded-lg border bg-card px-3.5 py-3 text-start transition-colors hover:bg-muted/50 focus-visible:outline-ring"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+                      <Icon className="size-4" aria-hidden />
+                    </div>
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-sm font-medium">
+                        {option.title}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronLeft
+                    className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-x-0.5"
+                    aria-hidden
+                  />
+                </button>
+              )
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
       {scheduled.isError && (
         <p role="alert" className="text-sm text-destructive">
           הסנכרון לא התחיל. נסו שוב.
@@ -340,7 +411,6 @@ export function SourcesView() {
           </p>
         )}
       <SyncFeedbackAlert feedback={ibkr.feedback} onDismiss={ibkr.dismiss} />
-      <SetupHealthCheckCard />
       <LocalBankSyncSection
         pickerOpen={pickerOpen}
         setPickerOpen={setPickerOpen}
