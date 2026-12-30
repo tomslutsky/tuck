@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { buildFamfinSnapshot } from '@famfin/mcp'
 import type { LocalBackend } from '@famfin/backend'
@@ -139,7 +140,32 @@ const RESULT_PREFIX = '__FAMFIN_RESULT__:'
 
 function buildChildPath() {
   const existing = process.env.PATH ?? ''
-  const extras = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+  const home = os.homedir()
+  const extras = [
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    path.join(home, '.volta', 'bin'),
+    path.join(home, '.fnm', 'current', 'bin'),
+    path.join(home, '.local', 'bin'),
+    '/usr/bin',
+    '/bin',
+  ]
+  // Include newest nvm Node bin if present (macOS Finder apps don't inherit shell nvm PATH)
+  const nvmDir = path.join(home, '.nvm', 'versions', 'node')
+  try {
+    if (fs.existsSync(nvmDir)) {
+      const versions = fs
+        .readdirSync(nvmDir)
+        .filter((v) => v.startsWith('v'))
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+      if (versions[0]) {
+        extras.unshift(path.join(nvmDir, versions[0], 'bin'))
+      }
+    }
+  } catch {
+    // Ignore unreadable nvm directory
+  }
+
   const parts = existing.split(path.delimiter).filter(Boolean)
   for (const extra of extras) {
     if (!parts.includes(extra)) parts.push(extra)

@@ -187,11 +187,38 @@ function sanitizeWorkerName(raw) {
   )
 }
 
+function ensureNpxAvailable() {
+  const check = spawnSync('npx', ['--version'], {
+    encoding: 'utf8',
+    stdio: 'pipe',
+  })
+  if (check.error?.code === 'ENOENT' || check.status !== 0) {
+    console.error(
+      'נדרש Node.js (npx) מותקן במחשב כדי להקים או לעדכן שרת ב־Cloudflare. התקינו מ־nodejs.org או באמצעות brew install node ונסו שוב.',
+    )
+    process.exit(1)
+  }
+}
+
+function refreshMainEntryInLocalConfig() {
+  const relativeMain =
+    (path.relative(configDir, workerMainEntry) || workerMainEntry).replaceAll(
+      '\\',
+      '/',
+    )
+  const existing = fs.readFileSync(localConfigPath, 'utf8')
+  const updated = existing.replace(/^main\s*=\s*".*"$/m, `main = "${relativeMain}"`)
+  if (updated !== existing) {
+    fs.writeFileSync(localConfigPath, updated, { encoding: 'utf8', mode: 0o600 })
+  }
+}
+
 async function main() {
   if (!isNonInteractive) {
     console.log('=== Tuck MCP Relay · Cloudflare Workers Setup (Free Tier) ===')
   }
 
+  ensureNpxAvailable()
   ensureLoggedIn()
 
   if (isRedeploy) {
@@ -201,6 +228,7 @@ async function main() {
       )
       process.exit(1)
     }
+    refreshMainEntryInLocalConfig()
     const url = deployWorker()
     if (isNonInteractive) {
       console.log(
