@@ -40,6 +40,7 @@ const CATEGORY_FILTER_ITEMS: Array<{ value: string; label: string }> = [
 interface LedgerViewProps {
   initialAccountKey?: string
   initialCategory?: string
+  initialSearch?: string
   fromCashflowMonth?: string
   onBackToCashflow?: () => void
 }
@@ -47,6 +48,7 @@ interface LedgerViewProps {
 export function LedgerView({
   initialAccountKey,
   initialCategory,
+  initialSearch,
   fromCashflowMonth,
   onBackToCashflow,
 }: LedgerViewProps) {
@@ -61,7 +63,7 @@ export function LedgerView({
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'completed' | 'pending'
   >('all')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch ?? '')
   const [editingTxn, setEditingTxn] = useState<LedgerTransaction | null>(null)
 
   useEffect(() => {
@@ -71,6 +73,10 @@ export function LedgerView({
   useEffect(() => {
     setCategoryFilter(initialCategory ?? 'all')
   }, [initialCategory])
+
+  useEffect(() => {
+    setSearch(initialSearch ?? '')
+  }, [initialSearch])
 
   const categoryFilterItems = useMemo(() => {
     if (
