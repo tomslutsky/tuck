@@ -15,6 +15,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { AssistantPanel } from '~/components/AssistantPanel'
+import { NavbarHealthIndicator } from '~/components/SetupHealthCheckCard'
 import { SyncStatus } from '~/components/SyncStatus'
 import { TuckLogo } from '~/components/TuckLogo'
 import { UpdateToast } from '~/components/UpdateToast'
@@ -215,6 +216,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="app-no-drag flex items-center gap-1">
+              <NavbarHealthIndicator />
               <Tooltip>
                 <TooltipTrigger
                   render={
