@@ -170,26 +170,10 @@ export function TransactionsDataTable({
           const autoCategory = txn.autoCategory
           const providerCategory = txn.providerCategory
           const category = manualCategory ?? autoCategory ?? providerCategory
-          const isExcluded = Boolean(
-            txn.household?.excluded ?? txn.autoExcluded,
-          )
-          const isOneOff = Boolean(txn.household?.oneOff)
-
           return (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="whitespace-normal wrap-anywhere">
-                {category ?? '—'}
-              </span>{' '}
-              {isOneOff && (
-                <Badge
-                  variant="outline"
-                  className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                >
-                  חד־פעמי
-                </Badge>
-              )}
-              {isExcluded && <Badge variant="outline">מוחרג</Badge>}
-            </div>
+            <span className="whitespace-normal wrap-anywhere">
+              {category ?? '—'}
+            </span>
           )
         },
       },
@@ -273,8 +257,8 @@ export function TransactionsDataTable({
                       }
                       className={cn(
                         isOneOff
-                          ? 'text-amber-600 hover:text-amber-700 dark:text-amber-400'
-                          : 'text-muted-foreground hover:text-foreground',
+                          ? 'bg-amber-500/15 text-amber-700 hover:bg-amber-500/22 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300'
+                          : 'text-muted-foreground/65 hover:text-foreground',
                       )}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -310,8 +294,8 @@ export function TransactionsDataTable({
                       }
                       className={cn(
                         isExcluded
-                          ? 'text-destructive hover:text-destructive'
-                          : 'text-muted-foreground hover:text-foreground',
+                          ? 'bg-destructive/12 text-destructive hover:bg-destructive/20 hover:text-destructive'
+                          : 'text-muted-foreground/65 hover:text-foreground',
                       )}
                       onClick={(e) => {
                         e.stopPropagation()
