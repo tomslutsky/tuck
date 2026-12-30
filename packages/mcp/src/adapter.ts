@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   compareScenarios,
   computeSyncPlan,
+  getCardSettlementDiscrepancies,
   getMonthlyCashFlow,
   getNetWealthBreakdown,
   getPensionOverview,
@@ -36,6 +37,7 @@ import type {
 } from './server.ts'
 import type {
   AccountSummaryDto,
+  CardSettlementDiscrepanciesDto,
   CashflowEarmarkDto,
   CompareScenariosInput,
   MonthlyCashFlowDto,
@@ -189,6 +191,7 @@ export interface SanitizedMonthlyCashFlowDto
   excluded: Omit<MonthlyCashFlowDto['excluded'], 'items'> & {
     items: Array<Omit<MonthlyCashFlowDto['excluded']['items'][number], 'id'>>
   }
+  caveats?: Array<string>
 }
 
 export interface SanitizedCategoryRuleDto {
@@ -433,6 +436,28 @@ function round2(n: number) {
   return Math.round(n * 100) / 100
 }
 
+const ILS_WHOLE_FMT = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 0,
+})
+
+function formatCardDiscrepancyCaveat(
+  discrepancy: CardSettlementDiscrepanciesDto,
+): string | null {
+  if (!discrepancy.hasDiscrepancy) return null
+  const bankStr = ILS_WHOLE_FMT.format(Math.round(discrepancy.bankCardDebitsIls))
+  const cardStr = ILS_WHOLE_FMT.format(Math.round(discrepancy.knownCardSpendIls))
+  const gapStr = ILS_WHOLE_FMT.format(Math.round(discrepancy.unmatchedGapIls))
+  const issuerParts = discrepancy.missingIssuers
+    .filter((item) => item.issuer !== 'unknown')
+    .map(
+      (item) =>
+        `${item.issuer} (₪${ILS_WHOLE_FMT.format(Math.round(item.gapIls))})`,
+    )
+  const issuerSuffix =
+    issuerParts.length > 0 ? ` Affected issuers: ${issuerParts.join(', ')}.` : ''
+  return `Bank statements show ₪${bankStr} in credit card debits (${discrepancy.windowLabel}), but connected cards only account for ₪${cardStr} (gap of ₪${gapStr} — possibly an unconnected spouse or secondary card).${issuerSuffix}`
+}
+
 function effectiveCategory(tx: TransactionItemDto): {
   category: string
   source: SanitizedTransactionDto['categorySource']
@@ -558,6 +583,11 @@ export function createBackendReadAdapter(
           `Unvested employee shares (${wealth.equity.unvestedSharesExcluded}) are excluded from current net worth.`,
         )
       }
+      const cardDiscrepancies = runQuery(getCardSettlementDiscrepancies, {})
+      const cardCaveat = formatCardDiscrepancyCaveat(cardDiscrepancies)
+      if (cardCaveat) {
+        caveats.push(cardCaveat)
+      }
 
       return {
         asOfIso: new Date().toISOString(),
@@ -648,6 +678,10 @@ export function createBackendReadAdapter(
 
     getMonthlyCashFlow(month) {
       const cf = runQuery(getMonthlyCashFlow, month ? { month } : {})
+      const cardDiscrepancies = runQuery(getCardSettlementDiscrepancies, {
+        month: cf.monthKey,
+      })
+      const cardCaveat = formatCardDiscrepancyCaveat(cardDiscrepancies)
       return {
         ...cf,
         earmarks: {
@@ -668,6 +702,7 @@ export function createBackendReadAdapter(
             description: redactSensitiveText(item.description),
           })),
         },
+        ...(cardCaveat ? { caveats: [cardCaveat] } : {}),
       }
     },
 

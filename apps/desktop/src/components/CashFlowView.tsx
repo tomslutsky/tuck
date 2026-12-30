@@ -1,4 +1,5 @@
 import { PageToolbar } from '~/components/PageToolbar'
+import { CardDiscrepancyAlert } from './CardDiscrepancyAlert'
 import { Disclosure } from './Disclosure'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -1038,6 +1039,7 @@ export function CashFlowView({
           {cf.untranslatedCurrencies.join(', ')}
         </p>
       )}
+      <CardDiscrepancyAlert month={monthKey} />
       {!accounts.length && (
         <Link to="/sources" className="text-sm underline">
           הוסיפו מקור כדי לראות הכנסות והוצאות

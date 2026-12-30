@@ -16,6 +16,10 @@ import {
 } from './backup.ts'
 import { createFileBlobStore, createInMemoryBlobStore } from './blobStore.ts'
 import {
+  getCardSettlementDiscrepancies,
+  matchBankCardSettlement,
+} from './cardReconciliation.ts'
+import {
   deleteCashflowEarmark,
   getMonthlyCashFlow,
   listCashflowEarmarks,
@@ -147,6 +151,12 @@ import type {
   ValidateBackupFileResult,
 } from './backup.ts'
 import type { BlobStore } from './blobStore.ts'
+import type {
+  CardIssuerDiscrepancyDto,
+  CardIssuerSlug,
+  CardSettlementDiscrepanciesDto,
+  CardSettlementDiscrepanciesInput,
+} from './cardReconciliation.ts'
 import type {
   CashflowCategoryBreakdownDto,
   CashflowEarmarkDto,
@@ -321,6 +331,7 @@ export {
   fromMinorUnits,
   fromOptionalMinorUnits,
   getAssistantThread,
+  getCardSettlementDiscrepancies,
   getIbkrConnection,
   getIbkrConnectionRecord,
   getLocalHousehold,
@@ -348,6 +359,7 @@ export {
   listTransactions,
   listTransactionsPage,
   loadFxAndSymbolQuotes,
+  matchBankCardSettlement,
   parseXlsxTable,
   persistBrokerageBatch,
   persistEquityBatch,
@@ -416,6 +428,10 @@ export type {
   BlobStore,
   BoiRateQuote,
   BrokeragePositionTaxDto,
+  CardIssuerDiscrepancyDto,
+  CardIssuerSlug,
+  CardSettlementDiscrepanciesDto,
+  CardSettlementDiscrepanciesInput,
   CashflowCategoryBreakdownDto,
   CashflowEarmarkDto,
   CashflowSettingsDto,

@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { isCardAccount, normalizeProviderCurrency } from '@famfin/shared'
 import { ArrowLeft, ChevronDown, ChevronLeft, CircleAlert } from 'lucide-react'
 import { Cell, Pie, PieChart } from 'recharts'
+import { CardDiscrepancyAlert } from './CardDiscrepancyAlert'
 import {
   Collapsible,
   CollapsibleContent,
@@ -478,6 +479,7 @@ export function OverviewView() {
   )
   return (
     <div className="flex flex-col gap-5">
+      <CardDiscrepancyAlert />
       {visibleVisitChanges.length > 0 && visitDiff && (
         <section
           aria-label="מה השתנה מאז הביקור האחרון"

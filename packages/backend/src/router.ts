@@ -22,6 +22,7 @@ import {
   updateProposalResolution,
 } from './assistant.ts'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
+import { getCardSettlementDiscrepancies } from './cardReconciliation.ts'
 import {
   deleteCashflowEarmark,
   getMonthlyCashFlow,
@@ -261,6 +262,18 @@ export const appRouter = router({
       )
       .query(({ ctx, input }) =>
         ctx.runQuery(getMonthlyCashFlow, input ?? {}),
+      ),
+
+    getCardDiscrepancies: endpoint
+      .input(
+        z
+          .object({
+            month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) =>
+        ctx.runQuery(getCardSettlementDiscrepancies, input ?? {}),
       ),
 
     listEarmarks: endpoint.query(({ ctx }) =>

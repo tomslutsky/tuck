@@ -16,6 +16,7 @@ import type {
 import type {
   AccountSummaryDto,
   AppRouter,
+  CardSettlementDiscrepanciesDto,
   CategoryRuleDto,
   CommitDomain,
   CommitEvent,
@@ -225,6 +226,8 @@ export const backendKeys = {
     ['backend', 'monthlySpending', month ?? 'current'] as const,
   monthlyCashFlow: (month?: string) =>
     ['backend', 'monthlyCashFlow', month ?? 'current'] as const,
+  cardDiscrepancies: (month?: string) =>
+    ['backend', 'cardDiscrepancies', month ?? 'rolling'] as const,
   cashflowEarmarks: ['backend', 'cashflowEarmarks'] as const,
   planningProfile: ['backend', 'planningProfile'] as const,
   netWealth: (params?: NetWealthInput) =>
@@ -255,12 +258,14 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'rules'],
     ['backend', 'monthlySpending'],
     ['backend', 'monthlyCashFlow'],
+    ['backend', 'cardDiscrepancies'],
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
   ],
   cashflow: [
     ['backend', 'monthlyCashFlow'],
+    ['backend', 'cardDiscrepancies'],
     ['backend', 'cashflowEarmarks'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
@@ -527,6 +532,15 @@ export function useMonthlyCashFlow(month?: string) {
   return useQuery<MonthlyCashFlowDto>({
     queryKey: backendKeys.monthlyCashFlow(month),
     queryFn: () => trpc.cashflow.getMonthlyCashFlow.query({ month }),
+    staleTime: Infinity,
+  })
+}
+
+export function useCardDiscrepancies(month?: string) {
+  return useQuery<CardSettlementDiscrepanciesDto>({
+    queryKey: backendKeys.cardDiscrepancies(month),
+    queryFn: () =>
+      trpc.cashflow.getCardDiscrepancies.query(month ? { month } : undefined),
     staleTime: Infinity,
   })
 }
