@@ -321,13 +321,13 @@ export function NavbarHealthIndicator() {
         >
           {hasWarnings ? (
             <>
-              <AlertTriangle className="size-4" aria-hidden />
-              <span className="tabular-nums text-xs font-semibold">
+              <AlertTriangle data-icon="inline-start" aria-hidden />
+              <span className="tabular-nums text-[0.8rem] leading-none font-semibold">
                 {data.warningCount}
               </span>
             </>
           ) : (
-            <ShieldCheck className="size-4" aria-hidden />
+            <ShieldCheck aria-hidden />
           )}
         </TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-xs">

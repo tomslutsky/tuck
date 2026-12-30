@@ -19,7 +19,7 @@ import { AssistantPanel } from '~/components/AssistantPanel'
 import { NavbarHealthIndicator } from '~/components/SetupHealthCheckCard'
 import { SyncStatus } from '~/components/SyncStatus'
 import { TuckLogo } from '~/components/TuckLogo'
-import { UpdateToast } from '~/components/UpdateToast'
+import { NavbarUpdateIndicator } from '~/components/UpdateToast'
 import { Button } from '~/components/ui/button'
 import { Separator } from '~/components/ui/separator'
 import {
@@ -243,6 +243,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="app-no-drag flex items-center gap-1">
+              <NavbarUpdateIndicator />
               <NavbarHealthIndicator />
               <Tooltip>
                 <TooltipTrigger
@@ -256,7 +257,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   }
                 >
                   <Sparkles data-icon="inline-start" />
-                  <span>עוזר</span>
+                  <span className="leading-none">עוזר</span>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">עוזר Tuck (⌘J)</TooltipContent>
               </Tooltip>
@@ -283,8 +284,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         pendingPrompt={pendingPrompt}
         onConsumePendingPrompt={handleConsumePendingPrompt}
       />
-
-      <UpdateToast assistantOpen={assistantOpen} />
     </SidebarProvider>
   )
 }
