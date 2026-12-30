@@ -121,8 +121,8 @@ export function appUpdateQueryOptions() {
   return queryOptions({
     queryKey: companionKeys.appUpdate(),
     queryFn: () => getBridge().appCheckForUpdates(),
-    staleTime: 1000 * 60 * 30,
+    staleTime: 1000 * 60 * 10,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
   })
 }
