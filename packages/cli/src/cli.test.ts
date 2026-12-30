@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { formatHelpText, getDefaultDbPath, runCli } from './cli.ts'
 
 describe('CLI local-first commands', () => {
-  it('prints clean local-first help text with zero Convex references', async () => {
+  it('prints clean local-first help text', async () => {
     const stdoutLines: Array<string> = []
     const stderrLines: Array<string> = []
     const exit = await runCli(['--help'], {
@@ -24,7 +24,6 @@ describe('CLI local-first commands', () => {
     expect(help).toBe(formatHelpText())
     expect(help).toContain('famfin ingest')
     expect(help).toContain('famfin schema')
-    expect(help.toLowerCase()).not.toContain('convex')
   })
 
   it('resolves unified macOS FamFin DB path by default', () => {

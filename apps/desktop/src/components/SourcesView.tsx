@@ -117,7 +117,6 @@ const TRANSPORT_LABELS: Record<string, string> = {
   'local-collector': 'סנכרון מקומי',
   companion: 'סנכרון מקומי',
   'local-cron': 'סנכרון אוטומטי',
-  'convex-cron': 'סנכרון אוטומטי',
   'file-upload': 'העלאת קובץ',
   'batch-import': 'ייבוא מותאם',
 }

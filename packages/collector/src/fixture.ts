@@ -13,7 +13,7 @@ function formatIsoDateOffset(baseDate: Date, offsetDays: number) {
 
 /**
  * Produces a 100% fictional israeli-bank-scrapers-shaped result for offline
- * testing of the sanitization and Convex HTTP upload pipeline.
+ * testing of the sanitization and local ingestion pipeline.
  */
 export function buildFixtureScrapeResult(
   provider: CompanyTypes | RawIngestionPayload['source']['provider'],

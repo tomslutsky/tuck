@@ -9,7 +9,7 @@ export type IngestionPayloadKind = (typeof INGESTION_PAYLOAD_KINDS)[number]
 
 export const INGESTION_TRANSPORTS = [
   'companion',
-  'convex-cron',
+  'local-cron',
   'file-upload',
 ] as const
 export type IngestionTransport = (typeof INGESTION_TRANSPORTS)[number]
