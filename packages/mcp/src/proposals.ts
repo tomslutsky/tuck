@@ -620,7 +620,7 @@ export function buildDataSyncProposal(
     totalForProvider: number,
   ) => {
     const base = PROVIDER_LABELS_HE[provider] ?? provider
-    const trimmed = label.trim()
+    const trimmed = redact(label.trim())
     if (totalForProvider > 1) {
       return trimmed ? `${base} · ${trimmed}` : `${base} #${index + 1}`
     }
@@ -663,10 +663,11 @@ export function buildDataSyncProposal(
       if (ibkrConnections.length > 0) {
         ibkrConnections.forEach((conn, idx) => {
           const base = 'Interactive Brokers (Flex)'
+          const redactedLabel = redact(conn.label.trim())
           const label =
             ibkrConnections.length > 1
-              ? conn.label.trim()
-                ? `${base} · ${conn.label.trim()}`
+              ? redactedLabel
+                ? `${base} · ${redactedLabel}`
                 : `${base} #${idx + 1}`
               : base
           addItem({

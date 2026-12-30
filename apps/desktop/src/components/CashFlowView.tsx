@@ -19,6 +19,16 @@ import {
   Wallet,
 } from 'lucide-react'
 import { z } from 'zod'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '~/components/ui/alert-dialog'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import { Card, CardContent } from '~/components/ui/card'
@@ -419,6 +429,7 @@ function EarmarkSheet({
 }) {
   const upsertEarmark = useUpsertCashflowEarmark()
   const deleteEarmark = useDeleteCashflowEarmark()
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
 
   const form = useForm({
     defaultValues: {
@@ -665,10 +676,7 @@ function EarmarkSheet({
               variant="ghost"
               className="w-full text-destructive hover:text-destructive"
               disabled={deleteEarmark.isPending}
-              onClick={async () => {
-                await deleteEarmark.mutateAsync(earmark.id)
-                onOpenChange(false)
-              }}
+              onClick={() => setConfirmDeleteOpen(true)}
             >
               <Trash2 data-icon="inline-start" />
               מחיקת מעטפה
@@ -676,6 +684,40 @@ function EarmarkSheet({
           )}
         </SheetFooter>
       </SheetContent>
+
+      {earmark && (
+        <AlertDialog
+          open={confirmDeleteOpen}
+          onOpenChange={setConfirmDeleteOpen}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                מחיקת מעטפה ״{earmark.name}״?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                המעטפה תימחק והסכום שנצבר בה ישתחרר חזרה לעו״ש הפנוי. תנועות
+                ששויכו אליה יישארו ביומן התנועות ללא שיוך.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>ביטול</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={deleteEarmark.isPending}
+                onClick={async () => {
+                  await deleteEarmark.mutateAsync(earmark.id)
+                  setConfirmDeleteOpen(false)
+                  onOpenChange(false)
+                }}
+              >
+                {deleteEarmark.isPending && <Spinner data-icon="inline-start" />}
+                מחיקת מעטפה
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </Sheet>
   )
 }

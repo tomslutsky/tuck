@@ -18,6 +18,7 @@ export interface OAuthConfig {
   authCodeTtlSeconds?: number
   authorizeMaxAttempts?: number
   authorizeWindowMs?: number
+  trustedIpHeader?: string
   now?: () => number
 }
 
@@ -461,11 +462,9 @@ export function createOAuthRoutes(config: OAuthConfig) {
       )
     }
 
-    const clientIp =
-      c.req.header('cf-connecting-ip')?.trim() ||
-      c.req.header('fly-client-ip')?.trim() ||
-      c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
-      'unknown'
+    const clientIp = config.trustedIpHeader
+      ? c.req.header(config.trustedIpHeader)?.split(',')[0]?.trim() || 'global'
+      : 'global'
     const now = nowMs()
     pruneFailedAttempts(now)
     const recentFailures = (failedAttemptsByIp.get(clientIp) ?? []).filter(

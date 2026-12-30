@@ -74,4 +74,22 @@ describe('crashLog', () => {
     expect(redacted).not.toContain('sk-1234567890abcdefghijklmnop')
     expect(redacted).not.toContain('session=abc')
   })
+
+  it('redacts multi-word passphrases and encryptionKey values', () => {
+    const raw = [
+      'passphrase="correct horse battery staple"',
+      '{"passphrase":"my multi word household passphrase","encryptionKey":"enc_super_secret_key_42"}',
+      'encryption_key="another secret value" ok=true',
+    ].join('\n')
+
+    const redacted = redactSensitiveText(raw)
+    expect(redacted).not.toContain('correct')
+    expect(redacted).not.toContain('horse')
+    expect(redacted).not.toContain('battery')
+    expect(redacted).not.toContain('staple')
+    expect(redacted).not.toContain('my multi word household passphrase')
+    expect(redacted).not.toContain('enc_super_secret_key_42')
+    expect(redacted).not.toContain('another secret value')
+    expect(redacted).toContain('ok=true')
+  })
 })

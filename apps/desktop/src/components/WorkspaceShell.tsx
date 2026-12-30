@@ -124,7 +124,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       }
     },
   })
-  const current = pathname.startsWith('/providers/') ? '/sources' : pathname
+  const current =
+    pathname.startsWith('/providers/') || pathname.startsWith('/connections/')
+      ? '/sources'
+      : pathname
   const pageLabel =
     groups
       .flatMap<{ to: string; label: string }>(({ items }) => [...items])
@@ -255,7 +258,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         viewContext={viewContext}
       />
 
-      <UpdateToast />
+      <UpdateToast assistantOpen={assistantOpen} />
     </SidebarProvider>
   )
 }

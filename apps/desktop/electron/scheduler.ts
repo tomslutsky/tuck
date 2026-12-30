@@ -107,6 +107,9 @@ function parsePersistedData(raw: unknown) {
         )
         .map((item) => ({
           provider: typeof item.provider === 'string' ? item.provider : 'unknown',
+          ...(typeof item.label === 'string' && item.label.trim()
+            ? { label: item.label.trim() }
+            : {}),
           message: typeof item.message === 'string' ? item.message : 'שגיאה לא צפויה',
         }))
       lastSummary = {
@@ -307,9 +310,8 @@ export function createCompanionScheduler(
                 message,
               )
               errors.push({
-                provider: target.label
-                  ? `${target.provider} (${target.label})`
-                  : target.provider,
+                provider: target.provider,
+                ...(target.label ? { label: target.label } : {}),
                 message,
               })
             }

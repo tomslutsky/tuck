@@ -27,12 +27,22 @@ function emitStep(step, message) {
   }
 }
 
+function buildSanitizedWranglerEnv() {
+  const env = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith('FAMFIN_DEPLOY_')) continue
+    env[key] = value
+  }
+  return env
+}
+
 function runWrangler(args, options = {}) {
   return spawnSync('npx', ['--yes', 'wrangler@4', ...args], {
     cwd: relayDir,
     encoding: 'utf8',
     stdio: options.stdio ?? 'pipe',
     input: options.input,
+    env: buildSanitizedWranglerEnv(),
   })
 }
 
@@ -170,16 +180,16 @@ function uploadSecrets(secrets) {
 
 function sanitizeWorkerName(raw) {
   return (
-    (raw || 'famfin-mcp-relay')
+    (raw || 'tuck-mcp-relay')
       .toLowerCase()
       .replace(/[^a-z0-9-]/g, '-')
-      .replace(/^-+|-+$/g, '') || 'famfin-mcp-relay'
+      .replace(/^-+|-+$/g, '') || 'tuck-mcp-relay'
   )
 }
 
 async function main() {
   if (!isNonInteractive) {
-    console.log('=== FamFin MCP Relay · Cloudflare Workers Setup (Free Tier) ===')
+    console.log('=== Tuck MCP Relay · Cloudflare Workers Setup (Free Tier) ===')
   }
 
   ensureLoggedIn()
@@ -209,19 +219,22 @@ async function main() {
   let passphrase
 
   if (isNonInteractive) {
-    workerName = sanitizeWorkerName(
-      process.env.FAMFIN_DEPLOY_WORKER_NAME?.trim() ?? '',
-    )
-    passphrase =
-      process.env.FAMFIN_DEPLOY_PASSPHRASE?.trim() || generatePassphrase()
+    const rawWorkerName = process.env.FAMFIN_DEPLOY_WORKER_NAME?.trim() ?? ''
+    const rawPassphrase = process.env.FAMFIN_DEPLOY_PASSPHRASE?.trim() ?? ''
+    delete process.env.FAMFIN_DEPLOY_WORKER_NAME
+    delete process.env.FAMFIN_DEPLOY_PASSPHRASE
+    workerName = sanitizeWorkerName(rawWorkerName)
+    passphrase = rawPassphrase || generatePassphrase()
   } else {
+    delete process.env.FAMFIN_DEPLOY_WORKER_NAME
+    delete process.env.FAMFIN_DEPLOY_PASSPHRASE
     const rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout,
     })
     try {
       const rawName = (
-        await rl.question('\nWorker name [famfin-mcp-relay]: ')
+        await rl.question('\nWorker name [tuck-mcp-relay]: ')
       ).trim()
       workerName = sanitizeWorkerName(rawName)
       const rawPassphrase = (
@@ -268,9 +281,9 @@ async function main() {
   }
 
   console.log('\n==============================================================')
-  console.log('FamFin MCP Relay is LIVE on Cloudflare Workers!')
+  console.log('Tuck MCP Relay is LIVE on Cloudflare Workers!')
   console.log('==============================================================')
-  console.log('\n1) In FamFin Desktop -> Settings -> חיבור לנייד (MCP Relay):')
+  console.log('\n1) In Tuck Desktop -> Settings -> חיבור לנייד (MCP Relay):')
   console.log(`   Relay URL:     ${workerUrl}`)
   console.log(`   Publish Token: ${publishToken}`)
   console.log('   Click "שמירה" and then "פרסום תמונת מצב עכשיו".')

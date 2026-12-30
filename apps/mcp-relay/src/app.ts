@@ -21,6 +21,7 @@ export interface RelayAppOptions {
   authCodeTtlSeconds?: number
   authorizeMaxAttempts?: number
   authorizeWindowMs?: number
+  trustedIpHeader?: string
   now?: () => number
 }
 
@@ -73,7 +74,7 @@ export function createRelayApp(options: RelayAppOptions) {
     if (!parsed.success) {
       return c.json(
         {
-          error: 'Invalid FamFin snapshot payload',
+          error: 'Invalid Tuck snapshot payload',
           issues: parsed.error.issues.slice(0, 20),
         },
         400,
@@ -97,6 +98,7 @@ export function createRelayApp(options: RelayAppOptions) {
       authCodeTtlSeconds: options.authCodeTtlSeconds,
       authorizeMaxAttempts: options.authorizeMaxAttempts,
       authorizeWindowMs: options.authorizeWindowMs,
+      trustedIpHeader: options.trustedIpHeader,
       now: options.now,
     }),
   )

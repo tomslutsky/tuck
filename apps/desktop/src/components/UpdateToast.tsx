@@ -10,12 +10,17 @@ import {
   isElectronBridgeAvailable,
 } from '~/lib/collectorClient'
 import { formatFriendlyError } from '~/lib/format'
+import { cn } from '~/lib/utils'
 import type { AppUpdateProgress } from '~/types/famfin.d.ts'
 
 const INITIAL_CHECK_DELAY_MS = 5_000
 const BACKGROUND_POLL_INTERVAL_MS = 60 * 60 * 1000
 
-export function UpdateToast() {
+export function UpdateToast({
+  assistantOpen = false,
+}: {
+  assistantOpen?: boolean
+}) {
   const [checkReady, setCheckReady] = useState(false)
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null)
   const [progress, setProgress] = useState<AppUpdateProgress | null>(null)
@@ -108,7 +113,10 @@ export function UpdateToast() {
       dir="rtl"
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 left-4 z-50 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border bg-card/95 p-4 text-card-foreground shadow-lg backdrop-blur-md"
+      className={cn(
+        'fixed bottom-4 z-50 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border bg-card/95 p-4 text-card-foreground shadow-lg backdrop-blur-md transition-all',
+        assistantOpen ? 'right-4' : 'left-4',
+      )}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">

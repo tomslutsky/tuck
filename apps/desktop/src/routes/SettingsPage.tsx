@@ -93,6 +93,7 @@ import {
 } from '~/lib/collectorClient'
 import {
   formatFriendlyError,
+  formatProvider,
   formatTime,
   formatTimestamp,
   getProviderDisplayName,
@@ -464,6 +465,7 @@ export function SettingsPage() {
       if (!res.cancelled && res.path) {
         try {
           window.localStorage.setItem(LAST_BACKUP_EXPORT_KEY, String(Date.now()))
+          window.dispatchEvent(new Event('tuck:backup-exported'))
         } catch {
           // ignore storage errors
         }
@@ -852,10 +854,8 @@ export function SettingsPage() {
                     {scheduleState.lastSummary.errors.map((item, idx) => (
                       <li key={`${item.provider}-${idx}`}>
                         <span className="font-medium">
-                          {getProviderDisplayName(
-                            item.provider as RawIngestionProvider,
-                          )}
-                          :{' '}
+                          {formatProvider(item.provider)}
+                          {item.label ? ` (${item.label})` : ''}:{' '}
                         </span>
                         {formatFriendlyError(item.message, 'הסנכרון לא הושלם.')}
                       </li>
@@ -1587,7 +1587,7 @@ export function SettingsPage() {
                           id="relay-url"
                           type="url"
                           dir="ltr"
-                          placeholder="https://famfin-mcp-relay.example.workers.dev"
+                          placeholder="https://tuck-mcp-relay.example.workers.dev"
                           value={relayUrlInput}
                           onChange={(e) => setRelayUrlInput(e.target.value)}
                           disabled={isSavingRelay || isDeployingRelay}
@@ -2057,7 +2057,7 @@ export function SettingsPage() {
                     }}
                   >
                     <ExternalLink data-icon="inline-start" />
-                    GitHub Releases
+                    פרטי הגרסה
                   </Button>
                 )}
               </div>

@@ -71,7 +71,7 @@ const STAGE_LABELS: Record<SyncStage, string> = {
   logging_in: 'מתחבר לחשבון',
   waiting_for_sms: 'ממתין לקוד האימות',
   scraping: 'אוסף תנועות ויתרות',
-  uploading: 'שולח את הנתונים ל־Tuck',
+  uploading: 'שומר את הנתונים במחשב',
   completed: 'הסנכרון הושלם',
   failed: 'הסנכרון לא הושלם',
 }
@@ -141,7 +141,7 @@ export function getSyncResultNote(result: RunSyncResult) {
     case 'duplicate':
       return 'לא נמצאו נתונים חדשים מאז הסנכרון הקודם.'
     case 'dry-run':
-      return 'אף נתון לא נשלח. זו הייתה בדיקה מקומית בלבד.'
+      return 'אף נתון לא נשמר. זו הייתה בדיקה מקומית בלבד.'
   }
 }
 

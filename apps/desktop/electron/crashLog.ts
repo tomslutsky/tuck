@@ -17,8 +17,8 @@ export function redactSensitiveText(input: string) {
     .replace(/((?:set-)?cookie\s*[:=]\s*)[^\r\n]+/gi, `$1${REDACTED}`)
     // JSON or key=value secrets / tokens / passwords
     .replace(
-      /("?(?:password|passwd|secret|token|flexToken|apiKey|api_key|access_token|refresh_token|otpLongTermToken|x-api-key)"?\s*[:=]\s*"?)([^"\s,;}\r\n]+)("?)/gi,
-      `$1${REDACTED}$3`,
+      /("?(?:password|passwd|passphrase|secret|token|flexToken|apiKey|api_key|encryption_?key|access_token|refresh_token|otpLongTermToken|x-api-key)"?\s*[:=]\s*)(?:"[^"\r\n]+"|[^"\s,;}\r\n]+)/gi,
+      `$1${REDACTED}`,
     )
     // Common API key prefixes (e.g. sk-..., ghp_..., glpat-...)
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{16,})\b/g, REDACTED)

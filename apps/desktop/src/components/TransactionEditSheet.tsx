@@ -150,13 +150,11 @@ export function TransactionEditSheet({
     onSubmit: async ({ value }) => {
       if (!transaction) return
       const normalizedCategory =
-        value.category === NONE_CATEGORY
-          ? undefined
-          : value.category.trim() || undefined
+        value.category === NONE_CATEGORY ? '' : value.category.trim()
       await updateHousehold.mutateAsync({
         transactionId: transaction.id,
         category: normalizedCategory,
-        notes: value.notes.trim() || undefined,
+        notes: value.notes.trim(),
         excluded: value.excluded,
         oneOff: value.oneOff,
         earmarkId: value.earmarkId === NONE_EARMARK ? null : value.earmarkId,

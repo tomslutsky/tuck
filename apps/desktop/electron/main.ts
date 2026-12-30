@@ -1162,43 +1162,45 @@ function registerIpcHandlers() {
       `${path.basename(dbPath)}.pre-restore-${ts}.bak`,
     )
 
-    exportDatabaseBackup(getLocalBackend().backendDb, safetyBackupPath)
+    await getScheduler().runWithSyncLock(async () => {
+      exportDatabaseBackup(getLocalBackend().backendDb, safetyBackupPath)
 
-    // Cleanly close active backend & tRPC IPC before replacing the DB file.
-    disposeTrpcIpc?.()
-    disposeTrpcIpc = null
-    localBackendInstance?.close()
-    localBackendInstance = null
-    collectorInstance = null
+      // Cleanly close active backend & tRPC IPC before replacing the DB file.
+      disposeTrpcIpc?.()
+      disposeTrpcIpc = null
+      localBackendInstance?.close()
+      localBackendInstance = null
+      collectorInstance = null
 
-    try {
-      fs.copyFileSync(sourcePath, dbPath)
       try {
-        fs.chmodSync(dbPath, 0o600)
-      } catch {
-        // Best-effort permission tightening.
-      }
-      fs.rmSync(`${dbPath}-wal`, { force: true })
-      fs.rmSync(`${dbPath}-shm`, { force: true })
-
-      // Re-open backend (automatically runs any pending Drizzle migrations & re-registers tRPC IPC).
-      getLocalBackend()
-    } catch (error) {
-      // Roll back to the automatic safety backup so the app stays operational.
-      try {
-        fs.copyFileSync(safetyBackupPath, dbPath)
+        fs.copyFileSync(sourcePath, dbPath)
+        try {
+          fs.chmodSync(dbPath, 0o600)
+        } catch {
+          // Best-effort permission tightening.
+        }
         fs.rmSync(`${dbPath}-wal`, { force: true })
         fs.rmSync(`${dbPath}-shm`, { force: true })
+
+        // Re-open backend (automatically runs any pending Drizzle migrations & re-registers tRPC IPC).
         getLocalBackend()
-      } catch {
-        // Ignore secondary rollback failure; surface original error.
+      } catch (error) {
+        // Roll back to the automatic safety backup so the app stays operational.
+        try {
+          fs.copyFileSync(safetyBackupPath, dbPath)
+          fs.rmSync(`${dbPath}-wal`, { force: true })
+          fs.rmSync(`${dbPath}-shm`, { force: true })
+          getLocalBackend()
+        } catch {
+          // Ignore secondary rollback failure; surface original error.
+        }
+        throw new Error(
+          error instanceof Error
+            ? `שחזור הגיבוי נכשל (${error.message}). הנתונים הקודמים נשמרו.`
+            : 'שחזור הגיבוי נכשל. הנתונים הקודמים נשמרו.',
+        )
       }
-      throw new Error(
-        error instanceof Error
-          ? `שחזור הגיבוי נכשל (${error.message}). הנתונים הקודמים נשמרו.`
-          : 'שחזור הגיבוי נכשל. הנתונים הקודמים נשמרו.',
-      )
-    }
+    })
 
     return {
       cancelled: false,

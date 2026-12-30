@@ -4,7 +4,7 @@ import type { FamfinSnapshot, SnapshotTransaction } from '@famfin/shared'
 import type { SnapshotStore } from './store.ts'
 
 const NO_SNAPSHOT_MESSAGE =
-  'No FamFin snapshot has been published to this relay yet. Open the FamFin desktop app and publish a read-only snapshot first.'
+  'No Tuck snapshot has been published to this relay yet. Open the Tuck desktop app and publish a read-only snapshot first.'
 
 function round2(n: number) {
   return Math.round(n * 100) / 100
@@ -123,7 +123,7 @@ export function createSnapshotReadAdapter(
         ...snapshot.netWealth,
         caveats: [
           ...snapshot.netWealth.caveats,
-          'Cloud snapshot relay serves a precomputed read-only net-wealth snapshot and does not recompute dynamic date/FX/stock stress shocks. Use the FamFin desktop app for live stress tests.',
+          'Cloud snapshot relay serves a precomputed read-only net-wealth snapshot and does not recompute dynamic date/FX/stock stress shocks. Use the Tuck desktop app for live stress tests.',
         ],
       }
     },
@@ -147,7 +147,7 @@ export function createSnapshotReadAdapter(
         ...snapshot.scenarios,
         caveats: [
           ...snapshot.scenarios.caveats,
-          'Cloud snapshot relay serves the precomputed baseline and saved scenario comparison snapshot. Use the FamFin desktop app to evaluate ad-hoc scenarios or custom shock parameters.',
+          'Cloud snapshot relay serves the precomputed baseline and saved scenario comparison snapshot. Use the Tuck desktop app to evaluate ad-hoc scenarios or custom shock parameters.',
         ],
       }
     },

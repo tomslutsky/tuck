@@ -487,7 +487,7 @@ export const getSetupHealthCheck = defineQuery(
         severity: 'warning',
         title: `${uncategorizedCount} תנועות ללא קטגוריה ב־30 הימים האחרונים`,
         detail:
-          'סיווג תנועות ויצירת כללי סוחר משפרים את דיוק התזרים החודשי והתובנות.',
+          'סיווג תנועות ויצירת כללי סיווג משפרים את דיוק התזרים החודשי והתובנות.',
         actionPath: '/transactions',
         actionLabel: 'לסיווג תנועות',
       })

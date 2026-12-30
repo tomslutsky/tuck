@@ -221,6 +221,52 @@ describe('Local-first FamFin Backend', () => {
     expect(accounts[0].balance).toBe(48457.95)
   })
 
+  it('preserves existing manual household fields on partial updateTransactionHousehold calls and allows explicit clearing', async () => {
+    const { caller } = setup()
+    await caller.sync.ingestBankBatch(makeBankPayload())
+
+    const txns = await caller.ledger.listTransactions({})
+    const target = txns[0]!
+
+    await caller.ledger.updateTransactionHousehold({
+      transactionId: target.id,
+      category: 'בילויים',
+      notes: 'ארוחת ערב משפחתית',
+      excluded: true,
+    })
+
+    // Partial update (e.g. toggling oneOff from CashFlowView) must not wipe category, notes, or excluded
+    await caller.ledger.updateTransactionHousehold({
+      transactionId: target.id,
+      oneOff: true,
+    })
+
+    const afterPartial = (await caller.ledger.listTransactions({})).find(
+      (t) => t.id === target.id,
+    )!
+    expect(afterPartial.household).toEqual({
+      category: 'בילויים',
+      notes: 'ארוחת ערב משפחתית',
+      excluded: true,
+      oneOff: true,
+    })
+
+    // Explicit empty string clears category and notes while preserving excluded & oneOff
+    await caller.ledger.updateTransactionHousehold({
+      transactionId: target.id,
+      category: '',
+      notes: '',
+    })
+
+    const afterClear = (await caller.ledger.listTransactions({})).find(
+      (t) => t.id === target.id,
+    )!
+    expect(afterClear.household).toEqual({
+      excluded: true,
+      oneOff: true,
+    })
+  })
+
   it('uses the USD quote for dollar symbols without rewriting source amounts', async () => {
     const { caller } = setup({
       fetchFn: async () =>

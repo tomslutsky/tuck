@@ -805,7 +805,7 @@ describe('@famfin/mcp-relay', () => {
       content: Array<{ text: string }>
     }
     expect(beforeResult.isError).toBe(true)
-    expect(beforeResult.content[0]?.text).toContain('No FamFin snapshot')
+    expect(beforeResult.content[0]?.text).toContain('No Tuck snapshot')
 
     // Publish snapshot
     const snapshot = createSampleSnapshot()
@@ -1032,6 +1032,7 @@ describe('@famfin/mcp-relay', () => {
       store,
       authorizeMaxAttempts: 5,
       authorizeWindowMs: 15 * 60 * 1000,
+      trustedIpHeader: 'x-forwarded-for',
       now: () => clockMs,
     })
 
@@ -1085,6 +1086,74 @@ describe('@famfin/mcp-relay', () => {
     clockMs += 15 * 60 * 1000 + 1000
     const unlocked = await postAuthorize(PASSPHRASE, '203.0.113.10')
     expect(unlocked.status).toBe(302)
+  })
+
+  it('buckets POST /oauth/authorize rate limits globally when trustedIpHeader is unset so spoofed IP headers cannot bypass lockout', async () => {
+    const clockMs = Date.parse('2026-12-29T12:00:00.000Z')
+    const store = new InMemorySnapshotStore()
+    const app = createRelayApp({
+      baseUrl: BASE_URL,
+      publishToken: PUBLISH_TOKEN,
+      passphrase: PASSPHRASE,
+      tokenSecret: TOKEN_SECRET,
+      store,
+      authorizeMaxAttempts: 5,
+      authorizeWindowMs: 15 * 60 * 1000,
+      now: () => clockMs,
+    })
+
+    const redirectUri = 'https://chatgpt.com/connector_platform_oauth_redirect'
+    const registerRes = await app.request('/oauth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Spoofed Header Test',
+        redirect_uris: [redirectUri],
+      }),
+    })
+    const { client_id } = (await registerRes.json()) as { client_id: string }
+    const codeChallenge = createHash('sha256')
+      .update(randomBytes(32).toString('base64url'))
+      .digest('base64url')
+
+    for (let i = 0; i < 5; i += 1) {
+      const res = await app.request('/oauth/authorize', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-Forwarded-For': `198.51.100.${i + 1}`,
+          'CF-Connecting-IP': `203.0.113.${i + 1}`,
+        },
+        body: new URLSearchParams({
+          response_type: 'code',
+          client_id,
+          redirect_uri: redirectUri,
+          code_challenge: codeChallenge,
+          code_challenge_method: 'S256',
+          passphrase: 'wrong-passphrase',
+        }),
+      })
+      expect(res.status).toBe(403)
+    }
+
+    // 6th attempt with yet another spoofed IP must still be locked out (429)
+    const locked = await app.request('/oauth/authorize', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-Forwarded-For': '192.0.2.250',
+        'CF-Connecting-IP': '192.0.2.251',
+      },
+      body: new URLSearchParams({
+        response_type: 'code',
+        client_id,
+        redirect_uri: redirectUri,
+        code_challenge: codeChallenge,
+        code_challenge_method: 'S256',
+        passphrase: PASSPHRASE,
+      }),
+    })
+    expect(locked.status).toBe(429)
   })
 
   it('encrypts snapshots in KvSnapshotStore and serves full relay flow via Cloudflare Worker entrypoint', async () => {
@@ -1172,5 +1241,39 @@ describe('@famfin/mcp-relay', () => {
       hasSnapshot: true,
       generatedAt: snapshot.generatedAt,
     })
+
+    // Rotating to a same-length secret must immediately invalidate the cached app
+    const rotatedPublishToken = `${PUBLISH_TOKEN.slice(0, -1)}${PUBLISH_TOKEN.endsWith('9') ? '8' : '9'}`
+    expect(rotatedPublishToken.length).toBe(PUBLISH_TOKEN.length)
+    const rotatedEnv = {
+      ...env,
+      FAMFIN_RELAY_PUBLISH_TOKEN: rotatedPublishToken,
+    }
+
+    const oldTokenRejected = await worker.fetch(
+      new Request('https://famfin-relay.workers.dev/api/snapshot', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${PUBLISH_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(snapshot),
+      }),
+      rotatedEnv,
+    )
+    expect(oldTokenRejected.status).toBe(401)
+
+    const newTokenAccepted = await worker.fetch(
+      new Request('https://famfin-relay.workers.dev/api/snapshot', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${rotatedPublishToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(snapshot),
+      }),
+      rotatedEnv,
+    )
+    expect(newTokenAccepted.status).toBe(200)
   })
 })

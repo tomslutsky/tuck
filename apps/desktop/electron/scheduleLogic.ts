@@ -10,6 +10,7 @@ export interface ScheduleConfig {
 
 export interface ScheduleRunError {
   provider: string
+  label?: string
   message: string
 }
 

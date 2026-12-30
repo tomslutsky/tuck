@@ -790,9 +790,18 @@ export const updateTransactionHousehold = defineMutation(
     }
 
     const now = Date.now()
-    const trimmedCategory = input.category?.trim() || null
-    const trimmedNotes = input.notes?.trim() || null
-    const nextExcluded = input.excluded !== undefined ? input.excluded : null
+    const trimmedCategory =
+      input.category !== undefined
+        ? input.category.trim() || null
+        : existing.householdCategory
+    const trimmedNotes =
+      input.notes !== undefined
+        ? input.notes.trim() || null
+        : existing.householdNotes
+    const nextExcluded =
+      input.excluded !== undefined
+        ? input.excluded
+        : existing.householdExcluded
     const nextOneOff =
       input.oneOff !== undefined
         ? input.oneOff
@@ -844,7 +853,7 @@ export const updateTransactionHousehold = defineMutation(
             .update(categoryRules)
             .set({
               category: trimmedCategory,
-              excluded: input.excluded ?? null,
+              excluded: nextExcluded ?? null,
               sampleDescription: sampleLabel,
               updatedAt: now,
             })
@@ -859,14 +868,14 @@ export const updateTransactionHousehold = defineMutation(
               matchKey,
               sampleDescription: sampleLabel,
               category: trimmedCategory,
-              excluded: input.excluded ?? null,
+              excluded: nextExcluded ?? null,
               createdAt: now,
               updatedAt: now,
             })
             .run()
         }
 
-        const autoExcluded = Boolean(input.excluded)
+        const autoExcluded = Boolean(nextExcluded)
 
         // Update matching rows (recomputing key with memo so generic bank
         // transfers only match the same counterparty)

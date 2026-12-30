@@ -3,7 +3,7 @@
   "description": "Tuck local-first household finance desktop application",
   "author": "FamFin",
   "private": true,
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "main": "dist/electron/main.mjs",
   "scripts": {

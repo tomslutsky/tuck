@@ -136,6 +136,19 @@ export function useUnifiedHealthCheck() {
   const bridgeAvailable = isElectronBridgeAvailable()
   const { dismissed, dismissCheck, restoreCheck, restoreAllChecks } =
     useDismissedHealthChecks()
+  const [backupExported, setBackupExported] = useState(() =>
+    hasRecordedBackupExport(),
+  )
+
+  useEffect(() => {
+    const syncBackup = () => setBackupExported(hasRecordedBackupExport())
+    window.addEventListener('tuck:backup-exported', syncBackup)
+    window.addEventListener('storage', syncBackup)
+    return () => {
+      window.removeEventListener('tuck:backup-exported', syncBackup)
+      window.removeEventListener('storage', syncBackup)
+    }
+  }, [])
 
   const scheduleQuery = useQuery({
     ...scheduleStatusQueryOptions(),
@@ -189,7 +202,7 @@ export function useUnifiedHealthCheck() {
       }
     }
 
-    if (hasData && bridgeAvailable && !hasRecordedBackupExport()) {
+    if (hasData && bridgeAvailable && !backupExported) {
       clientChecks.push({
         id: 'no_backup_exported',
         severity: 'info',
@@ -230,6 +243,7 @@ export function useUnifiedHealthCheck() {
     }
   }, [
     backendQuery.data,
+    backupExported,
     bridgeAvailable,
     dismissed,
     relayHealthQuery.data,

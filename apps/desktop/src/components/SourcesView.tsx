@@ -398,9 +398,10 @@ export function SourcesView() {
           הסנכרון לא התחיל. נסו שוב.
         </p>
       )}
-      {schedule?.state.lastSummary?.errors.map((e) => (
-        <p key={e.provider} className="text-sm text-destructive">
-          {formatProvider(e.provider)} — הסנכרון נכשל
+      {schedule?.state.lastSummary?.errors.map((e, idx) => (
+        <p key={`${e.provider}-${e.label ?? idx}`} className="text-sm text-destructive">
+          {formatProvider(e.provider)}
+          {e.label ? ` (${e.label})` : ''} — הסנכרון נכשל
         </p>
       ))}
       {scheduled.isSuccess &&
@@ -742,7 +743,7 @@ export function SourcesView() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              ביטול קליטה מ־
+              מחיקת קליטה מ־
               {pendingBatchDelete
                 ? formatProvider(pendingBatchDelete.provider)
                 : ''}
@@ -762,7 +763,7 @@ export function SourcesView() {
               variant="destructive"
               onClick={() => void confirmDeleteBatch()}
             >
-              ביטול קליטה
+              מחיקת קליטה
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

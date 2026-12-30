@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createRelayApp } from './app.ts'
 import { KvSnapshotStore } from './kvStore.ts'
 import type { KvNamespaceLike } from './kvStore.ts'
@@ -13,6 +14,20 @@ export interface WorkerEnv {
 
 let cachedKey = ''
 let cachedApp: ReturnType<typeof createRelayApp> | null = null
+
+function resolveWorkerBaseUrl(request: Request, configuredBaseUrl?: string) {
+  const configured = configuredBaseUrl?.trim()
+  if (configured) {
+    return configured.replace(/\/+$/, '')
+  }
+  const parsed = new URL(request.url)
+  const isLoopback =
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === '[::1]'
+  const origin = isLoopback ? parsed.origin : `https://${parsed.host}`
+  return origin.replace(/\/+$/, '')
+}
 
 function getOrCreateWorkerApp(request: Request, env: WorkerEnv) {
   const missing: Array<string> = []
@@ -30,16 +45,24 @@ function getOrCreateWorkerApp(request: Request, env: WorkerEnv) {
     return { ok: false as const, missing }
   }
 
-  const baseUrl = (
-    env.FAMFIN_RELAY_BASE_URL?.trim() || new URL(request.url).origin
-  ).replace(/\/+$/, '')
+  const baseUrl = resolveWorkerBaseUrl(request, env.FAMFIN_RELAY_BASE_URL)
   const publishToken = env.FAMFIN_RELAY_PUBLISH_TOKEN!.trim()
   const passphrase = env.FAMFIN_RELAY_PASSPHRASE!.trim()
   const tokenSecret = env.FAMFIN_RELAY_TOKEN_SECRET!.trim()
   const encryptionSecret =
     env.FAMFIN_RELAY_ENCRYPTION_KEY?.trim() || tokenSecret
 
-  const cacheKey = `${baseUrl}|${publishToken.length}|${passphrase.length}|${tokenSecret.length}|${encryptionSecret.length}`
+  const cacheKey = createHash('sha256')
+    .update(
+      [
+        baseUrl,
+        publishToken,
+        passphrase,
+        tokenSecret,
+        encryptionSecret,
+      ].join('\0'),
+    )
+    .digest('hex')
   if (!cachedApp || cachedKey !== cacheKey) {
     const store = new KvSnapshotStore(env.SNAPSHOT_KV!, { encryptionSecret })
     cachedApp = createRelayApp({
@@ -48,6 +71,7 @@ function getOrCreateWorkerApp(request: Request, env: WorkerEnv) {
       passphrase,
       tokenSecret,
       store,
+      trustedIpHeader: 'cf-connecting-ip',
     })
     cachedKey = cacheKey
   }
