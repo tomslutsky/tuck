@@ -9,6 +9,7 @@ import type { RawIngestionProvider } from '@famfin/shared'
 
 export type RecurringCadence = 'monthly' | 'bimonthly' | 'annual'
 export type RecurringChargeStatus = 'active' | 'possibly_cancelled'
+export type RecurringChargeKind = 'subscription' | 'fixed_bill'
 
 export interface RecurringChargeEntryDto {
   date: string
@@ -21,6 +22,7 @@ export interface RecurringChargeDto {
   displayName: string
   category: string
   provider: RawIngestionProvider
+  kind: RecurringChargeKind
   cadence: RecurringCadence
   latestAmountIls: number
   previousAmountIls: number
@@ -29,6 +31,7 @@ export interface RecurringChargeDto {
   priceChangeIls: number
   priceChangePct: number
   priceIncreased: boolean
+  priceIncreasedSince: string | null
   lastChargedDate: string
   nextExpectedDate: string
   chargeCount: number
@@ -38,7 +41,11 @@ export interface RecurringChargeDto {
 
 export interface RecurringChargesSummaryDto {
   activeCount: number
+  subscriptionCount: number
+  fixedBillCount: number
   monthlyTotalIls: number
+  subscriptionsMonthlyIls: number
+  fixedBillsMonthlyIls: number
   annualTotalIls: number
   priceIncreaseCount: number
 }
@@ -56,6 +63,36 @@ const LOOKBACK_MONTHS = 14
 const MAX_RECENT_CHARGES = 6
 const PRICE_INCREASE_MIN_ILS = 5
 const PRICE_INCREASE_MIN_PCT = 5
+const PRICE_STREAK_SETTLED_COUNT = 3
+
+const SUBSCRIPTION_PATTERN =
+  /netflix|נטפליקס|spotify|ספוטיפיי|apple\.com|icloud|google\s*(one|play|storage)|youtube|יוטיוב|openai|chatgpt|anthropic|claude|amazon\s*prime|disney|דיסני|microsoft\s*365|adobe|github|dropbox|zoom|linkedin|canva|duolingo|partner|פרטנר|cellcom|סלקום|\bhot\b|הוט|\byes\b|סטינג|stingtv|bezeq|בזק|pelephone|פלאפון|golan|גולן\s*טלקום|wecom|freetv|wolt|10bis|תן\s*ביס|next\s*tv|הולמס\s*פלייס|כושר|פילאטיס|fitness|gym|מנוי/i
+
+const FIXED_BILL_PATTERN =
+  /שכירות|שכר\s*דירה|משכנתא|ארנונה|עיריית|עיריה|חברת\s*החשמל|חשמל|תאגיד\s*מים|מי\s*אביבים|הגיחון|פזגז|אמישראגז|סופרגז|ועד\s*בית|קופת\s*חולים|מכבי|כללית|מאוחדת|לאומית|גן\s*ילדים|מעון|צהרון|ביטוח|הראל|מגדל|מנורה|הפניקס|כלל\s*ביטוח|איילון|ליברה|ביטוח\s*ישיר|כביש\s*6|דרך\s*ארץ/i
+
+const FIXED_BILL_CATEGORIES = new Set([
+  'דיור וארנונה',
+  'ביטוח',
+  'חינוך וילדים',
+  'בריאות ורפואה',
+  'תחבורה ורכב',
+  'חיסכון והשקעה',
+])
+
+function classifyRecurringKind(
+  merchantKey: string,
+  displayName: string,
+  category: string,
+  cadence: RecurringCadence,
+): RecurringChargeKind {
+  const haystack = `${merchantKey} ${displayName}`
+  if (SUBSCRIPTION_PATTERN.test(haystack)) return 'subscription'
+  if (FIXED_BILL_PATTERN.test(haystack)) return 'fixed_bill'
+  if (FIXED_BILL_CATEGORIES.has(category)) return 'fixed_bill'
+  if (cadence === 'bimonthly') return 'fixed_bill'
+  return 'subscription'
+}
 
 const OVERDUE_DAYS_BY_CADENCE: Record<RecurringCadence, number> = {
   monthly: 50,
@@ -261,18 +298,58 @@ export const listRecurringCharges = defineQuery(
       if (!cadence) continue
 
       const latest = chargesAsc[chargesAsc.length - 1]
-      const priorAmounts = chargesAsc.slice(0, -1).map((c) => c.amountIls)
       const latestAmountIls = round2(latest.amountIls)
-      const previousAmountIls = round2(median(priorAmounts))
 
-      const priceChangeIls = round2(latestAmountIls - previousAmountIls)
-      const priceChangePct =
-        previousAmountIls > 0
-          ? round2((priceChangeIls / previousAmountIls) * 100)
-          : 0
-      const priceIncreased =
-        priceChangeIls >= PRICE_INCREASE_MIN_ILS &&
-        priceChangePct >= PRICE_INCREASE_MIN_PCT
+      // Count consecutive tail charges at the same price (within ±5%).
+      // Once paid 3+ times in a row (e.g. rent after moving 6 months ago),
+      // treat the new price as the settled normal rather than a recent jump.
+      let samePriceStreak = 1
+      for (let i = chargesAsc.length - 2; i >= 0; i -= 1) {
+        const diffRatio =
+          Math.abs(chargesAsc[i].amountIls - latestAmountIls) /
+          Math.max(latestAmountIls, 1)
+        if (diffRatio < 0.05) {
+          samePriceStreak += 1
+        } else {
+          break
+        }
+      }
+
+      const priorEndIdx = chargesAsc.length - samePriceStreak
+      const priorWindow = chargesAsc
+        .slice(Math.max(0, priorEndIdx - 3), priorEndIdx)
+        .map((c) => c.amountIls)
+
+      let previousAmountIls = latestAmountIls
+      let priceChangeIls = 0
+      let priceChangePct = 0
+      let priceIncreased = false
+      let priceIncreasedSince: string | null = null
+
+      if (
+        samePriceStreak < PRICE_STREAK_SETTLED_COUNT &&
+        priorWindow.length > 0
+      ) {
+        previousAmountIls = round2(median(priorWindow))
+        priceChangeIls = round2(latestAmountIls - previousAmountIls)
+        priceChangePct =
+          previousAmountIls > 0
+            ? round2((priceChangeIls / previousAmountIls) * 100)
+            : 0
+        priceIncreased =
+          priceChangeIls >= PRICE_INCREASE_MIN_ILS &&
+          priceChangePct >= PRICE_INCREASE_MIN_PCT
+        if (priceIncreased) {
+          priceIncreasedSince = chargesAsc[priorEndIdx].date
+        }
+      }
+
+      const kind = classifyRecurringKind(
+        merchantKey,
+        latest.description,
+        latest.category,
+        cadence,
+      )
 
       const daysSinceLast = diffDays(latest.date, asOfDate)
       const status: RecurringChargeStatus =
@@ -299,6 +376,7 @@ export const listRecurringCharges = defineQuery(
         displayName: latest.description,
         category: latest.category,
         provider: latest.provider,
+        kind,
         cadence,
         latestAmountIls,
         previousAmountIls,
@@ -307,6 +385,7 @@ export const listRecurringCharges = defineQuery(
         priceChangeIls,
         priceChangePct,
         priceIncreased,
+        priceIncreasedSince,
         lastChargedDate: latest.date,
         nextExpectedDate,
         chargeCount: chargesAsc.length,
@@ -326,11 +405,21 @@ export const listRecurringCharges = defineQuery(
     })
 
     const activeItems = items.filter((item) => item.status === 'active')
+    const activeSubs = activeItems.filter((item) => item.kind === 'subscription')
+    const activeFixed = activeItems.filter((item) => item.kind === 'fixed_bill')
+    const subscriptionsMonthlyIls = round2(
+      activeSubs.reduce((sum, item) => sum + item.monthlyEquivalentIls, 0),
+    )
+    const fixedBillsMonthlyIls = round2(
+      activeFixed.reduce((sum, item) => sum + item.monthlyEquivalentIls, 0),
+    )
     const summary: RecurringChargesSummaryDto = {
       activeCount: activeItems.length,
-      monthlyTotalIls: round2(
-        activeItems.reduce((sum, item) => sum + item.monthlyEquivalentIls, 0),
-      ),
+      subscriptionCount: activeSubs.length,
+      fixedBillCount: activeFixed.length,
+      monthlyTotalIls: round2(subscriptionsMonthlyIls + fixedBillsMonthlyIls),
+      subscriptionsMonthlyIls,
+      fixedBillsMonthlyIls,
       annualTotalIls: round2(
         activeItems.reduce((sum, item) => sum + item.annualEquivalentIls, 0),
       ),

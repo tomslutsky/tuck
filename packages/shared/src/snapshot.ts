@@ -472,7 +472,11 @@ export const snapshotTransactionSchema = z.strictObject({
 export const snapshotRecurringChargesSchema = z.strictObject({
   summary: z.strictObject({
     activeCount: z.number().int().min(0),
+    subscriptionCount: z.number().int().min(0).optional(),
+    fixedBillCount: z.number().int().min(0).optional(),
     monthlyTotalIls: z.number(),
+    subscriptionsMonthlyIls: z.number().optional(),
+    fixedBillsMonthlyIls: z.number().optional(),
     annualTotalIls: z.number(),
     priceIncreaseCount: z.number().int().min(0),
   }),
@@ -483,6 +487,7 @@ export const snapshotRecurringChargesSchema = z.strictObject({
       displayName: z.string(),
       category: z.string(),
       provider: rawIngestionProviderSchema,
+      kind: z.enum(['subscription', 'fixed_bill']).optional(),
       cadence: z.enum(['monthly', 'bimonthly', 'annual']),
       latestAmountIls: z.number(),
       previousAmountIls: z.number(),
@@ -491,6 +496,7 @@ export const snapshotRecurringChargesSchema = z.strictObject({
       priceChangeIls: z.number(),
       priceChangePct: z.number(),
       priceIncreased: z.boolean(),
+      priceIncreasedSince: z.string().nullable().optional(),
       lastChargedDate: z.string().min(1),
       nextExpectedDate: z.string().min(1),
       chargeCount: z.number().int().min(2),

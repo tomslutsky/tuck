@@ -95,9 +95,13 @@ describe('Recurring charges & subscriptions detection', () => {
       status: 'active',
     })
     expect(result.items[0].recentCharges).toHaveLength(4)
-    expect(result.summary).toEqual({
+    expect(result.summary).toMatchObject({
       activeCount: 1,
+      subscriptionCount: 1,
+      fixedBillCount: 0,
       monthlyTotalIls: 29.9,
+      subscriptionsMonthlyIls: 29.9,
+      fixedBillsMonthlyIls: 0,
       annualTotalIls: 358.8,
       priceIncreaseCount: 0,
     })
@@ -124,12 +128,14 @@ describe('Recurring charges & subscriptions detection', () => {
     expect(result.items).toHaveLength(1)
     expect(result.items[0]).toMatchObject({
       displayName: 'NETFLIX.COM',
+      kind: 'subscription',
       cadence: 'monthly',
       latestAmountIls: 63.14,
       previousAmountIls: 54.9,
       priceChangeIls: 8.24,
       priceChangePct: 15.01,
       priceIncreased: true,
+      priceIncreasedSince: '2026-12-05',
       status: 'active',
     })
     expect(result.summary.priceIncreaseCount).toBe(1)
@@ -154,6 +160,7 @@ describe('Recurring charges & subscriptions detection', () => {
 
     expect(result.items).toHaveLength(1)
     expect(result.items[0]).toMatchObject({
+      kind: 'fixed_bill',
       cadence: 'bimonthly',
       latestAmountIls: 900,
       monthlyEquivalentIls: 450,
@@ -161,6 +168,44 @@ describe('Recurring charges & subscriptions detection', () => {
       status: 'active',
       nextExpectedDate: '2027-02-15',
     })
+  })
+
+  it('does not flag a settled price change from 6 months ago (e.g. moving apartments) as a recent price increase', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch(
+      buildCardBatch('rec-settled-rent', [
+        { id: 'r-1', date: '2026-01-01', amount: -6000, description: 'שכירות דירה' },
+        { id: 'r-2', date: '2026-02-01', amount: -6000, description: 'שכירות דירה' },
+        { id: 'r-3', date: '2026-03-01', amount: -6000, description: 'שכירות דירה' },
+        { id: 'r-4', date: '2026-04-01', amount: -6000, description: 'שכירות דירה' },
+        { id: 'r-5', date: '2026-05-01', amount: -6000, description: 'שכירות דירה' },
+        { id: 'r-6', date: '2026-06-01', amount: -6000, description: 'שכירות דירה' },
+        // Moved apartments 6 months ago — paid ₪8,000 for 6 consecutive months
+        { id: 'r-7', date: '2026-07-01', amount: -8000, description: 'שכירות דירה' },
+        { id: 'r-8', date: '2026-08-01', amount: -8000, description: 'שכירות דירה' },
+        { id: 'r-9', date: '2026-09-01', amount: -8000, description: 'שכירות דירה' },
+        { id: 'r-10', date: '2026-10-01', amount: -8000, description: 'שכירות דירה' },
+        { id: 'r-11', date: '2026-11-01', amount: -8000, description: 'שכירות דירה' },
+        { id: 'r-12', date: '2026-12-01', amount: -8000, description: 'שכירות דירה' },
+      ]),
+    )
+
+    const result = backend.runQuery(listRecurringCharges, {
+      asOfDate: '2026-12-20',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      kind: 'fixed_bill',
+      latestAmountIls: 8000,
+      priceIncreased: false,
+      priceIncreasedSince: null,
+    })
+    expect(result.summary.priceIncreaseCount).toBe(0)
+    expect(result.summary.fixedBillCount).toBe(1)
+    expect(result.summary.fixedBillsMonthlyIls).toBe(8000)
   })
 
   it('does not false-positive on irregular grocery/restaurant spending', async () => {
@@ -216,7 +261,11 @@ describe('Recurring charges & subscriptions detection', () => {
     })
     expect(result.summary).toEqual({
       activeCount: 0,
+      subscriptionCount: 0,
+      fixedBillCount: 0,
       monthlyTotalIls: 0,
+      subscriptionsMonthlyIls: 0,
+      fixedBillsMonthlyIls: 0,
       annualTotalIls: 0,
       priceIncreaseCount: 0,
     })

@@ -40,9 +40,47 @@ import {
 } from '~/lib/format'
 import { useRecurringCharges } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
-import type { RecurringCadence, RecurringChargeDto } from '@famfin/backend'
+import type {
+  RecurringCadence,
+  RecurringChargeDto,
+  RecurringChargeKind,
+} from '@famfin/backend'
 
-type RecurringFilter = 'active' | 'increased' | 'all'
+type RecurringFilter = 'subscriptions' | 'fixed_bills' | 'increased' | 'all'
+
+const KIND_OVERRIDES_KEY = 'tuck.recurring.kindOverrides.v1'
+
+function loadKindOverrides(): Record<string, RecurringChargeKind> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(KIND_OVERRIDES_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const out: Record<string, RecurringChargeKind> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === 'subscription' || v === 'fixed_bill') {
+        out[k] = v
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function saveKindOverrides(map: Record<string, RecurringChargeKind>) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(KIND_OVERRIDES_KEY, JSON.stringify(map))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const KIND_LABELS: Record<RecurringChargeKind, string> = {
+  subscription: 'מנוי',
+  fixed_bill: 'קבוע',
+}
 
 const CADENCE_LABELS: Record<RecurringCadence, string> = {
   monthly: 'חודשי',
@@ -216,24 +254,83 @@ function CancelHelperDialog({
 
 export function RecurringView() {
   const { data, isLoading } = useRecurringCharges()
-  const [filter, setFilter] = useState<RecurringFilter>('active')
+  const [filter, setFilter] = useState<RecurringFilter>('subscriptions')
+  const [kindOverrides, setKindOverrides] = useState<
+    Record<string, RecurringChargeKind>
+  >(() => loadKindOverrides())
   const [cancelTarget, setCancelTarget] = useState<RecurringChargeDto | null>(
     null,
   )
 
-  const filteredItems = useMemo(() => {
-    const items = data?.items ?? []
-    switch (filter) {
-      case 'active':
-        return items.filter((item) => item.status === 'active')
-      case 'increased':
-        return items.filter((item) => item.priceIncreased)
-      case 'all':
-        return items
-    }
-  }, [data?.items, filter])
+  function toggleItemKind(item: RecurringChargeDto) {
+    const currentKind = kindOverrides[item.merchantKey] ?? item.kind
+    const nextKind: RecurringChargeKind =
+      currentKind === 'subscription' ? 'fixed_bill' : 'subscription'
+    const next = { ...kindOverrides, [item.merchantKey]: nextKind }
+    setKindOverrides(next)
+    saveKindOverrides(next)
+  }
 
-  const summary = data?.summary
+  const resolvedItems = useMemo(
+    () =>
+      (data?.items ?? []).map((item) => ({
+        ...item,
+        kind: kindOverrides[item.merchantKey] ?? item.kind,
+      })),
+    [data?.items, kindOverrides],
+  )
+
+  const summary = useMemo(() => {
+    if (!data) return undefined
+    const active = resolvedItems.filter((item) => item.status === 'active')
+    const subs = active.filter((item) => item.kind === 'subscription')
+    const fixed = active.filter((item) => item.kind === 'fixed_bill')
+    const subscriptionsMonthlyIls = subs.reduce(
+      (sum, item) => sum + item.monthlyEquivalentIls,
+      0,
+    )
+    const fixedBillsMonthlyIls = fixed.reduce(
+      (sum, item) => sum + item.monthlyEquivalentIls,
+      0,
+    )
+    const annualTotalIls = active.reduce(
+      (sum, item) => sum + item.annualEquivalentIls,
+      0,
+    )
+    const priceIncreaseCount = active.filter(
+      (item) => item.priceIncreased,
+    ).length
+
+    return {
+      activeCount: active.length,
+      subscriptionCount: subs.length,
+      fixedBillCount: fixed.length,
+      subscriptionsMonthlyIls,
+      fixedBillsMonthlyIls,
+      monthlyTotalIls: subscriptionsMonthlyIls + fixedBillsMonthlyIls,
+      annualTotalIls,
+      priceIncreaseCount,
+    }
+  }, [data, resolvedItems])
+
+  const filteredItems = useMemo(() => {
+    switch (filter) {
+      case 'subscriptions':
+        return resolvedItems.filter(
+          (item) => item.status === 'active' && item.kind === 'subscription',
+        )
+      case 'fixed_bills':
+        return resolvedItems.filter(
+          (item) => item.status === 'active' && item.kind === 'fixed_bill',
+        )
+      case 'increased':
+        return resolvedItems.filter(
+          (item) => item.status === 'active' && item.priceIncreased,
+        )
+      case 'all':
+        return resolvedItems
+    }
+  }, [resolvedItems, filter])
 
   return (
     <div className="flex flex-col gap-6">
@@ -248,36 +345,42 @@ export function RecurringView() {
         <div className="grid grid-cols-1 gap-4 @md/page:grid-cols-3">
           <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
             <span className="text-xs text-muted-foreground">
-              סה״כ חודשי קבוע
+              מנויים לחודש ({summary.subscriptionCount})
             </span>
             <span
               dir="ltr"
               className="self-start text-2xl font-semibold tracking-tight tabular-nums"
             >
-              {formatWholeCurrency(summary.monthlyTotalIls)}
+              {formatWholeCurrency(summary.subscriptionsMonthlyIls)}
             </span>
             <span className="text-xs text-muted-foreground">
-              ממוצע חודשי למנויים פעילים
+              כ־
+              <bdi dir="ltr" className="tabular-nums">
+                {formatWholeCurrency(summary.subscriptionsMonthlyIls * 12)}
+              </bdi>{' '}
+              בשנה · שירותים שניתן לבטל
             </span>
           </div>
 
           <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
-            <span className="text-xs text-muted-foreground">סה״כ שנתי</span>
+            <span className="text-xs text-muted-foreground">
+              הוצאות קבועות לחודש ({summary.fixedBillCount})
+            </span>
             <span
               dir="ltr"
               className="self-start text-2xl font-semibold tracking-tight tabular-nums"
             >
-              {formatWholeCurrency(summary.annualTotalIls)}
+              {formatWholeCurrency(summary.fixedBillsMonthlyIls)}
             </span>
             <span className="text-xs text-muted-foreground">
-              עלות שנתית משוקללת
+              דיור, חשבונות, ביטוח וחינוך
             </span>
           </div>
 
           <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
-                מנויים פעילים
+                סה״כ קבוע לחודש
               </span>
               {summary.priceIncreaseCount > 0 && (
                 <Badge
@@ -287,17 +390,24 @@ export function RecurringView() {
                   <TrendingUp className="size-3" />
                   <span>
                     {summary.priceIncreaseCount === 1
-                      ? 'עליית מחיר אחת'
+                      ? 'עליית מחיר אחרונה'
                       : `${summary.priceIncreaseCount} עליות מחיר`}
                   </span>
                 </Badge>
               )}
             </div>
-            <span className="text-2xl font-semibold tracking-tight tabular-nums">
-              {summary.activeCount.toLocaleString('he-IL')}
+            <span
+              dir="ltr"
+              className="self-start text-2xl font-semibold tracking-tight tabular-nums"
+            >
+              {formatWholeCurrency(summary.monthlyTotalIls)}
             </span>
             <span className="text-xs text-muted-foreground">
-              מבוסס על 14 החודשים האחרונים
+              כ־
+              <bdi dir="ltr" className="tabular-nums">
+                {formatWholeCurrency(summary.annualTotalIls)}
+              </bdi>{' '}
+              בשנה · {summary.activeCount} פעילים
             </span>
           </div>
         </div>
@@ -311,12 +421,32 @@ export function RecurringView() {
           value={[filter]}
           onValueChange={(vals) => {
             const next = vals[0]
-            if (next === 'active' || next === 'increased' || next === 'all') {
+            if (
+              next === 'subscriptions' ||
+              next === 'fixed_bills' ||
+              next === 'increased' ||
+              next === 'all'
+            ) {
               setFilter(next)
             }
           }}
         >
-          <ToggleGroupItem value="active">פעילים</ToggleGroupItem>
+          <ToggleGroupItem value="subscriptions">
+            מנויים
+            {summary && (
+              <span className="ms-1 text-xs text-muted-foreground tabular-nums">
+                ({summary.subscriptionCount})
+              </span>
+            )}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="fixed_bills">
+            קבועים
+            {summary && (
+              <span className="ms-1 text-xs text-muted-foreground tabular-nums">
+                ({summary.fixedBillCount})
+              </span>
+            )}
+          </ToggleGroupItem>
           <ToggleGroupItem value="increased">
             עליות מחיר
             {summary && summary.priceIncreaseCount > 0 && (
@@ -331,7 +461,7 @@ export function RecurringView() {
         {data && (
           <span className="text-xs text-muted-foreground tabular-nums">
             מציג {filteredItems.length.toLocaleString('he-IL')} מתוך{' '}
-            {data.items.length.toLocaleString('he-IL')} חיובים קבועים
+            {resolvedItems.length.toLocaleString('he-IL')} חיובים קבועים
           </span>
         )}
       </div>
@@ -383,6 +513,18 @@ export function RecurringView() {
                     <Badge variant="secondary" className="text-[11px]">
                       {CADENCE_LABELS[item.cadence]}
                     </Badge>
+                    <button
+                      type="button"
+                      title={
+                        item.kind === 'subscription'
+                          ? 'לחצו להעברה להוצאות קבועות'
+                          : 'לחצו להעברה למנויים'
+                      }
+                      onClick={() => toggleItemKind(item)}
+                      className="rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      {KIND_LABELS[item.kind]}
+                    </button>
                     {isCancelled && (
                       <Badge
                         variant="outline"
@@ -398,8 +540,14 @@ export function RecurringView() {
                       >
                         <TrendingUp className="size-3" />
                         <span>
-                          עלה ב־{formatWholeCurrency(item.priceChangeIls)} (+
-                          {Math.round(item.priceChangePct)}%)
+                          <bdi dir="ltr">
+                            {formatWholeCurrency(item.previousAmountIls)}
+                          </bdi>{' '}
+                          ←{' '}
+                          <bdi dir="ltr">
+                            {formatWholeCurrency(item.latestAmountIls)}
+                          </bdi>{' '}
+                          (+{Math.round(item.priceChangePct)}%)
                         </span>
                       </Badge>
                     )}
