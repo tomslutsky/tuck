@@ -20,6 +20,11 @@ import type {
   AssistantStatusOptions,
   AssistantStreamEvent,
   AssistantViewContext,
+  BackupAutoEntry,
+  BackupExportResult,
+  BackupInfo,
+  BackupRestoreResult,
+  BackupRestoreSummary,
   BrowserStatus,
   RelayDeployInput,
   RelayDeployResult,
@@ -47,6 +52,11 @@ export type {
   AssistantStatusOptions,
   AssistantStreamEvent,
   AssistantViewContext,
+  BackupAutoEntry,
+  BackupExportResult,
+  BackupInfo,
+  BackupRestoreResult,
+  BackupRestoreSummary,
   BrowserStatus,
   RelayDeployInput,
   RelayDeployResult,
@@ -98,6 +108,9 @@ export const IPC_CHANNELS = {
   relayCheckHealth: 'relay:checkHealth',
   relayDeployCloudflare: 'relay:deployCloudflare',
   relayDeployProgress: 'relay:deployProgress',
+  backupGetInfo: 'backup:getInfo',
+  backupExport: 'backup:export',
+  backupRestore: 'backup:restore',
 } as const
 
 export type NativeThemeMode = 'system' | 'light' | 'dark'
@@ -160,4 +173,7 @@ export interface FamFinBridge {
     input?: RelayDeployInput,
   ) => Promise<RelayDeployResult>
   onRelayDeployProgress: (cb: (step: RelayDeployStep) => void) => () => void
+  backupGetInfo: () => Promise<BackupInfo>
+  backupExport: () => Promise<BackupExportResult>
+  backupRestore: () => Promise<BackupRestoreResult>
 }

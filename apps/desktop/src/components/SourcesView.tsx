@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Settings2,
   Shield,
+  Trash2,
   TrendingUp,
 } from 'lucide-react'
 import { Disclosure } from './Disclosure'
@@ -35,6 +36,16 @@ import {
   describeIbkrStatus,
   useIbkrSync,
 } from '~/components/investments/shared'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '~/components/ui/alert-dialog'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import { Card } from '~/components/ui/card'
@@ -69,11 +80,15 @@ import {
   formatTimestamp,
 } from '~/lib/format'
 import {
+  useDataSources,
+  useDeleteIngestionBatch,
   useIbkrConnection,
   usePensionOverview,
   usePortfolioOverview,
+  useRemoveDataSource,
 } from '~/lib/trpc'
 import { DashboardPage as LocalBankSyncSection } from '~/routes/DashboardPage'
+import type { DataSourceSummaryDto } from '@famfin/backend'
 import type { ImportProvider } from '~/components/investments/ImportExportSheet'
 
 type KindFilter = 'all' | 'bank' | 'brokerage' | 'equity' | 'pension'
@@ -132,6 +147,9 @@ export function SourcesView() {
   const { data: overview } = usePortfolioOverview()
   const { data: connection } = useIbkrConnection()
   const { data: pension } = usePensionOverview()
+  const { data: dataSources } = useDataSources()
+  const removeSourceMutation = useRemoveDataSource()
+  const deleteBatchMutation = useDeleteIngestionBatch()
   const ibkr = useIbkrSync()
 
   const [connectionOpen, setConnectionOpen] = useState(false)
@@ -140,6 +158,18 @@ export function SourcesView() {
   const [maslekaOpen, setMaslekaOpen] = useState(false)
   const [customImportOpen, setCustomImportOpen] = useState(false)
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
+  const [pendingSourceDelete, setPendingSourceDelete] =
+    useState<DataSourceSummaryDto | null>(null)
+  const [pendingBatchDelete, setPendingBatchDelete] = useState<{
+    id: string
+    provider: string
+    payloadKind: string
+    receivedAt: number
+  } | null>(null)
+  const [removalMessage, setRemovalMessage] = useState<{
+    tone: 'success' | 'error'
+    text: string
+  } | null>(null)
 
   const isConnected = Boolean(connection?.hasToken)
   const isBusy = ibkr.isSyncing || connection?.lastSyncStatus === 'running'
@@ -159,6 +189,67 @@ export function SourcesView() {
   function openImport(provider: ImportProvider) {
     setImportProvider(provider)
     setImportOpen(true)
+  }
+
+  function formatSourceScope(source: DataSourceSummaryDto) {
+    const parts: Array<string> = []
+    if (source.accountCount > 0) {
+      parts.push(`${source.accountCount.toLocaleString('he-IL')} חשבונות`)
+    }
+    if (source.recordCount > 0) {
+      const unit =
+        source.kind === 'bank'
+          ? 'תנועות'
+          : source.kind === 'equity'
+            ? 'הענקות'
+            : 'רשומות'
+      parts.push(`${source.recordCount.toLocaleString('he-IL')} ${unit}`)
+    }
+    if (source.batchCount > 0) {
+      parts.push(`${source.batchCount.toLocaleString('he-IL')} קליטות`)
+    }
+    return parts.join(' · ')
+  }
+
+  async function confirmRemoveSource() {
+    if (!pendingSourceDelete) return
+    const target = pendingSourceDelete
+    setPendingSourceDelete(null)
+    setRemovalMessage(null)
+    try {
+      await removeSourceMutation.mutateAsync({
+        provider: target.provider,
+        kind: target.kind,
+      })
+      setRemovalMessage({
+        tone: 'success',
+        text: `הנתונים של ${formatProvider(target.provider)} (${PAYLOAD_KIND_LABELS[target.kind] ?? target.kind}) נמחקו.`,
+      })
+    } catch {
+      setRemovalMessage({
+        tone: 'error',
+        text: 'מחיקת נתוני המקור נכשלה. נסו שוב.',
+      })
+    }
+  }
+
+  async function confirmDeleteBatch() {
+    if (!pendingBatchDelete) return
+    const target = pendingBatchDelete
+    setPendingBatchDelete(null)
+    setRemovalMessage(null)
+    try {
+      const res = await deleteBatchMutation.mutateAsync(target.id)
+      setRemovalMessage({
+        tone: 'success',
+        text: `הקליטה מ־${formatProvider(res.provider)} בוטלה (${res.deletedRecords.toLocaleString('he-IL')} רשומות הוסרו).`,
+      })
+    } catch {
+      setRemovalMessage({
+        tone: 'error',
+        text: 'ביטול הקליטה נכשל. נסו שוב.',
+      })
+    }
   }
 
   return (
@@ -404,6 +495,9 @@ export function SourcesView() {
                   </TableHead>
                   <TableHead>מועד</TableHead>
                   <TableHead className="text-end">סטטוס</TableHead>
+                  <TableHead className="w-10 text-end">
+                    <span className="sr-only">פעולות</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -442,6 +536,26 @@ export function SourcesView() {
                           <Badge variant={meta.variant}>{meta.label}</Badge>
                         )}
                       </TableCell>
+                      <TableCell className="py-2.5 text-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="text-muted-foreground hover:text-destructive"
+                          aria-label={`ביטול קליטה מ־${formatProvider(batch.provider)}`}
+                          disabled={deleteBatchMutation.isPending}
+                          onClick={() =>
+                            setPendingBatchDelete({
+                              id: batch.id,
+                              provider: batch.provider,
+                              payloadKind: batch.payloadKind,
+                              receivedAt: batch.receivedAt,
+                            })
+                          }
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   )
                 })}
@@ -450,6 +564,134 @@ export function SourcesView() {
           )}
         </Disclosure>
       )}
+
+      {removalMessage && (
+        <p
+          role={removalMessage.tone === 'error' ? 'alert' : 'status'}
+          className={
+            removalMessage.tone === 'error'
+              ? 'text-sm text-destructive'
+              : 'text-sm text-muted-foreground'
+          }
+        >
+          {removalMessage.text}
+        </p>
+      )}
+
+      {Boolean(dataSources?.length) && (
+        <Disclosure compact title="הסרת מקורות ונתונים">
+          <Card className="py-1">
+            <ItemGroup className="divide-y">
+              {dataSources!.map((source) => (
+                <Item key={`${source.kind}:${source.provider}`}>
+                  <ItemContent>
+                    <ItemTitle className="flex items-center gap-2">
+                      <span>{formatProvider(source.provider)}</span>
+                      <Badge
+                        variant="outline"
+                        className="text-[11px] font-normal"
+                      >
+                        {PAYLOAD_KIND_LABELS[source.kind] ?? source.kind}
+                      </Badge>
+                    </ItemTitle>
+                    <ItemDescription>
+                      {formatSourceScope(source)}
+                      {source.latestBatchAt
+                        ? ` · עודכן ${formatRelativeTime(source.latestBatchAt)}`
+                        : ''}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      disabled={removeSourceMutation.isPending}
+                      onClick={() => setPendingSourceDelete(source)}
+                    >
+                      <Trash2 data-icon="inline-start" />
+                      מחיקת נתונים
+                    </Button>
+                  </ItemActions>
+                </Item>
+              ))}
+            </ItemGroup>
+          </Card>
+        </Disclosure>
+      )}
+
+      <AlertDialog
+        open={pendingSourceDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingSourceDelete(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              מחיקת נתוני{' '}
+              {pendingSourceDelete
+                ? formatProvider(pendingSourceDelete.provider)
+                : ''}
+              ?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              פעולה זו תמחק לצמיתות את כל החשבונות, הרשומות והקליטות של מקור זה
+              מתחום{' '}
+              {pendingSourceDelete
+                ? (PAYLOAD_KIND_LABELS[pendingSourceDelete.kind] ??
+                  pendingSourceDelete.kind)
+                : ''}
+              . פרטי התחברות שמורים בצרור המפתחות לא יימחקו.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>ביטול</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => void confirmRemoveSource()}
+            >
+              מחיקת נתונים
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={pendingBatchDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBatchDelete(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              ביטול קליטה מ־
+              {pendingBatchDelete
+                ? formatProvider(pendingBatchDelete.provider)
+                : ''}
+              ?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              הרשומות שנוספו בקליטה מ־
+              {pendingBatchDelete
+                ? formatTimestamp(pendingBatchDelete.receivedAt)
+                : ''}{' '}
+              יימחקו ממסד הנתונים. רשומות שנקלטו קודם לכן לא ייפגעו.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>ביטול</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => void confirmDeleteBatch()}
+            >
+              ביטול קליטה
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <IbkrConnectionSheet
         open={connectionOpen}

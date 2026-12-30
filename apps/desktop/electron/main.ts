@@ -4,7 +4,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { createLocalBackend, resolveFamFinDataDir } from '@famfin/backend'
+import {
+  createLocalBackend,
+  exportDatabaseBackup,
+  listAutoBackups,
+  resolveFamFinDataDir,
+  validateBackupFile,
+} from '@famfin/backend'
 import {
   MacOsKeychainStore,
   createCollector,
@@ -387,9 +393,13 @@ function detectBrowserStatus(): BrowserStatus {
   }
 }
 
+function getDbPath() {
+  return path.join(app.getPath('userData'), 'famfin.db')
+}
+
 function getLocalBackend() {
   if (!localBackendInstance) {
-    const dbPath = path.join(app.getPath('userData'), 'famfin.db')
+    const dbPath = getDbPath()
     const migrationsFolder = resolveUnpackedElectronAsset(
       __dirname,
       'drizzle',
@@ -411,15 +421,17 @@ function getLocalBackend() {
 
 function getCollector() {
   if (!collectorInstance) {
-    const caller = getLocalBackend().createCaller()
     collectorInstance = createCollector({
       secretStore,
       getBrowserExecutablePath: () =>
         resolveBrowserExecutablePath({ customPath: loadCustomBrowserPath() }),
       localSyncTarget: {
         computeSyncPlan: (provider) =>
-          caller.sync.computePlan(provider ? { provider } : undefined),
-        ingestBankBatch: (payload) => caller.sync.ingestBankBatch(payload),
+          getLocalBackend()
+            .createCaller()
+            .sync.computePlan(provider ? { provider } : undefined),
+        ingestBankBatch: (payload) =>
+          getLocalBackend().createCaller().sync.ingestBankBatch(payload),
       },
     })
   }
@@ -860,6 +872,133 @@ function registerIpcHandlers() {
       })
     },
   )
+
+  ipcMain.handle(IPC_CHANNELS.backupGetInfo, (event) => {
+    assertAuthorizedSender(event)
+    const dbPath = getDbPath()
+    let dbSizeBytes = 0
+    try {
+      dbSizeBytes = fs.statSync(dbPath).size
+    } catch {
+      dbSizeBytes = 0
+    }
+    return {
+      dbPath,
+      dbSizeBytes,
+      autoBackups: listAutoBackups(dbPath),
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.backupExport, async (event) => {
+    assertAuthorizedSender(event)
+    const today = new Date().toISOString().slice(0, 10)
+    const defaultPath = path.join(
+      app.getPath('downloads'),
+      `Tuck-backup-${today}.db`,
+    )
+    const dialogOpts: Electron.SaveDialogOptions = {
+      title: 'שמירת גיבוי מקומי של Tuck',
+      defaultPath,
+      filters: [{ name: 'Tuck Backup', extensions: ['db'] }],
+    }
+    const result = mainWindow
+      ? await dialog.showSaveDialog(mainWindow, dialogOpts)
+      : await dialog.showSaveDialog(dialogOpts)
+
+    if (result.canceled || !result.filePath) {
+      return { cancelled: true }
+    }
+
+    const exported = exportDatabaseBackup(
+      getLocalBackend().backendDb,
+      result.filePath,
+    )
+    return {
+      cancelled: false,
+      path: exported.path,
+      sizeBytes: exported.sizeBytes,
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.backupRestore, async (event) => {
+    assertAuthorizedSender(event)
+    const dialogOpts: Electron.OpenDialogOptions = {
+      title: 'בחירת קובץ גיבוי לשחזור',
+      defaultPath: app.getPath('downloads'),
+      properties: ['openFile'],
+      filters: [{ name: 'Tuck Backup', extensions: ['db', 'bak'] }],
+    }
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, dialogOpts)
+      : await dialog.showOpenDialog(dialogOpts)
+
+    if (result.canceled || !result.filePaths[0]) {
+      return { cancelled: true }
+    }
+
+    const sourcePath = result.filePaths[0]
+    const dbPath = getDbPath()
+
+    if (path.resolve(sourcePath) === path.resolve(dbPath)) {
+      throw new Error('לא ניתן לשחזר מתוך קובץ מסד הנתונים הפעיל.')
+    }
+
+    const validation = validateBackupFile(sourcePath)
+    if (!validation.ok) {
+      throw new Error(validation.error)
+    }
+
+    const ts = new Date().toISOString().replace(/[:.]/g, '-')
+    const safetyBackupPath = path.join(
+      path.dirname(dbPath),
+      `${path.basename(dbPath)}.pre-restore-${ts}.bak`,
+    )
+
+    exportDatabaseBackup(getLocalBackend().backendDb, safetyBackupPath)
+
+    // Cleanly close active backend & tRPC IPC before replacing the DB file.
+    disposeTrpcIpc?.()
+    disposeTrpcIpc = null
+    localBackendInstance?.close()
+    localBackendInstance = null
+    collectorInstance = null
+
+    try {
+      fs.copyFileSync(sourcePath, dbPath)
+      try {
+        fs.chmodSync(dbPath, 0o600)
+      } catch {
+        // Best-effort permission tightening.
+      }
+      fs.rmSync(`${dbPath}-wal`, { force: true })
+      fs.rmSync(`${dbPath}-shm`, { force: true })
+
+      // Re-open backend (automatically runs any pending Drizzle migrations & re-registers tRPC IPC).
+      getLocalBackend()
+    } catch (error) {
+      // Roll back to the automatic safety backup so the app stays operational.
+      try {
+        fs.copyFileSync(safetyBackupPath, dbPath)
+        fs.rmSync(`${dbPath}-wal`, { force: true })
+        fs.rmSync(`${dbPath}-shm`, { force: true })
+        getLocalBackend()
+      } catch {
+        // Ignore secondary rollback failure; surface original error.
+      }
+      throw new Error(
+        error instanceof Error
+          ? `שחזור הגיבוי נכשל (${error.message}). הנתונים הקודמים נשמרו.`
+          : 'שחזור הגיבוי נכשל. הנתונים הקודמים נשמרו.',
+      )
+    }
+
+    return {
+      cancelled: false,
+      restoredFrom: sourcePath,
+      safetyBackupPath,
+      summary: validation.summary,
+    }
+  })
 }
 
 function configureContentSecurityPolicy() {

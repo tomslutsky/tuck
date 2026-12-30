@@ -156,6 +156,9 @@ const famfinBridge: FamFinBridge = {
       ipcRenderer.removeListener(IPC_CHANNELS.relayDeployProgress, listener)
     }
   },
+  backupGetInfo: () => ipcRenderer.invoke(IPC_CHANNELS.backupGetInfo),
+  backupExport: () => ipcRenderer.invoke(IPC_CHANNELS.backupExport),
+  backupRestore: () => ipcRenderer.invoke(IPC_CHANNELS.backupRestore),
 }
 
 contextBridge.exposeInMainWorld('famfin', famfinBridge)

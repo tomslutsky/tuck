@@ -32,6 +32,7 @@ export interface WriteTransactionOptions {
 export type CommitListener = (event: CommitEvent) => void
 
 export interface BackendDatabase {
+  readonly dbPath: string
   readonly sqlite: Database.Database
   readonly db: BackendDrizzleDb
   /** Monotonic counter incremented after every committed write transaction. */
@@ -284,6 +285,7 @@ export function createBackendDb(
   }
 
   return {
+    dbPath: options.dbPath,
     sqlite,
     db,
     getRevision: () => revision,

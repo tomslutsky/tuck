@@ -9,6 +9,11 @@ import {
   renameAssistantThread,
   updateProposalResolution,
 } from './assistant.ts'
+import {
+  exportDatabaseBackup,
+  listAutoBackups,
+  validateBackupFile,
+} from './backup.ts'
 import { createFileBlobStore, createInMemoryBlobStore } from './blobStore.ts'
 import {
   deleteCashflowEarmark,
@@ -107,6 +112,11 @@ import {
   revisionSubscription,
   router,
 } from './server.ts'
+import {
+  deleteIngestionBatch,
+  listDataSources,
+  removeDataSource,
+} from './sources.ts'
 import { computeSyncPlan } from './syncPlan.ts'
 import {
   acknowledgeVisitDiff,
@@ -130,6 +140,12 @@ import type {
   FinalizeAssistantMessageInput,
   UpdateProposalResolutionInput,
 } from './assistant.ts'
+import type {
+  AutoBackupEntry,
+  BackupValidationSummary,
+  ExportDatabaseBackupResult,
+  ValidateBackupFileResult,
+} from './backup.ts'
 import type { BlobStore } from './blobStore.ts'
 import type {
   CashflowCategoryBreakdownDto,
@@ -237,6 +253,14 @@ import type {
   RunMutationFn,
   RunQueryFn,
 } from './server.ts'
+import type {
+  DataSourceKind,
+  DataSourceSummaryDto,
+  DeleteIngestionBatchInput,
+  DeleteIngestionBatchResult,
+  RemoveDataSourceInput,
+  RemoveDataSourceResult,
+} from './sources.ts'
 import type { ComputeSyncPlanInput } from './syncPlan.ts'
 import type {
   AcknowledgeVisitDiffResult,
@@ -283,9 +307,11 @@ export {
   deleteAssistantThread,
   deleteCategoryRule,
   deleteCashflowEarmark,
+  deleteIngestionBatch,
   deleteScenario,
   endpoint,
   ensureLocalHousehold,
+  exportDatabaseBackup,
   FAMFIN_DB_FILENAME,
   fetchBoiRates,
   fetchIbkrFlexXml,
@@ -313,8 +339,10 @@ export {
   InMemoryBackendSecretStore,
   listAccounts,
   listAssistantThreads,
+  listAutoBackups,
   listCashflowEarmarks,
   listCategoryRules,
+  listDataSources,
   listScenarios,
   listTrackedSymbols,
   listTransactions,
@@ -327,6 +355,7 @@ export {
   readSecret,
   reclassifyHouseholdTransactions,
   RECONCILER_VERSION,
+  removeDataSource,
   renameAssistantThread,
   resolveFamFinDataDir,
   resolveFamFinDbPath,
@@ -355,6 +384,7 @@ export {
   upsertCashflowEarmark,
   upsertEquityGrant,
   upsertScenario,
+  validateBackupFile,
   visitBaselineSchema,
   visitScenarioBaselineSchema,
 }
@@ -372,12 +402,14 @@ export type {
   AssistantThreadDetailDto,
   AssistantThreadSummaryDto,
   AssistantTurnPartDto,
+  AutoBackupEntry,
   BackendContext,
   BackendDatabase,
   BackendDrizzleDb,
   BackendRunner,
   BackendRunnerDeps,
   BackendSecretStore,
+  BackupValidationSummary,
   BatchTransactionUpdateItemInput,
   BatchUpdateTransactionsInput,
   BatchUpdateTransactionsResult,
@@ -395,12 +427,17 @@ export type {
   CompareScenariosInput,
   ComputeSyncPlanInput,
   CreateBackendDbOptions,
+  DataSourceKind,
+  DataSourceSummaryDto,
   DedupKeyInput,
   DefineMutationOptions,
+  DeleteIngestionBatchInput,
+  DeleteIngestionBatchResult,
   EndpointContext,
   EquityGrantTaxDto,
   EquityGrantTaxMethod,
   ExcludedItemSummaryDto,
+  ExportDatabaseBackupResult,
   FetchIbkrFlexXmlResult,
   FinalizeAssistantMessageInput,
   FxRateEntry,
@@ -436,6 +473,8 @@ export type {
   QueryDef,
   ReadOnlyDrizzleDb,
   ReconciliationStats,
+  RemoveDataSourceInput,
+  RemoveDataSourceResult,
   ResolveFamFinDataDirOptions,
   RunActionFn,
   RunMutationFn,
@@ -465,6 +504,7 @@ export type {
   UploadMaslekaResult,
   UpsertCashflowEarmarkInput,
   UpsertScenarioInput,
+  ValidateBackupFileResult,
   VisitBaseline,
   VisitDiffChangeDto,
   VisitDiffChangeKind,

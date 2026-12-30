@@ -16,6 +16,7 @@ import type {
   CommitDomain,
   CommitEvent,
   CompareScenariosInput,
+  DataSourceSummaryDto,
   IbkrConnectionDto,
   MonthlyCashFlowDto,
   MonthlySpendingSummaryDto,
@@ -183,6 +184,7 @@ export const backendKeys = {
   assistantThread: (threadId: string) =>
     ['backend', 'assistantThread', threadId] as const,
   visitDiff: ['backend', 'visitDiff'] as const,
+  dataSources: ['backend', 'dataSources'] as const,
 }
 
 const DOMAIN_QUERY_KEYS: Record<
@@ -762,5 +764,28 @@ export function useVisitDiff() {
 export function useAcknowledgeVisitDiff() {
   return useMutation({
     mutationFn: () => trpc.visitDiff.acknowledge.mutate(),
+  })
+}
+
+export function useDataSources() {
+  return useQuery<Array<DataSourceSummaryDto>>({
+    queryKey: backendKeys.dataSources,
+    queryFn: () => trpc.sources.list.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useRemoveDataSource() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.sources.removeSource.mutate>[0],
+    ) => trpc.sources.removeSource.mutate(input),
+  })
+}
+
+export function useDeleteIngestionBatch() {
+  return useMutation({
+    mutationFn: (batchRowId: string) =>
+      trpc.sources.deleteBatch.mutate({ batchRowId }),
   })
 }

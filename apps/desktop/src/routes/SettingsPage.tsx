@@ -11,9 +11,12 @@ import {
   ChevronDown,
   CloudUpload,
   Copy,
+  DatabaseBackup,
+  Download,
   FlaskConical,
   FolderOpen,
   Globe,
+  HardDriveUpload,
   LogIn,
   RefreshCw,
   RotateCcw,
@@ -25,6 +28,16 @@ import {
   Unplug,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '~/components/ui/alert-dialog'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import {
@@ -92,6 +105,7 @@ import type {
   AgentProviderStatus,
   AssistantEffort,
   AssistantStatus,
+  BackupInfo,
   BrowserStatus,
   RelayDeployStep,
   RelayHealthResult,
@@ -106,6 +120,13 @@ const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({
 
 function formatHourLabel(hour: number) {
   return `${String(hour).padStart(2, '0')}:00`
+}
+
+function formatByteSize(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
 export function SettingsPage() {
@@ -145,6 +166,14 @@ export function SettingsPage() {
     'mcpUrl' | 'passphrase' | null
   >(null)
   const [relayActionError, setRelayActionError] = useState<string | null>(null)
+  const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null)
+  const [isExportingBackup, setIsExportingBackup] = useState(false)
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false)
+  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false)
+  const [backupFeedback, setBackupFeedback] = useState<{
+    tone: 'success' | 'error'
+    message: string
+  } | null>(null)
   const [assistantPrefs, setAssistantPrefs] = useState(() =>
     loadAssistantPreferences(),
   )
@@ -158,6 +187,9 @@ export function SettingsPage() {
     })
     void bridge.getBrowserStatus().then((res) => {
       if (active) setBrowserStatus(res)
+    })
+    void bridge.backupGetInfo().then((res) => {
+      if (active) setBackupInfo(res)
     })
     void bridge.relayGetStatus().then((res) => {
       if (!active) return
@@ -415,6 +447,89 @@ export function SettingsPage() {
       )
     } finally {
       setIsPublishingRelay(false)
+    }
+  }
+
+  async function handleExportBackup() {
+    const bridge = window.famfin
+    if (!bridge || isExportingBackup) return
+    setIsExportingBackup(true)
+    setBackupFeedback(null)
+    try {
+      const res = await bridge.backupExport()
+      if (!res.cancelled && res.path) {
+        const fileName = res.path.split(/[\\/]/).pop() ?? res.path
+        setBackupFeedback({
+          tone: 'success',
+          message: `הגיבוי נשמר בהצלחה (${fileName}${res.sizeBytes ? ` · ${formatByteSize(res.sizeBytes)}` : ''}).`,
+        })
+        const nextInfo = await bridge.backupGetInfo()
+        setBackupInfo(nextInfo)
+      }
+    } catch (error) {
+      setBackupFeedback({
+        tone: 'error',
+        message: formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'שמירת הגיבוי נכשלה.',
+        ),
+      })
+    } finally {
+      setIsExportingBackup(false)
+    }
+  }
+
+  async function handleRestoreBackup() {
+    const bridge = window.famfin
+    if (!bridge || isRestoringBackup) return
+    setRestoreConfirmOpen(false)
+    setIsRestoringBackup(true)
+    setBackupFeedback(null)
+    try {
+      const res = await bridge.backupRestore()
+      if (!res.cancelled) {
+        const parts: Array<string> = []
+        if (res.summary) {
+          if (res.summary.accounts > 0) {
+            parts.push(
+              `${res.summary.accounts.toLocaleString('he-IL')} חשבונות`,
+            )
+          }
+          if (res.summary.transactions > 0) {
+            parts.push(
+              `${res.summary.transactions.toLocaleString('he-IL')} תנועות`,
+            )
+          }
+          if (res.summary.brokerageAccounts > 0) {
+            parts.push(
+              `${res.summary.brokerageAccounts.toLocaleString('he-IL')} חשבונות השקעה`,
+            )
+          }
+          if (res.summary.pensionAccounts > 0) {
+            parts.push(
+              `${res.summary.pensionAccounts.toLocaleString('he-IL')} מוצרי פנסיה`,
+            )
+          }
+        }
+        const summaryText = parts.length > 0 ? ` (${parts.join(' · ')})` : ''
+        setBackupFeedback({
+          tone: 'success',
+          message: `הגיבוי שוחזר בהצלחה${summaryText}. נשמר גיבוי בטיחות אוטומטי של הנתונים הקודמים.`,
+        })
+        await queryClient.invalidateQueries()
+        const nextInfo = await bridge.backupGetInfo()
+        setBackupInfo(nextInfo)
+      }
+    } catch (error) {
+      setBackupFeedback({
+        tone: 'error',
+        message: formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'שחזור הגיבוי נכשל.',
+        ),
+      })
+    } finally {
+      setIsRestoringBackup(false)
     }
   }
 
@@ -767,6 +882,131 @@ export function SettingsPage() {
           (Claude Code או Codex).
         </p>
       </section>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2">
+              <DatabaseBackup className="size-4 text-primary" aria-hidden />
+              גיבוי ושחזור מקומי
+            </CardTitle>
+            {backupInfo && backupInfo.dbSizeBytes > 0 ? (
+              <Badge variant="secondary" className="font-normal tabular-nums">
+                <bdi dir="ltr">{formatByteSize(backupInfo.dbSizeBytes)}</bdi>
+              </Badge>
+            ) : null}
+          </div>
+          <CardDescription>
+            שמירת עותק מלא של מסד הנתונים המקומי או שחזור מגיבוי קודם.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isExportingBackup || isRestoringBackup}
+              onClick={() => void handleExportBackup()}
+            >
+              {isExportingBackup ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <Download data-icon="inline-start" />
+              )}
+              שמירת גיבוי מקומי
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isExportingBackup || isRestoringBackup}
+              onClick={() => setRestoreConfirmOpen(true)}
+            >
+              {isRestoringBackup ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <HardDriveUpload data-icon="inline-start" />
+              )}
+              שחזור מגיבוי
+            </Button>
+          </div>
+
+          {backupFeedback && (
+            <Alert
+              variant={
+                backupFeedback.tone === 'error' ? 'destructive' : 'default'
+              }
+            >
+              {backupFeedback.tone === 'error' ? (
+                <AlertTriangle className="size-4" />
+              ) : (
+                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+              )}
+              <AlertDescription>{backupFeedback.message}</AlertDescription>
+            </Alert>
+          )}
+
+          {backupInfo && backupInfo.autoBackups.length > 0 && (
+            <Disclosure
+              compact
+              title={`גיבויי בטיחות אוטומטיים (${backupInfo.autoBackups.length})`}
+            >
+              <ul className="flex flex-col gap-1.5 text-xs">
+                {backupInfo.autoBackups.map((item) => (
+                  <li
+                    key={item.path}
+                    className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        variant="outline"
+                        className="text-[11px] font-normal"
+                      >
+                        {item.kind === 'pre-restore'
+                          ? 'לפני שחזור'
+                          : 'לפני עדכון'}
+                      </Badge>
+                      <span className="text-foreground">
+                        {formatTimestamp(item.modifiedAt)}
+                      </span>
+                    </div>
+                    <bdi
+                      dir="ltr"
+                      className="font-mono text-[11px] text-muted-foreground tabular-nums"
+                    >
+                      {formatByteSize(item.sizeBytes)}
+                    </bdi>
+                  </li>
+                ))}
+              </ul>
+            </Disclosure>
+          )}
+        </CardContent>
+      </Card>
+
+      <AlertDialog
+        open={restoreConfirmOpen}
+        onOpenChange={setRestoreConfirmOpen}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>שחזור נתונים מגיבוי מקומי?</AlertDialogTitle>
+            <AlertDialogDescription>
+              פעולה זו תחליף את מסד הנתונים הנוכחי בקובץ הגיבוי שתבחרו. לפני
+              ההחלפה, Tuck תשמור אוטומטית גיבוי בטיחות של הנתונים הקיימים.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>ביטול</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleRestoreBackup()}>
+              בחירת קובץ לשחזור
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-1">

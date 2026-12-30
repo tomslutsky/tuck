@@ -54,6 +54,41 @@ export interface BrowserStatus {
   isCustom?: boolean
 }
 
+export interface BackupAutoEntry {
+  fileName: string
+  path: string
+  kind: 'pre-migration' | 'pre-restore'
+  sizeBytes: number
+  modifiedAt: number
+}
+
+export interface BackupInfo {
+  dbPath: string
+  dbSizeBytes: number
+  autoBackups: Array<BackupAutoEntry>
+}
+
+export interface BackupExportResult {
+  cancelled: boolean
+  path?: string
+  sizeBytes?: number
+}
+
+export interface BackupRestoreSummary {
+  accounts: number
+  transactions: number
+  brokerageAccounts: number
+  equityGrants: number
+  pensionAccounts: number
+}
+
+export interface BackupRestoreResult {
+  cancelled: boolean
+  restoredFrom?: string
+  safetyBackupPath?: string
+  summary?: BackupRestoreSummary
+}
+
 export interface RelayStatus {
   configured: boolean
   relayUrl: string | null

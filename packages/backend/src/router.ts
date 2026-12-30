@@ -79,6 +79,11 @@ import { applyProposal, undoProposal } from './proposals.ts'
 import { ingestRawBankPayload } from './reconciliation.ts'
 import { parseXlsxTable } from './schwabXlsx.ts'
 import { endpoint, revisionSubscription, router } from './server.ts'
+import {
+  deleteIngestionBatch,
+  listDataSources,
+  removeDataSource,
+} from './sources.ts'
 import { computeSyncPlan } from './syncPlan.ts'
 import {
   acknowledgeVisitDiff,
@@ -898,6 +903,29 @@ export const appRouter = router({
       )
       .mutation(({ ctx, input }) =>
         ctx.runMutation(acknowledgeVisitDiff, input ?? {}),
+      ),
+  }),
+
+  sources: router({
+    list: endpoint.query(({ ctx }) => ctx.runQuery(listDataSources)),
+
+    removeSource: endpoint
+      .input(
+        z.object({
+          provider: z.string().min(1).max(128),
+          kind: z.enum(['bank', 'brokerage', 'equity', 'pension']),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(removeDataSource, input)),
+
+    deleteBatch: endpoint
+      .input(
+        z.object({
+          batchRowId: z.string().min(1),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(deleteIngestionBatch, input),
       ),
   }),
 })
