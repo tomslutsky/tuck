@@ -13,6 +13,7 @@ import type {
 } from '@famfin/collector'
 import type {
   AgentProvider,
+  AppUpdateProgress,
   AssistantSendInput,
   AssistantStatusOptions,
   AssistantStreamEvent,
@@ -163,6 +164,19 @@ const famfinBridge: FamFinBridge = {
   appCheckForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.appCheckForUpdates),
   appOpenUpdateUrl: (url: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.appOpenUpdateUrl, url),
+  appInstallUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.appInstallUpdate),
+  onAppUpdateProgress: (cb: (progress: AppUpdateProgress) => void) => {
+    const listener = (
+      _ipcEvent: IpcRendererEvent,
+      progress: AppUpdateProgress,
+    ) => {
+      cb(progress)
+    }
+    ipcRenderer.on(IPC_CHANNELS.appUpdateProgress, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.appUpdateProgress, listener)
+    }
+  },
 }
 
 contextBridge.exposeInMainWorld('famfin', famfinBridge)

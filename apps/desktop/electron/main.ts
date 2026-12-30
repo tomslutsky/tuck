@@ -39,8 +39,10 @@ import { registerTrpcIpcHandler } from './trpcIpc.ts'
 import {
   checkGitHubReleaseUpdate,
   isAllowedGitHubReleaseUrl,
+  resolveRunningAppBundlePath,
 } from './updateChecker.ts'
-import type { LocalAgentDriver } from './agentTypes.ts'
+import { installMacOtaUpdate } from './updateInstaller.ts'
+import type { AppUpdateInfo, LocalAgentDriver } from './agentTypes.ts'
 import type { LocalBackend } from '@famfin/backend'
 import type {
   CollectorApi,
@@ -217,6 +219,15 @@ let disposeTrpcIpc: (() => void) | null = null
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let isQuitting = false
+let latestUpdateInfo: AppUpdateInfo | null = null
+let isInstallingUpdate = false
+
+function getOtaAppBundlePath() {
+  if (process.platform !== 'darwin' || !app.isPackaged) {
+    return null
+  }
+  return resolveRunningAppBundlePath(process.execPath)
+}
 
 function resolveCloudflareRelayDir() {
   const candidates = [
@@ -1024,9 +1035,13 @@ function registerIpcHandlers() {
 
   ipcMain.handle(IPC_CHANNELS.appCheckForUpdates, async (event) => {
     assertAuthorizedSender(event)
-    return await checkGitHubReleaseUpdate({
+    const canInstallOta = getOtaAppBundlePath() !== null
+    const info = await checkGitHubReleaseUpdate({
       currentVersion: app.getVersion(),
+      canInstallOta,
     })
+    latestUpdateInfo = info
+    return info
   })
 
   ipcMain.handle(
@@ -1039,6 +1054,52 @@ function registerIpcHandlers() {
       await shell.openExternal(url)
     },
   )
+
+  ipcMain.handle(IPC_CHANNELS.appInstallUpdate, async (event) => {
+    assertAuthorizedSender(event)
+    if (isInstallingUpdate) {
+      throw new Error('העדכון כבר נמצא בתהליך התקנה.')
+    }
+
+    const appBundlePath = getOtaAppBundlePath()
+    if (!appBundlePath) {
+      throw new Error('התקנה אוטומטית זמינה רק בגרסת macOS ארוזה.')
+    }
+
+    const updateInfo =
+      latestUpdateInfo?.updateAvailable && latestUpdateInfo.canInstallOta
+        ? latestUpdateInfo
+        : await checkGitHubReleaseUpdate({
+            currentVersion: app.getVersion(),
+            canInstallOta: true,
+          })
+    latestUpdateInfo = updateInfo
+
+    if (!updateInfo.updateAvailable || !updateInfo.canInstallOta) {
+      throw new Error('לא נמצא עדכון אוטומטי זמין להתקנה.')
+    }
+
+    isInstallingUpdate = true
+    try {
+      await installMacOtaUpdate({
+        updateInfo,
+        appBundlePath,
+        pid: process.pid,
+        onProgress: (progress) => {
+          broadcastToWindows(IPC_CHANNELS.appUpdateProgress, progress)
+        },
+        onBeforeQuit: () => {
+          isQuitting = true
+        },
+      })
+      setTimeout(() => {
+        app.quit()
+      }, 150)
+    } catch (error) {
+      isInstallingUpdate = false
+      throw error
+    }
+  })
 }
 
 function configureContentSecurityPolicy() {

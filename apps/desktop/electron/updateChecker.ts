@@ -1,6 +1,7 @@
-import type { AppUpdateInfo } from './agentTypes.ts'
+import path from 'node:path'
+import type { AppUpdateInfo, AppUpdateProgress } from './agentTypes.ts'
 
-export type { AppUpdateInfo }
+export type { AppUpdateInfo, AppUpdateProgress }
 
 export const GITHUB_RELEASES_REPO = 'tomslutsky/tuck'
 
@@ -129,21 +130,26 @@ interface GitHubReleaseResponse {
   assets?: unknown
 }
 
+interface ValidGitHubReleaseAsset {
+  name: string
+  browser_download_url: string
+}
+
+function getValidReleaseAssets(assets: unknown, repo: string) {
+  if (!Array.isArray(assets)) return [] as Array<ValidGitHubReleaseAsset>
+
+  return (assets as Array<GitHubReleaseAsset>).filter(
+    (asset): asset is ValidGitHubReleaseAsset =>
+      typeof asset?.name === 'string' &&
+      typeof asset?.browser_download_url === 'string' &&
+      isAllowedGitHubReleaseUrl(asset.browser_download_url, repo),
+  )
+}
+
 function pickDownloadUrl(
-  assets: unknown,
+  validAssets: Array<ValidGitHubReleaseAsset>,
   releaseUrl: string | null,
-  repo: string,
 ) {
-  if (!Array.isArray(assets)) return releaseUrl
-
-  const validAssets = (assets as Array<GitHubReleaseAsset>)
-    .filter(
-      (asset): asset is { name: string; browser_download_url: string } =>
-        typeof asset?.name === 'string' &&
-        typeof asset?.browser_download_url === 'string' &&
-        isAllowedGitHubReleaseUrl(asset.browser_download_url, repo),
-    )
-
   const arm64Dmg = validAssets.find((asset) =>
     asset.name.toLowerCase().endsWith('arm64.dmg'),
   )
@@ -157,11 +163,80 @@ function pickDownloadUrl(
   return releaseUrl
 }
 
+function pickZipAsset(validAssets: Array<ValidGitHubReleaseAsset>) {
+  const arm64Zip = validAssets.find((asset) => /arm64.*\.zip$/i.test(asset.name))
+  if (arm64Zip) {
+    return {
+      zipUrl: arm64Zip.browser_download_url,
+      zipFileName: arm64Zip.name,
+    }
+  }
+
+  const anyZip = validAssets.find((asset) =>
+    asset.name.toLowerCase().endsWith('.zip'),
+  )
+  if (anyZip) {
+    return {
+      zipUrl: anyZip.browser_download_url,
+      zipFileName: anyZip.name,
+    }
+  }
+
+  return { zipUrl: null, zipFileName: null }
+}
+
+function pickChecksumsUrl(validAssets: Array<ValidGitHubReleaseAsset>) {
+  const checksumsAsset = validAssets.find(
+    (asset) => asset.name.toLowerCase() === 'sha256sums.txt',
+  )
+  return checksumsAsset?.browser_download_url ?? null
+}
+
+export function parseSha256Sums(content: string) {
+  const map = new Map<string, string>()
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const match = /^([a-fA-F0-9]{64})\s+\*?(.+)$/.exec(line)
+    if (!match) continue
+    const hash = match[1]?.toLowerCase()
+    const fileName = match[2]?.trim().replace(/^\.\//, '')
+    if (hash && fileName) {
+      map.set(fileName, hash)
+    }
+  }
+  return map
+}
+
+export function resolveRunningAppBundlePath(execPath: string) {
+  const trimmed = execPath.trim()
+  if (!trimmed) return null
+
+  const normalized = path.posix.normalize(trimmed)
+  let current = path.posix.dirname(normalized)
+  let outermostApp: string | null = null
+
+  while (current && current !== '/' && current !== '.') {
+    if (
+      current.toLowerCase().endsWith('.app') &&
+      path.posix.basename(current).length > 4
+    ) {
+      outermostApp = current
+    }
+    const parent = path.posix.dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+
+  return outermostApp
+}
+
 export interface CheckGitHubReleaseUpdateOptions {
   currentVersion: string
   repo?: string
   fetchFn?: typeof fetch
   now?: () => number
+  canInstallOta?: boolean
 }
 
 export async function checkGitHubReleaseUpdate(
@@ -178,6 +253,10 @@ export async function checkGitHubReleaseUpdate(
     updateAvailable: false,
     releaseUrl: null,
     downloadUrl: null,
+    zipUrl: null,
+    zipFileName: null,
+    checksumsUrl: null,
+    canInstallOta: false,
     releaseName: null,
     releaseNotes: null,
     publishedAt: null,
@@ -217,7 +296,13 @@ export async function checkGitHubReleaseUpdate(
         ? data.html_url
         : null
 
-    const downloadUrl = pickDownloadUrl(data.assets, releaseUrl, repo)
+    const validAssets = getValidReleaseAssets(data.assets, repo)
+    const downloadUrl = pickDownloadUrl(validAssets, releaseUrl)
+    const { zipUrl, zipFileName } = pickZipAsset(validAssets)
+    const checksumsUrl = pickChecksumsUrl(validAssets)
+    const canInstallOta = Boolean(
+      options.canInstallOta && zipUrl && zipFileName && checksumsUrl,
+    )
     const releaseName =
       typeof data.name === 'string' && data.name.trim().length > 0
         ? data.name.trim()
@@ -240,6 +325,10 @@ export async function checkGitHubReleaseUpdate(
       updateAvailable,
       releaseUrl,
       downloadUrl,
+      zipUrl,
+      zipFileName,
+      checksumsUrl,
+      canInstallOta,
       releaseName,
       releaseNotes,
       publishedAt,

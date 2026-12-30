@@ -14,6 +14,7 @@ import type {
   AgentProviderPreference,
   AgentProviderStatus,
   AppUpdateInfo,
+  AppUpdateProgress,
   AssistantEffort,
   AssistantModelOption,
   AssistantSendInput,
@@ -47,6 +48,7 @@ export type {
   AgentProviderPreference,
   AgentProviderStatus,
   AppUpdateInfo,
+  AppUpdateProgress,
   AssistantEffort,
   AssistantModelOption,
   AssistantSendInput,
@@ -116,6 +118,8 @@ export const IPC_CHANNELS = {
   openLogsFolder: 'app:openLogsFolder',
   appCheckForUpdates: 'app:checkForUpdates',
   appOpenUpdateUrl: 'app:openUpdateUrl',
+  appInstallUpdate: 'app:installUpdate',
+  appUpdateProgress: 'app:updateProgress',
 } as const
 
 export type NativeThemeMode = 'system' | 'light' | 'dark'
@@ -184,4 +188,6 @@ export interface FamFinBridge {
   openLogsFolder: () => Promise<void>
   appCheckForUpdates: () => Promise<AppUpdateInfo>
   appOpenUpdateUrl: (url: string) => Promise<void>
+  appInstallUpdate: () => Promise<void>
+  onAppUpdateProgress: (cb: (progress: AppUpdateProgress) => void) => () => void
 }

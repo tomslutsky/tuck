@@ -95,11 +95,21 @@ export interface AppUpdateInfo {
   updateAvailable: boolean
   releaseUrl: string | null
   downloadUrl: string | null
+  zipUrl: string | null
+  zipFileName: string | null
+  checksumsUrl: string | null
+  canInstallOta: boolean
   releaseName: string | null
   releaseNotes: string | null
   publishedAt: string | null
   checkedAt: number
   error?: string
+}
+
+export interface AppUpdateProgress {
+  stage: 'downloading' | 'verifying' | 'extracting' | 'installing' | 'error'
+  percent?: number
+  message: string
 }
 
 export interface RelayStatus {

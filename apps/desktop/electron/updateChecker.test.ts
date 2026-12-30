@@ -82,6 +82,11 @@ describe('checkGitHubReleaseUpdate', () => {
                 'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-arm64.dmg',
             },
             {
+              name: 'Tuck-0.2.0-arm64-mac.zip',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-arm64-mac.zip',
+            },
+            {
               name: 'SHA256SUMS.txt',
               browser_download_url:
                 'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/SHA256SUMS.txt',
@@ -96,6 +101,7 @@ describe('checkGitHubReleaseUpdate', () => {
       currentVersion: '0.1.0',
       fetchFn,
       now: fixedNow,
+      canInstallOta: true,
     })
 
     expect(fetchFn).toHaveBeenCalledTimes(1)
@@ -114,11 +120,50 @@ describe('checkGitHubReleaseUpdate', () => {
       releaseUrl: 'https://github.com/tomslutsky/tuck/releases/tag/v0.2.0',
       downloadUrl:
         'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-arm64.dmg',
+      zipUrl:
+        'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-arm64-mac.zip',
+      zipFileName: 'Tuck-0.2.0-arm64-mac.zip',
+      checksumsUrl:
+        'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/SHA256SUMS.txt',
+      canInstallOta: true,
       releaseName: 'Tuck 0.2.0',
       releaseNotes: '- שיפורי יציבות\n- בדיקת עדכונים',
       publishedAt: '2026-12-30T08:00:00Z',
       checkedAt: 1_770_000_000_000,
     })
+  })
+
+  it('disables canInstallOta when caller flag is false or zip/checksums are missing', async () => {
+    const fetchMissingChecksums = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          tag_name: 'v0.2.0',
+          html_url: 'https://github.com/tomslutsky/tuck/releases/tag/v0.2.0',
+          assets: [
+            {
+              name: 'Tuck-0.2.0-universal.zip',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-universal.zip',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    )
+
+    const result = await checkGitHubReleaseUpdate({
+      currentVersion: '0.1.0',
+      fetchFn: fetchMissingChecksums,
+      now: fixedNow,
+      canInstallOta: true,
+    })
+
+    expect(result.zipUrl).toBe(
+      'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-universal.zip',
+    )
+    expect(result.zipFileName).toBe('Tuck-0.2.0-universal.zip')
+    expect(result.checksumsUrl).toBeNull()
+    expect(result.canInstallOta).toBe(false)
   })
 
   it('falls back to any .dmg asset and then html_url', async () => {
@@ -209,6 +254,10 @@ describe('checkGitHubReleaseUpdate', () => {
       updateAvailable: false,
       releaseUrl: null,
       downloadUrl: null,
+      zipUrl: null,
+      zipFileName: null,
+      checksumsUrl: null,
+      canInstallOta: false,
       releaseName: null,
       releaseNotes: null,
       publishedAt: null,

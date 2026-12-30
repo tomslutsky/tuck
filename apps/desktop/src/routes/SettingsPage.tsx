@@ -105,6 +105,7 @@ import type {
   AgentProvider,
   AgentProviderPreference,
   AgentProviderStatus,
+  AppUpdateProgress,
   AssistantEffort,
   AssistantStatus,
   BackupInfo,
@@ -601,6 +602,47 @@ export function SettingsPage() {
     enabled: isElectronBridgeAvailable(),
   })
   const [updateOpenError, setUpdateOpenError] = useState<string | null>(null)
+  const [updateProgress, setUpdateProgress] =
+    useState<AppUpdateProgress | null>(null)
+  const [isInstallingUpdate, setIsInstallingUpdate] = useState(false)
+
+  useEffect(() => {
+    const bridge = window.famfin
+    if (!bridge) return
+    return bridge.onAppUpdateProgress((next) => {
+      setUpdateProgress(next)
+      if (next.stage === 'error') {
+        setIsInstallingUpdate(false)
+      }
+    })
+  }, [])
+
+  const isOtaInstalling =
+    isInstallingUpdate ||
+    (updateProgress !== null && updateProgress.stage !== 'error')
+
+  async function handleInstallUpdate() {
+    const bridge = window.famfin
+    if (!bridge || isOtaInstalling) return
+    setUpdateOpenError(null)
+    setIsInstallingUpdate(true)
+    setUpdateProgress({
+      stage: 'downloading',
+      percent: 0,
+      message: 'מוריד עדכון...',
+    })
+    try {
+      await bridge.appInstallUpdate()
+    } catch (error) {
+      setIsInstallingUpdate(false)
+      setUpdateOpenError(
+        formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'התקנת העדכון נכשלה.',
+        ),
+      )
+    }
+  }
 
   async function handleOpenUpdateUrl(url: string) {
     const bridge = window.famfin
@@ -1932,22 +1974,68 @@ export function SettingsPage() {
                 </div>
               )}
 
+              {updateProgress && updateProgress.stage !== 'error' && (
+                <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/25 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <Spinner className="size-3.5" aria-hidden />
+                      {updateProgress.message}
+                    </span>
+                    {updateProgress.stage === 'downloading' &&
+                      typeof updateProgress.percent === 'number' && (
+                        <bdi dir="ltr" className="font-mono text-[11px]">
+                          {updateProgress.percent}%
+                        </bdi>
+                      )}
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    {updateProgress.stage === 'downloading' &&
+                    typeof updateProgress.percent === 'number' ? (
+                      <div
+                        className="h-full rounded-full bg-primary transition-[width] duration-200"
+                        style={{
+                          width: `${Math.max(2, updateProgress.percent)}%`,
+                        }}
+                      />
+                    ) : (
+                      <div className="h-full w-full animate-pulse rounded-full bg-primary/75" />
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2">
-                {(updateQuery.data.downloadUrl ??
-                  updateQuery.data.releaseUrl) && (
+                {updateQuery.data.canInstallOta ? (
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => {
-                      const target =
-                        updateQuery.data.downloadUrl ??
-                        updateQuery.data.releaseUrl
-                      if (target) void handleOpenUpdateUrl(target)
-                    }}
+                    disabled={isOtaInstalling}
+                    onClick={() => void handleInstallUpdate()}
                   >
-                    <Download data-icon="inline-start" />
-                    הורדת גרסה חדשה
+                    {isOtaInstalling ? (
+                      <Spinner data-icon="inline-start" aria-hidden />
+                    ) : (
+                      <Download data-icon="inline-start" />
+                    )}
+                    {isOtaInstalling ? 'מתקין עדכון...' : 'עדכן והפעל מחדש'}
                   </Button>
+                ) : (
+                  (updateQuery.data.downloadUrl ??
+                    updateQuery.data.releaseUrl) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        const target =
+                          updateQuery.data.downloadUrl ??
+                          updateQuery.data.releaseUrl
+                        if (target) void handleOpenUpdateUrl(target)
+                      }}
+                    >
+                      <Download data-icon="inline-start" />
+                      הורדת גרסה חדשה
+                    </Button>
+                  )
                 )}
 
                 {updateQuery.data.releaseUrl && (
@@ -1968,37 +2056,39 @@ export function SettingsPage() {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3 py-2 text-xs">
-                <span className="text-muted-foreground">
-                  לאחר העתקת האפליקציה ל־Applications (עבור גרסה לא חתומה):
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <code
-                    dir="ltr"
-                    className="rounded bg-background/80 px-2 py-0.5 font-mono text-[11px] text-foreground"
-                  >
-                    xattr -cr /Applications/Tuck.app
-                  </code>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() =>
-                      void copyRelayValue(
-                        'xattr',
-                        'xattr -cr /Applications/Tuck.app',
-                      )
-                    }
-                  >
-                    {copiedRelayField === 'xattr' ? (
-                      <Check data-icon="inline-start" />
-                    ) : (
-                      <Copy data-icon="inline-start" />
-                    )}
-                    {copiedRelayField === 'xattr' ? 'הועתק' : 'העתקה'}
-                  </Button>
+              {!updateQuery.data.canInstallOta && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3 py-2 text-xs">
+                  <span className="text-muted-foreground">
+                    לאחר העתקת האפליקציה ל־Applications (עבור גרסה לא חתומה):
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <code
+                      dir="ltr"
+                      className="rounded bg-background/80 px-2 py-0.5 font-mono text-[11px] text-foreground"
+                    >
+                      xattr -cr /Applications/Tuck.app
+                    </code>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() =>
+                        void copyRelayValue(
+                          'xattr',
+                          'xattr -cr /Applications/Tuck.app',
+                        )
+                      }
+                    >
+                      {copiedRelayField === 'xattr' ? (
+                        <Check data-icon="inline-start" />
+                      ) : (
+                        <Copy data-icon="inline-start" />
+                      )}
+                      {copiedRelayField === 'xattr' ? 'הועתק' : 'העתקה'}
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              )}
             </>
           )}
 
@@ -2012,7 +2102,11 @@ export function SettingsPage() {
               type="button"
               variant="outline"
               size="sm"
-              disabled={updateQuery.isFetching || !isElectronBridgeAvailable()}
+              disabled={
+                updateQuery.isFetching ||
+                isOtaInstalling ||
+                !isElectronBridgeAvailable()
+              }
               onClick={() => void updateQuery.refetch()}
             >
               {updateQuery.isFetching ? (
@@ -2024,11 +2118,17 @@ export function SettingsPage() {
             </Button>
           </div>
 
-          {(updateOpenError || updateQuery.data?.error) && (
+          {(updateOpenError ||
+            (updateProgress?.stage === 'error' ? updateProgress.message : null) ||
+            updateQuery.data?.error) && (
             <Alert variant="destructive">
               <AlertTriangle className="size-4" />
               <AlertDescription>
-                {updateOpenError ?? updateQuery.data?.error}
+                {updateOpenError ??
+                  (updateProgress?.stage === 'error'
+                    ? updateProgress.message
+                    : null) ??
+                  updateQuery.data?.error}
               </AlertDescription>
             </Alert>
           )}
