@@ -33,6 +33,8 @@ export interface NavItem {
   label: string
   icon: LucideIcon
   keywords: ReadonlyArray<string>
+  /** Keeps route searchable in ⌘K and preserves page title without crowding the sidebar. */
+  hiddenFromSidebar?: boolean
 }
 
 export interface NavGroup {
@@ -68,17 +70,29 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         icon: Repeat,
         keywords: ['מנויים', 'קבועים', 'הוראות קבע', 'recurring', 'subscriptions'],
       },
-      {
-        to: '/accounts',
-        label: 'חשבונות וכרטיסים',
-        icon: Landmark,
-        keywords: ['בנק', 'אשראי', 'עו״ש', 'יתרות', 'accounts', 'cards'],
-      },
     ],
   },
   {
-    label: 'הון וחיסכון',
+    label: 'הון ותכנון',
     items: [
+      {
+        to: '/accounts',
+        label: 'נכסים וחשבונות',
+        icon: Landmark,
+        keywords: [
+          'בנק',
+          'אשראי',
+          'עו״ש',
+          'יתרות',
+          'נכסים',
+          'דירה',
+          'משכנתא',
+          'הלוואה',
+          'accounts',
+          'cards',
+          'assets',
+        ],
+      },
       {
         to: '/investments',
         label: 'השקעות',
@@ -136,6 +150,7 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         label: 'כללי סיווג',
         icon: Tags,
         keywords: ['קטגוריות', 'כללים', 'סיווג', 'rules', 'categories'],
+        hiddenFromSidebar: true,
       },
       {
         to: '/settings',

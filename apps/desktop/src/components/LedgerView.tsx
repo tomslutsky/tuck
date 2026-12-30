@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { CANONICAL_CATEGORIES } from '@famfin/shared'
-import { ArrowRight, Search, Sparkles } from 'lucide-react'
+import { ArrowRight, Search, Sparkles, Tags } from 'lucide-react'
 import { TransactionEditSheet } from '~/components/TransactionEditSheet'
 import { TransactionsDataTable } from '~/components/TransactionsDataTable'
 import { Button } from '~/components/ui/button'
@@ -207,6 +208,16 @@ export function LedgerView({
         <ToggleGroupItem value="completed">הושלם</ToggleGroupItem>
         <ToggleGroupItem value="pending">ממתין</ToggleGroupItem>
       </ToggleGroup>
+
+      <Button
+        variant="outline"
+        size="sm"
+        nativeButton={false}
+        render={<Link to="/rules" />}
+      >
+        <Tags data-icon="inline-start" />
+        <span>כללי סיווג</span>
+      </Button>
 
       {uncategorizedCount > 0 && (
         <Button

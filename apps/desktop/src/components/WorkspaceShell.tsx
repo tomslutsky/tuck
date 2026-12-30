@@ -34,6 +34,7 @@ import {
   type OpenAssistantEventDetail,
 } from '~/lib/assistantEvents'
 import { ALL_NAV_ITEMS, NAV_GROUPS } from '~/lib/navigation'
+import { usePortfolioOverview } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -95,6 +96,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pageLabel =
     ALL_NAV_ITEMS.find(({ to }) => to === current)?.label ?? 'Tuck'
   const reserveTrafficLights = useMacTrafficLightsInset()
+  const { data: portfolio } = usePortfolioOverview()
+  const hasEquityGrants = (portfolio?.equityGrants.length ?? 0) > 0
   const [commandOpen, setCommandOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [pendingPrompt, setPendingPrompt] = useState<{
@@ -161,27 +164,41 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         </SidebarHeader>
 
         <SidebarContent>
-          {NAV_GROUPS.map((group) => (
-            <SidebarGroup key={group.label}>
-              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {group.items.map(({ to, label, icon: Icon }) => (
-                    <SidebarMenuItem key={to}>
-                      <SidebarMenuButton
-                        isActive={current === to}
-                        render={<Link to={to} />}
-                        tooltip={{ children: label, side: 'left' }}
-                      >
-                        <Icon />
-                        <span>{label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          ))}
+          {NAV_GROUPS.map((group) => {
+            const visibleItems = group.items.filter((item) => {
+              if (item.hiddenFromSidebar && current !== item.to) return false
+              if (
+                item.to === '/equity' &&
+                !hasEquityGrants &&
+                current !== '/equity'
+              ) {
+                return false
+              }
+              return true
+            })
+            if (visibleItems.length === 0) return null
+            return (
+              <SidebarGroup key={group.label}>
+                <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {visibleItems.map(({ to, label, icon: Icon }) => (
+                      <SidebarMenuItem key={to}>
+                        <SidebarMenuButton
+                          isActive={current === to}
+                          render={<Link to={to} />}
+                          tooltip={{ children: label, side: 'left' }}
+                        >
+                          <Icon />
+                          <span>{label}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            )
+          })}
         </SidebarContent>
 
         <SidebarRail />
