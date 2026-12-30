@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   Award,
+  Calculator,
   CalendarClock,
   Landmark,
   LayoutDashboard,
@@ -24,6 +25,7 @@ export interface NavItem {
     | '/investments'
     | '/equity'
     | '/pension'
+    | '/tax'
     | '/scenarios'
     | '/sources'
     | '/rules'
@@ -94,6 +96,23 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         label: 'פנסיה וגמל',
         icon: Shield,
         keywords: ['השתלמות', 'מסלקה', 'קופות', 'pension', 'provident'],
+      },
+      {
+        to: '/tax',
+        label: 'מס ושכר',
+        icon: Calculator,
+        keywords: [
+          'מס',
+          'שכר',
+          'תלוש',
+          'נקודות זיכוי',
+          'ברוטו',
+          'נטו',
+          'מס יסף',
+          'tax',
+          'salary',
+          'payslip',
+        ],
       },
       {
         to: '/scenarios',

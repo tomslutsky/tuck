@@ -794,3 +794,36 @@ export const manualAssets = sqliteTable(
   },
   (table) => [index('idx_manual_assets_household').on(table.householdId)],
 )
+
+export const taxEarners = sqliteTable(
+  'tax_earners',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    label: text('label').notNull().default('מפרנס ראשי'),
+    isPrimary: integer('is_primary', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    annualGrossSalaryMinor: integer('annual_gross_salary_minor')
+      .notNull()
+      .default(0),
+    taxCreditPoints: real('tax_credit_points').notNull().default(2.25),
+    creditProfileJson: text('credit_profile_json'),
+    pensionEmployeePct: real('pension_employee_pct').notNull().default(6),
+    pensionEmployerPct: real('pension_employer_pct').notNull().default(6.5),
+    hishtalmutEmployeePct: real('hishtalmut_employee_pct')
+      .notNull()
+      .default(2.5),
+    hishtalmutEmployerPct: real('hishtalmut_employer_pct')
+      .notNull()
+      .default(7.5),
+    ytdGrossMinor: integer('ytd_gross_minor'),
+    lastPayslipMonth: text('last_payslip_month'),
+    taxYear: integer('tax_year').notNull().default(2026),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('idx_tax_earners_household').on(table.householdId)],
+)
