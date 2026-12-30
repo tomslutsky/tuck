@@ -26,9 +26,11 @@ import {
   nativeImage,
   nativeTheme,
   session,
+  shell,
 } from 'electron'
 import { createClaudeCliDriver, findClaudeBinary } from './claudeDriver.ts'
 import { createCodexCliDriver, findCodexBinary } from './codexDriver.ts'
+import { createCrashLogger } from './crashLog.ts'
 import { IPC_CHANNELS } from './ipc.ts'
 import { resolveUnpackedElectronAsset } from './packagedPaths.ts'
 import { createRelayPublisher } from './relayPublisher.ts'
@@ -66,6 +68,16 @@ app.setName('Tuck')
 // Keep the existing data directory across Tuck.app, dev mode, CLI, and standalone MCP
 // (with safe legacy fallback to `@famfin/desktop` if an existing DB lives there).
 app.setPath('userData', resolveFamFinDataDir())
+
+const crashLogger = createCrashLogger(path.join(app.getPath('userData'), 'logs'))
+
+process.on('uncaughtException', (error) => {
+  crashLogger.logError('uncaughtException', error)
+})
+
+process.on('unhandledRejection', (reason) => {
+  crashLogger.logError('unhandledRejection', reason)
+})
 
 const AGENT_INSTALL_COMMANDS: Record<AgentProvider, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code && claude login',
@@ -999,6 +1011,12 @@ function registerIpcHandlers() {
       summary: validation.summary,
     }
   })
+
+  ipcMain.handle(IPC_CHANNELS.openLogsFolder, async (event) => {
+    assertAuthorizedSender(event)
+    crashLogger.ensureDir()
+    await shell.openPath(crashLogger.logsDir)
+  })
 }
 
 function configureContentSecurityPolicy() {
@@ -1057,6 +1075,13 @@ function createMainWindow() {
 
   win.webContents.on('will-navigate', (event, targetUrl) => {
     if (!isRendererUrl(targetUrl)) event.preventDefault()
+  })
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    crashLogger.logError(
+      'render-process-gone',
+      `reason=${details.reason} exitCode=${details.exitCode}`,
+    )
   })
 
   if (isDev && RENDERER_DEV_URL) {

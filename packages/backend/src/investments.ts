@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { parseIbkrFlexXml, parseSchwabEacExport } from '@famfin/shared'
+import { TRPCError } from '@trpc/server'
 import { and, desc, eq, isNull, notInArray } from 'drizzle-orm'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import {
@@ -955,7 +956,12 @@ export const ingestSchwabCollection = defineMutation(
         return []
       }
     })
-    if (!reports.length) throw new Error('No supported Schwab EAC reports')
+    if (!reports.length) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'No supported Schwab EAC reports',
+      })
+    }
 
     const grants = new Set<string>()
     const tranches = new Set<string>()

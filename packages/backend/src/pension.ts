@@ -4,6 +4,7 @@ import {
   maslekaIngestionPayloadSchema,
   parseMaslekaXml,
 } from '@famfin/shared'
+import { TRPCError } from '@trpc/server'
 import { and, desc, eq } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
 import {
@@ -256,7 +257,10 @@ export const uploadMaslekaXmls = defineMutation(
     input: { files: ReadonlyArray<{ name?: string; content: string }> },
   ) => {
     if (!input.files.length) {
-      throw new Error('לא נבחרו קובצי XML לייבוא.')
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'לא נבחרו קובצי XML לייבוא.',
+      })
     }
 
     const today = new Date().toISOString().slice(0, 10)

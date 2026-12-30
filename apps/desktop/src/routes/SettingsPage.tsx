@@ -1937,18 +1937,30 @@ export function SettingsPage() {
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium">יומן פעילות טכני</span>
-                  {logs.length > 0 && (
+                  <div className="flex items-center gap-1">
                     <Button
                       type="button"
                       variant="ghost"
                       size="xs"
-                      disabled={isRunning}
-                      onClick={clearLogs}
+                      className="text-muted-foreground"
+                      onClick={() => void window.famfin?.openLogsFolder()}
                     >
-                      <Trash2 data-icon="inline-start" />
-                      ניקוי
+                      <FolderOpen data-icon="inline-start" />
+                      פתיחת תיקיית לוגים
                     </Button>
-                  )}
+                    {logs.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        disabled={isRunning}
+                        onClick={clearLogs}
+                      >
+                        <Trash2 data-icon="inline-start" />
+                        ניקוי
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
                 {logs.length === 0 ? (

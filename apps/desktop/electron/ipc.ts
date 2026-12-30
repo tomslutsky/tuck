@@ -111,6 +111,7 @@ export const IPC_CHANNELS = {
   backupGetInfo: 'backup:getInfo',
   backupExport: 'backup:export',
   backupRestore: 'backup:restore',
+  openLogsFolder: 'app:openLogsFolder',
 } as const
 
 export type NativeThemeMode = 'system' | 'light' | 'dark'
@@ -176,4 +177,5 @@ export interface FamFinBridge {
   backupGetInfo: () => Promise<BackupInfo>
   backupExport: () => Promise<BackupExportResult>
   backupRestore: () => Promise<BackupRestoreResult>
+  openLogsFolder: () => Promise<void>
 }

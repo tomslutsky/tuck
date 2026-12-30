@@ -7,6 +7,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import { AccountsView } from '~/components/AccountsView'
+import { AppErrorFallback } from '~/components/AppErrorBoundary'
 import { CashFlowView } from '~/components/CashFlowView'
 import { CategoryRulesView } from '~/components/CategoryRulesView'
 import { EquityView } from '~/components/EquityView'
@@ -202,6 +203,9 @@ export function createDesktopRouter(queryClient: QueryClient) {
     history: createHashHistory(),
     context: { queryClient },
     defaultPreload: 'intent',
+    defaultErrorComponent: ({ error, reset }) => (
+      <AppErrorFallback error={error} onReset={reset} />
+    ),
   })
 }
 

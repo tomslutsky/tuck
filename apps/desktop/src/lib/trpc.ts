@@ -10,6 +10,10 @@ import { observable } from '@trpc/server/observable'
 import type { TRPCLink } from '@trpc/client'
 import type { inferRouterOutputs } from '@trpc/server'
 import type {
+  TRPC_ERROR_CODE_KEY,
+  TRPC_ERROR_CODE_NUMBER,
+} from '@trpc/server/rpc'
+import type {
   AccountSummaryDto,
   AppRouter,
   CategoryRuleDto,
@@ -65,10 +69,53 @@ function getTrpcBridge() {
   return bridge
 }
 
+const TRPC_ERROR_META_BY_CODE: Partial<
+  Record<
+    TRPC_ERROR_CODE_KEY,
+    { jsonRpcCode: TRPC_ERROR_CODE_NUMBER; httpStatus: number }
+  >
+> = {
+  BAD_REQUEST: { jsonRpcCode: -32600, httpStatus: 400 },
+  UNAUTHORIZED: { jsonRpcCode: -32001, httpStatus: 401 },
+  FORBIDDEN: { jsonRpcCode: -32003, httpStatus: 403 },
+  NOT_FOUND: { jsonRpcCode: -32004, httpStatus: 404 },
+  TIMEOUT: { jsonRpcCode: -32008, httpStatus: 408 },
+  CONFLICT: { jsonRpcCode: -32009, httpStatus: 409 },
+  PRECONDITION_FAILED: { jsonRpcCode: -32012, httpStatus: 412 },
+  PAYLOAD_TOO_LARGE: { jsonRpcCode: -32013, httpStatus: 413 },
+  UNPROCESSABLE_CONTENT: { jsonRpcCode: -32022, httpStatus: 422 },
+  TOO_MANY_REQUESTS: { jsonRpcCode: -32029, httpStatus: 429 },
+  INTERNAL_SERVER_ERROR: { jsonRpcCode: -32603, httpStatus: 500 },
+  BAD_GATEWAY: { jsonRpcCode: -32603, httpStatus: 502 },
+  SERVICE_UNAVAILABLE: { jsonRpcCode: -32603, httpStatus: 503 },
+}
+
+function createTrpcClientError(message: string, code: string, path?: string) {
+  const errorCode = code as TRPC_ERROR_CODE_KEY
+  const meta = TRPC_ERROR_META_BY_CODE[errorCode] ?? {
+    jsonRpcCode: -32603 as TRPC_ERROR_CODE_NUMBER,
+    httpStatus: 500,
+  }
+  return new TRPCClientError<AppRouter>(message, {
+    result: {
+      error: {
+        code: meta.jsonRpcCode,
+        message,
+        data: {
+          code: errorCode,
+          httpStatus: meta.httpStatus,
+          path,
+        },
+      },
+    },
+  })
+}
+
 let nextSubSeq = 1
 const subHandlers = new Map<
   string,
   {
+    path: string
     onData: (data: unknown) => void
     onError: (err: Error) => void
     onComplete: () => void
@@ -86,7 +133,9 @@ function ensureSubscriptionListener() {
       handler.onData(event.data)
     } else if (event.kind === 'error') {
       subHandlers.delete(event.id)
-      handler.onError(new TRPCClientError(event.message))
+      handler.onError(
+        createTrpcClientError(event.message, event.code, handler.path),
+      )
     } else {
       subHandlers.delete(event.id)
       handler.onComplete()
@@ -104,6 +153,7 @@ function electronIpcLink(): TRPCLink<AppRouter> {
           ensureSubscriptionListener()
           const id = `sub_${nextSubSeq++}`
           subHandlers.set(id, {
+            path: op.path,
             onData: (data) => {
               observer.next({ result: { type: 'data', data } })
             },
@@ -134,7 +184,9 @@ function electronIpcLink(): TRPCLink<AppRouter> {
               observer.next({ result: { type: 'data', data: res.data } })
               observer.complete()
             } else {
-              observer.error(new TRPCClientError(res.message))
+              observer.error(
+                createTrpcClientError(res.message, res.code, op.path),
+              )
             }
           })
           .catch((err) => {

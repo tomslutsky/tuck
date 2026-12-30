@@ -3,6 +3,7 @@ import {
   assistantProposalSchema,
   proposalResolutionSchema,
 } from '@famfin/shared'
+import { TRPCError } from '@trpc/server'
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assistantMessages, assistantThreads } from './schema.ts'
@@ -361,7 +362,12 @@ export const finalizeAssistantMessage = defineMutation(
 export const renameAssistantThread = defineMutation(
   (ctx, input: { threadId: string; title: string }) => {
     const trimmed = input.title.trim()
-    if (!trimmed) throw new Error('Thread title cannot be empty')
+    if (!trimmed) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Thread title cannot be empty',
+      })
+    }
     ctx.db
       .update(assistantThreads)
       .set({ title: trimmed, updatedAt: Date.now() })

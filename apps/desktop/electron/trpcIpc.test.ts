@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { initTRPC } from '@trpc/server'
+import { TRPCError, initTRPC } from '@trpc/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
 
@@ -167,5 +167,53 @@ describe('registerTrpcIpcHandler', () => {
       isMainFrame: true,
     })
     expect(aborted).toBe(true)
+  })
+
+  it('preserves TRPCError code and message on request failures', async () => {
+    const t = initTRPC.create()
+    const testRouter = t.router({
+      missing: t.procedure.query(() => {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'Entity not found',
+        })
+      }),
+      conflict: t.procedure.mutation(() => {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'Already undone',
+        })
+      }),
+    })
+
+    const dispose = registerTrpcIpcHandler({
+      router: testRouter,
+      createContext: () => ({}),
+      allow: () => true,
+    })
+    cleanups.push(dispose)
+
+    const requestHandler = mockIpc.handlers.get(TRPC_IPC_CHANNELS.request)
+    expect(requestHandler).toBeDefined()
+
+    const notFoundRes = await requestHandler!(
+      {} as IpcMainInvokeEvent,
+      { type: 'query', path: 'missing', input: undefined },
+    )
+    expect(notFoundRes).toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+      message: 'Entity not found',
+    })
+
+    const conflictRes = await requestHandler!(
+      {} as IpcMainInvokeEvent,
+      { type: 'mutation', path: 'conflict', input: undefined },
+    )
+    expect(conflictRes).toEqual({
+      ok: false,
+      code: 'CONFLICT',
+      message: 'Already undone',
+    })
   })
 })

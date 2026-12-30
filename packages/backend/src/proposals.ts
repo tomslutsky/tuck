@@ -4,6 +4,7 @@ import {
   normalizeMerchantKey,
   proposalUndoSnapshotSchema,
 } from '@famfin/shared'
+import { TRPCError } from '@trpc/server'
 import { and, eq, inArray } from 'drizzle-orm'
 import {
   parseAssistantPartsJson,
@@ -404,9 +405,11 @@ export const applyProposal = defineMutation(
   (ctx, input: ApplyProposalInput): ApplyProposalResult => {
     const { proposal, selectedKeys, threadId, messageId } = input
     if (proposal.action === 'run_data_sync') {
-      throw new Error(
-        'run_data_sync is an async client action and cannot be applied via proposals.apply',
-      )
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message:
+          'run_data_sync is an async client action and cannot be applied via proposals.apply',
+      })
     }
 
     const existingExec = ctx.db
@@ -448,7 +451,10 @@ export const applyProposal = defineMutation(
         )
         return { alreadyApplied: true, resolution }
       }
-      throw new Error('Proposal was already undone and cannot be re-applied')
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'Proposal was already undone and cannot be re-applied',
+      })
     }
 
     const existingResolution = findExistingResolution(
@@ -473,7 +479,10 @@ export const applyProposal = defineMutation(
           ? proposal.items.filter((i) => selectedSet.has(i.transactionId))
           : proposal.items
         if (items.length === 0) {
-          throw new Error('לא נבחרו תנועות לעדכון')
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'לא נבחרו תנועות לעדכון',
+          })
         }
         const txIds = items.map((i) => i.transactionId)
         const existingRows = ctx.db
@@ -489,7 +498,10 @@ export const applyProposal = defineMutation(
         const byId = new Map(existingRows.map((r) => [r.id, r]))
         const missing = txIds.filter((id) => !byId.has(id))
         if (missing.length > 0) {
-          throw new Error(`Transactions not found: ${missing.join(', ')}`)
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: `Transactions not found: ${missing.join(', ')}`,
+          })
         }
 
         const earmarkIds = Array.from(
@@ -517,7 +529,10 @@ export const applyProposal = defineMutation(
           const foundSet = new Set(found.map((e) => e.id))
           const missingE = earmarkIds.filter((id) => !foundSet.has(id))
           if (missingE.length > 0) {
-            throw new Error(`Earmark not found: ${missingE.join(', ')}`)
+            throw new TRPCError({
+              code: 'NOT_FOUND',
+              message: `Earmark not found: ${missingE.join(', ')}`,
+            })
           }
         }
 
@@ -571,7 +586,10 @@ export const applyProposal = defineMutation(
       case 'upsert_category_rule': {
         const normalizedMatchKey = normalizeMerchantKey(proposal.matchKey)
         if (!normalizedMatchKey) {
-          throw new Error('Invalid merchant matchKey')
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'Invalid merchant matchKey',
+          })
         }
 
         const existingRule = ctx.db
@@ -654,7 +672,10 @@ export const applyProposal = defineMutation(
           )
           .get()
         if (!existingRule) {
-          throw new Error('Category rule not found')
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Category rule not found',
+          })
         }
 
         ctx.db
@@ -685,7 +706,10 @@ export const applyProposal = defineMutation(
           ? proposal.items.filter((i) => selectedSet.has(i.category))
           : proposal.items
         if (items.length === 0) {
-          throw new Error('לא נבחרו קטגוריות לעדכון')
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'לא נבחרו קטגוריות לעדכון',
+          })
         }
 
         const existing = ctx.db
@@ -759,7 +783,12 @@ export const applyProposal = defineMutation(
               ),
             )
             .get()
-          if (!existing) throw new Error('Earmark not found')
+          if (!existing) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Earmark not found',
+          })
+        }
 
           ctx.db
             .update(cashflowEarmarks)
@@ -838,7 +867,12 @@ export const applyProposal = defineMutation(
             ),
           )
           .get()
-        if (!existing) throw new Error('Earmark not found')
+        if (!existing) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Earmark not found',
+          })
+        }
 
         const overrides = parseEarmarkMonthOverridesJson(
           existing.monthOverridesJson,
@@ -887,7 +921,12 @@ export const applyProposal = defineMutation(
             ),
           )
           .get()
-        if (!existing) throw new Error('Earmark not found')
+        if (!existing) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Earmark not found',
+          })
+        }
 
         const linkedRows = ctx.db
           .select({ id: normalizedTransactions.id })
@@ -964,7 +1003,12 @@ export const applyProposal = defineMutation(
             ),
           )
           .get()
-        if (!existing) throw new Error('Equity grant not found')
+        if (!existing) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Equity grant not found',
+          })
+        }
 
         const p = proposal.patch
         const nextGrantPriceMinor =
@@ -1102,7 +1146,10 @@ export const undoProposal = defineMutation(
         return { alreadyUndone: true, resolution: existingMsgRes }
       }
       if (resolution.status !== 'applied') {
-        throw new Error('Proposal is not in applied state and cannot be undone')
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'Proposal is not in applied state and cannot be undone',
+        })
       }
     }
 
@@ -1117,7 +1164,10 @@ export const undoProposal = defineMutation(
         : undefined)
 
     if (!snapshot) {
-      throw new Error('This action cannot be undone')
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'This action cannot be undone',
+      })
     }
 
     const now = Date.now()

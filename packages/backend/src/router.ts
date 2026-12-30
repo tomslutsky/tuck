@@ -9,6 +9,7 @@ import {
   rawIngestionPayloadSchema,
   rawIngestionProviderSchema,
 } from '@famfin/shared'
+import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 import {
   appendAssistantTurn,
@@ -388,7 +389,10 @@ export const appRouter = router({
 
         if (!conn) {
           if (force) {
-            throw new Error('No IBKR Flex connection configured')
+            throw new TRPCError({
+              code: 'PRECONDITION_FAILED',
+              message: 'No IBKR Flex connection configured',
+            })
           }
           return { skipped: true as const }
         }
@@ -400,7 +404,10 @@ export const appRouter = router({
           key: conn.secretKey,
         })
         if (!flexToken) {
-          throw new Error('IBKR Flex token not found in OS Keychain')
+          throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: 'IBKR Flex token not found in OS Keychain',
+          })
         }
 
         ctx.runMutation(updateIbkrSyncState, {
@@ -414,14 +421,15 @@ export const appRouter = router({
             flexToken,
           })
           if (report.status !== 'ok') {
-            throw new Error(
-              {
+            throw new TRPCError({
+              code: 'BAD_GATEWAY',
+              message: {
                 request:
                   'IBKR Flex request failed. Check your token and query ID.',
                 retry: 'IBKR Flex report unavailable. Try again later.',
                 report: 'Unable to read IBKR Flex XML report.',
               }[report.status],
-            )
+            })
           }
 
           const result = ctx.runMutation(persistBrokerageBatch, {

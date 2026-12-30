@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server'
 import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 import {
   equityGrants,
@@ -369,7 +370,10 @@ export const deleteIngestionBatch = defineMutation<
       .get()
 
     if (!batch) {
-      throw new Error('רשומת הייבוא לא נמצאה.')
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'רשומת הייבוא לא נמצאה.',
+      })
     }
 
     let deletedRecords = 0

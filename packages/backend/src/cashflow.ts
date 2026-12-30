@@ -4,6 +4,7 @@ import {
   isCardAccount,
   normalizeProviderCurrency,
 } from '@famfin/shared'
+import { TRPCError } from '@trpc/server'
 import { and, desc, eq, gte, isNotNull, lt } from 'drizzle-orm'
 import { z } from 'zod'
 import { convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
@@ -1212,7 +1213,12 @@ export const updateCashflowSettings = defineMutation(
 export const setCategoryTarget = defineMutation(
   (ctx, input: { category: string; targetAmount: number | null }) => {
     const category = input.category.trim()
-    if (!category) throw new Error('Category name is required')
+    if (!category) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Category name is required',
+      })
+    }
     const now = Date.now()
     const existing = ctx.db
       .select()
@@ -1255,7 +1261,12 @@ export const upsertCashflowEarmark = defineMutation(
   (ctx, input: UpsertCashflowEarmarkInput) => {
     const now = Date.now()
     const name = input.name.trim()
-    if (!name) throw new Error('Earmark name is required')
+    if (!name) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Earmark name is required',
+      })
+    }
 
     const targetAmountMinor =
       input.targetAmount != null && input.targetAmount > 0
@@ -1282,7 +1293,12 @@ export const upsertCashflowEarmark = defineMutation(
           ),
         )
         .get()
-      if (!existing) throw new Error('Earmark not found')
+      if (!existing) {
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'Earmark not found',
+      })
+    }
 
       ctx.db
         .update(cashflowEarmarks)
@@ -1342,7 +1358,12 @@ export const setEarmarkMonthOverride = defineMutation(
         ),
       )
       .get()
-    if (!existing) throw new Error('Earmark not found')
+    if (!existing) {
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'Earmark not found',
+      })
+    }
 
     const overrides = parseEarmarkMonthOverridesJson(existing.monthOverridesJson)
     if (input.amount === null) {
@@ -1376,7 +1397,12 @@ export const deleteCashflowEarmark = defineMutation(
         ),
       )
       .get()
-    if (!existing) throw new Error('Earmark not found')
+    if (!existing) {
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'Earmark not found',
+      })
+    }
 
     // Clear any transaction links pointing to this earmark
     ctx.db

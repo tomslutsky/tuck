@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
-import { callTRPCProcedure } from '@trpc/server'
+import { TRPCError, callTRPCProcedure } from '@trpc/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import {
@@ -1399,5 +1399,82 @@ describe('Local-first FamFin Backend', () => {
           p === path.join(legacyDir, 'famfin.db'),
       }),
     ).toBe(path.join(canonicalDir, 'famfin.db'))
+  })
+
+  it('throws typed TRPCError codes for domain error conditions', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-trpc-codes-'))
+    const backend = createLocalBackend({
+      dbPath: path.join(dir, 'famfin.db'),
+      migrationsFolder: DEFAULT_MIGRATIONS_FOLDER,
+      secretStore: new InMemoryBackendSecretStore(),
+    })
+
+    const expectTrpcCode = async (
+      fn: () => Promise<unknown>,
+      expectedCode: TRPCError['code'],
+    ) => {
+      try {
+        await fn()
+        expect.fail(`Expected TRPCError with code ${expectedCode}`)
+      } catch (err) {
+        expect(err).toBeInstanceOf(TRPCError)
+        expect((err as TRPCError).code).toBe(expectedCode)
+      }
+    }
+
+    try {
+      const caller = backend.createCaller()
+
+      // NOT_FOUND
+      await expectTrpcCode(
+        () =>
+          caller.ledger.updateTransactionHousehold({
+            transactionId: 'missing-tx-id',
+            category: 'מזון',
+          }),
+        'NOT_FOUND',
+      )
+      await expectTrpcCode(
+        () => caller.sources.deleteBatch({ batchRowId: 'missing-batch-id' }),
+        'NOT_FOUND',
+      )
+      await expectTrpcCode(
+        () => caller.cashflow.deleteEarmark({ earmarkId: 'missing-earmark' }),
+        'NOT_FOUND',
+      )
+
+      // BAD_REQUEST
+      await expectTrpcCode(
+        () => caller.pension.uploadMasleka({ files: [] }),
+        'BAD_REQUEST',
+      )
+      await expectTrpcCode(
+        () =>
+          caller.cashflow.setCategoryTarget({
+            category: '   ',
+            targetAmount: 1000,
+          }),
+        'BAD_REQUEST',
+      )
+
+      // PRECONDITION_FAILED
+      await expectTrpcCode(
+        () => caller.investments.triggerIbkrSync({ force: true }),
+        'PRECONDITION_FAILED',
+      )
+
+      // CONFLICT: undoing a proposal that is not in applied state
+      await expectTrpcCode(
+        () =>
+          caller.proposals.undo({
+            proposalId: 'prop-not-applied',
+            resolution: { status: 'dismissed', updatedAt: Date.now() },
+          }),
+        'CONFLICT',
+      )
+    } finally {
+      backend.close()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

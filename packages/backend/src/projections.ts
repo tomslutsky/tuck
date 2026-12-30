@@ -5,6 +5,7 @@ import {
   scenarioOneOffEventSchema,
   scenarioParamsSchema,
 } from '@famfin/shared'
+import { TRPCError } from '@trpc/server'
 import { and, desc, eq } from 'drizzle-orm'
 import { getMonthlyCashFlow, toIsraelDateKey } from './cashflow.ts'
 import { convertCurrency, loadFxAndSymbolQuotes } from './fx.ts'
@@ -186,7 +187,12 @@ export const listScenarios = defineQuery((ctx) => {
 export const upsertScenario = defineMutation(
   (ctx, input: UpsertScenarioInput) => {
     const name = input.name.trim()
-    if (!name) throw new Error('שם התרחיש נדרש.')
+    if (!name) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'שם התרחיש נדרש.',
+      })
+    }
     const params = scenarioParamsSchema.parse(input.params)
     const kind = input.kind ?? 'rental'
     const createdBy = input.createdBy ?? 'user'
@@ -250,9 +256,10 @@ export const upsertScenario = defineMutation(
       .where(eq(scenarios.householdId, ctx.householdId))
       .all().length
     if (existingCount >= MAX_SCENARIOS_PER_HOUSEHOLD) {
-      throw new Error(
-        `ניתן לשמור עד ${MAX_SCENARIOS_PER_HOUSEHOLD} תרחישים במקביל.`,
-      )
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `ניתן לשמור עד ${MAX_SCENARIOS_PER_HOUSEHOLD} תרחישים במקביל.`,
+      })
     }
 
     const id = randomUUID()
@@ -287,7 +294,10 @@ export const upsertScenario = defineMutation(
 export const deleteScenario = defineMutation(
   (ctx, input: { id?: string; name?: string }) => {
     if (!input.id && !input.name) {
-      throw new Error('נדרש מזהה או שם תרחיש למחיקה.')
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'נדרש מזהה או שם תרחיש למחיקה.',
+      })
     }
     const existing = input.id
       ? ctx.db

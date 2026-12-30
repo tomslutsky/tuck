@@ -5,6 +5,7 @@ import {
   normalizeMerchantKey,
   normalizeProviderCurrency,
 } from '@famfin/shared'
+import { TRPCError } from '@trpc/server'
 import { and, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
 import {
@@ -782,7 +783,10 @@ export const updateTransactionHousehold = defineMutation(
       .get()
 
     if (!existing) {
-      throw new Error('Transaction not found')
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'Transaction not found',
+      })
     }
 
     const now = Date.now()
@@ -897,17 +901,26 @@ export const updateTransactionHousehold = defineMutation(
 export const batchUpdateTransactions = defineMutation(
   (ctx, input: BatchUpdateTransactionsInput): BatchUpdateTransactionsResult => {
     if (input.updates.length === 0) {
-      throw new Error('At least one transaction update is required')
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'At least one transaction update is required',
+      })
     }
     if (input.updates.length > 500) {
-      throw new Error('Cannot batch update more than 500 transactions at once')
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Cannot batch update more than 500 transactions at once',
+      })
     }
 
     const uniqueIds = Array.from(
       new Set(input.updates.map((u) => u.transactionId.trim()).filter(Boolean)),
     )
     if (uniqueIds.length !== input.updates.length) {
-      throw new Error('Duplicate or empty transactionId in batch update')
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Duplicate or empty transactionId in batch update',
+      })
     }
 
     const requestedEarmarkIds = Array.from(
@@ -934,9 +947,10 @@ export const batchUpdateTransactions = defineMutation(
         (id) => !foundEarmarkSet.has(id),
       )
       if (missingEarmarks.length > 0) {
-        throw new Error(
-          `Earmark not found: ${missingEarmarks.join(', ')}`,
-        )
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: `Earmark not found: ${missingEarmarks.join(', ')}`,
+        })
       }
     }
 
@@ -954,7 +968,10 @@ export const batchUpdateTransactions = defineMutation(
     const byId = new Map(existingRows.map((row) => [row.id, row]))
     const missingIds = uniqueIds.filter((id) => !byId.has(id))
     if (missingIds.length > 0) {
-      throw new Error(`Transactions not found: ${missingIds.join(', ')}`)
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: `Transactions not found: ${missingIds.join(', ')}`,
+      })
     }
 
     const now = Date.now()
@@ -1099,7 +1116,10 @@ export const deleteCategoryRule = defineMutation(
       )
       .get()
     if (!existing) {
-      throw new Error('Category rule not found')
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'Category rule not found',
+      })
     }
     ctx.db.delete(categoryRules).where(eq(categoryRules.id, input.ruleId)).run()
 
