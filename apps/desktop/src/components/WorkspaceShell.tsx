@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
   ArrowLeftRight,
   Award,
   CalendarClock,
+  Download,
   Landmark,
   LayoutDashboard,
   RefreshCw,
@@ -13,6 +15,7 @@ import {
   Sparkles,
   Tags,
   TrendingUp,
+  X,
 } from 'lucide-react'
 import { AssistantPanel } from '~/components/AssistantPanel'
 import { SyncStatus } from '~/components/SyncStatus'
@@ -22,6 +25,7 @@ import { Separator } from '~/components/ui/separator'
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -39,6 +43,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '~/components/ui/tooltip'
+import {
+  appUpdateQueryOptions,
+  isElectronBridgeAvailable,
+} from '~/lib/collectorClient'
 import { cn } from '~/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -129,10 +137,29 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       .find(({ to }) => to === current)?.label ?? 'Tuck'
   const reserveTrafficLights = useMacTrafficLightsInset()
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const [updateCheckReady, setUpdateCheckReady] = useState(false)
+  const [updateDismissed, setUpdateDismissed] = useState(false)
   const handleCloseAssistant = useCallback(() => setAssistantOpen(false), [])
   const viewContext = useMemo(
     () => ({ pathname, pageLabel, activeMonth }),
     [pathname, pageLabel, activeMonth],
+  )
+
+  useEffect(() => {
+    if (!isElectronBridgeAvailable()) return
+    const timer = window.setTimeout(() => {
+      setUpdateCheckReady(true)
+    }, 5_000)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  const updateQuery = useQuery({
+    ...appUpdateQueryOptions(),
+    enabled: updateCheckReady && isElectronBridgeAvailable(),
+  })
+  const updateInfo = updateQuery.data
+  const showUpdatePill = Boolean(
+    updateInfo?.updateAvailable && updateInfo.latestVersion && !updateDismissed,
   )
 
   useEffect(() => {
@@ -191,6 +218,49 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </SidebarGroup>
           ))}
         </SidebarContent>
+
+        {showUpdatePill && updateInfo?.latestVersion && (
+          <SidebarFooter className="p-2">
+            <div className="flex items-center justify-between gap-1.5 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-xs group-data-[collapsible=icon]:hidden">
+              <Link
+                to="/settings"
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-foreground transition-colors hover:text-primary"
+              >
+                <Download className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span className="truncate font-medium">
+                  עדכון{' '}
+                  <bdi dir="ltr" className="font-mono">
+                    v{updateInfo.latestVersion}
+                  </bdi>
+                </span>
+              </Link>
+              <button
+                type="button"
+                aria-label="הסתר התראת עדכון"
+                className="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                onClick={() => setUpdateDismissed(true)}
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            </div>
+
+            <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  render={<Link to="/settings" />}
+                  tooltip={{
+                    children: `גרסה חדשה זמינה: v${updateInfo.latestVersion}`,
+                    side: 'left',
+                  }}
+                >
+                  <Download className="text-primary" />
+                  <span>עדכון זמין</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarFooter>
+        )}
+
         <SidebarRail />
       </Sidebar>
 

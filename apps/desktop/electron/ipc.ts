@@ -13,6 +13,7 @@ import type {
   AgentProvider,
   AgentProviderPreference,
   AgentProviderStatus,
+  AppUpdateInfo,
   AssistantEffort,
   AssistantModelOption,
   AssistantSendInput,
@@ -45,6 +46,7 @@ export type {
   AgentProvider,
   AgentProviderPreference,
   AgentProviderStatus,
+  AppUpdateInfo,
   AssistantEffort,
   AssistantModelOption,
   AssistantSendInput,
@@ -112,6 +114,8 @@ export const IPC_CHANNELS = {
   backupExport: 'backup:export',
   backupRestore: 'backup:restore',
   openLogsFolder: 'app:openLogsFolder',
+  appCheckForUpdates: 'app:checkForUpdates',
+  appOpenUpdateUrl: 'app:openUpdateUrl',
 } as const
 
 export type NativeThemeMode = 'system' | 'light' | 'dark'
@@ -178,4 +182,6 @@ export interface FamFinBridge {
   backupExport: () => Promise<BackupExportResult>
   backupRestore: () => Promise<BackupRestoreResult>
   openLogsFolder: () => Promise<void>
+  appCheckForUpdates: () => Promise<AppUpdateInfo>
+  appOpenUpdateUrl: (url: string) => Promise<void>
 }

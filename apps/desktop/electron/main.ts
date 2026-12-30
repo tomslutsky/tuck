@@ -36,6 +36,10 @@ import { resolveUnpackedElectronAsset } from './packagedPaths.ts'
 import { createRelayPublisher } from './relayPublisher.ts'
 import { createCompanionScheduler } from './scheduler.ts'
 import { registerTrpcIpcHandler } from './trpcIpc.ts'
+import {
+  checkGitHubReleaseUpdate,
+  isAllowedGitHubReleaseUrl,
+} from './updateChecker.ts'
 import type { LocalAgentDriver } from './agentTypes.ts'
 import type { LocalBackend } from '@famfin/backend'
 import type {
@@ -1017,6 +1021,24 @@ function registerIpcHandlers() {
     crashLogger.ensureDir()
     await shell.openPath(crashLogger.logsDir)
   })
+
+  ipcMain.handle(IPC_CHANNELS.appCheckForUpdates, async (event) => {
+    assertAuthorizedSender(event)
+    return await checkGitHubReleaseUpdate({
+      currentVersion: app.getVersion(),
+    })
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.appOpenUpdateUrl,
+    async (event, url: string) => {
+      assertAuthorizedSender(event)
+      if (typeof url !== 'string' || !isAllowedGitHubReleaseUrl(url)) {
+        throw new Error('Invalid update URL')
+      }
+      await shell.openExternal(url)
+    },
+  )
 }
 
 function configureContentSecurityPolicy() {

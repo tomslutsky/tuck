@@ -13,6 +13,7 @@ import {
   Copy,
   DatabaseBackup,
   Download,
+  ExternalLink,
   FlaskConical,
   FolderOpen,
   Globe,
@@ -83,6 +84,7 @@ import {
 } from '~/lib/assistantPrefs'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import {
+  appUpdateQueryOptions,
   companionKeys,
   getBridge,
   isElectronBridgeAvailable,
@@ -594,6 +596,27 @@ export function SettingsPage() {
   )
 
   const scheduleQuery = useQuery(scheduleStatusQueryOptions())
+  const updateQuery = useQuery({
+    ...appUpdateQueryOptions(),
+    enabled: isElectronBridgeAvailable(),
+  })
+  const [updateOpenError, setUpdateOpenError] = useState<string | null>(null)
+
+  async function handleOpenUpdateUrl(url: string) {
+    const bridge = window.famfin
+    if (!bridge) return
+    setUpdateOpenError(null)
+    try {
+      await bridge.appOpenUpdateUrl(url)
+    } catch (error) {
+      setUpdateOpenError(
+        formatFriendlyError(
+          error instanceof Error ? error.message : undefined,
+          'פתיחת קישור ההורדה נכשלה.',
+        ),
+      )
+    }
+  }
 
   useEffect(() => {
     if (!isElectronBridgeAvailable()) return
@@ -1849,6 +1872,131 @@ export function SettingsPage() {
               <AlertTriangle className="size-4" />
               <AlertDescription>
                 {relayActionError ?? relayStatus?.lastError}
+              </AlertDescription>
+            </Alert>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2">
+              <Download className="size-4 text-primary" aria-hidden />
+              עדכוני גרסה
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              {updateQuery.data?.currentVersion && (
+                <Badge variant="outline">
+                  <bdi dir="ltr" className="font-mono">
+                    v{updateQuery.data.currentVersion}
+                  </bdi>
+                </Badge>
+              )}
+              {updateQuery.isFetching ? (
+                <Badge variant="secondary">
+                  <Spinner aria-hidden />
+                  בודק...
+                </Badge>
+              ) : updateQuery.data?.updateAvailable &&
+                updateQuery.data.latestVersion ? (
+                <Badge variant="default">
+                  גרסה חדשה זמינה:{' '}
+                  <bdi dir="ltr" className="font-mono">
+                    v{updateQuery.data.latestVersion}
+                  </bdi>
+                </Badge>
+              ) : updateQuery.data && !updateQuery.data.error ? (
+                <Badge
+                  variant="secondary"
+                  className="gap-1 text-emerald-700 dark:text-emerald-400"
+                >
+                  <CheckCircle2 className="size-3.5" aria-hidden />
+                  מעודכן
+                </Badge>
+              ) : null}
+            </div>
+          </div>
+          <CardDescription>
+            בדיקת גרסאות חדשות של Tuck ישירות מ־GitHub Releases.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-4">
+          {updateQuery.data?.updateAvailable && (
+            <>
+              {updateQuery.data.releaseNotes && (
+                <div className="max-h-32 overflow-y-auto rounded-lg border bg-muted/30 px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {updateQuery.data.releaseNotes.slice(0, 600)}
+                  {updateQuery.data.releaseNotes.length > 600 ? '…' : ''}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(updateQuery.data.downloadUrl ??
+                  updateQuery.data.releaseUrl) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      const target =
+                        updateQuery.data.downloadUrl ??
+                        updateQuery.data.releaseUrl
+                      if (target) void handleOpenUpdateUrl(target)
+                    }}
+                  >
+                    <Download data-icon="inline-start" />
+                    הורדת גרסה חדשה
+                  </Button>
+                )}
+
+                {updateQuery.data.releaseUrl && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground"
+                    onClick={() => {
+                      if (updateQuery.data.releaseUrl) {
+                        void handleOpenUpdateUrl(updateQuery.data.releaseUrl)
+                      }
+                    }}
+                  >
+                    <ExternalLink data-icon="inline-start" />
+                    GitHub Releases
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {updateQuery.data?.checkedAt
+                ? `נבדק לאחרונה · ${formatTimestamp(updateQuery.data.checkedAt)}`
+                : 'טרם נבדקו עדכונים'}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={updateQuery.isFetching || !isElectronBridgeAvailable()}
+              onClick={() => void updateQuery.refetch()}
+            >
+              {updateQuery.isFetching ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <RefreshCw data-icon="inline-start" />
+              )}
+              בדיקת עדכונים
+            </Button>
+          </div>
+
+          {(updateOpenError || updateQuery.data?.error) && (
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" />
+              <AlertDescription>
+                {updateOpenError ?? updateQuery.data?.error}
               </AlertDescription>
             </Alert>
           )}

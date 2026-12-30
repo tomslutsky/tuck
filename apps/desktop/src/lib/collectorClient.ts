@@ -23,6 +23,7 @@ export const companionKeys = {
   browserSession: (provider: RawIngestionProvider) =>
     [...companionKeys.all, 'browserSession', provider] as const,
   scheduleStatus: () => [...companionKeys.all, 'scheduleStatus'] as const,
+  appUpdate: () => [...companionKeys.all, 'appUpdate'] as const,
 }
 
 export function providersQueryOptions() {
@@ -67,5 +68,15 @@ export function scheduleStatusQueryOptions() {
   return queryOptions({
     queryKey: companionKeys.scheduleStatus(),
     queryFn: () => getBridge().getScheduleStatus(),
+  })
+}
+
+export function appUpdateQueryOptions() {
+  return queryOptions({
+    queryKey: companionKeys.appUpdate(),
+    queryFn: () => getBridge().appCheckForUpdates(),
+    staleTime: 1000 * 60 * 30,
+    retry: false,
+    refetchOnWindowFocus: false,
   })
 }

@@ -89,6 +89,19 @@ export interface BackupRestoreResult {
   summary?: BackupRestoreSummary
 }
 
+export interface AppUpdateInfo {
+  currentVersion: string
+  latestVersion: string | null
+  updateAvailable: boolean
+  releaseUrl: string | null
+  downloadUrl: string | null
+  releaseName: string | null
+  releaseNotes: string | null
+  publishedAt: string | null
+  checkedAt: number
+  error?: string
+}
+
 export interface RelayStatus {
   configured: boolean
   relayUrl: string | null

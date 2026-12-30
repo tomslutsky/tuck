@@ -160,6 +160,9 @@ const famfinBridge: FamFinBridge = {
   backupExport: () => ipcRenderer.invoke(IPC_CHANNELS.backupExport),
   backupRestore: () => ipcRenderer.invoke(IPC_CHANNELS.backupRestore),
   openLogsFolder: () => ipcRenderer.invoke(IPC_CHANNELS.openLogsFolder),
+  appCheckForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.appCheckForUpdates),
+  appOpenUpdateUrl: (url: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.appOpenUpdateUrl, url),
 }
 
 contextBridge.exposeInMainWorld('famfin', famfinBridge)
