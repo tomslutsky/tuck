@@ -183,4 +183,40 @@ describe('CLI local-first commands', () => {
       await rm(tmpBase, { recursive: true, force: true })
     }
   })
+
+  it('validates all example connector batch & preset JSONs via `validate` command', async () => {
+    const repoRoot = path.resolve(import.meta.dirname, '../../..')
+    const exampleFiles = [
+      {
+        file: 'examples/connectors/bank-batch.example.json',
+        expected: { valid: true, schema: 'famfin.batch/v1', kind: 'bank/v1' },
+      },
+      {
+        file: 'examples/connectors/market-batch.example.json',
+        expected: { valid: true, schema: 'famfin.batch/v1', kind: 'market/v1' },
+      },
+      {
+        file: 'examples/connectors/csv-preset.example.json',
+        expected: {
+          valid: true,
+          schema: 'famfin.preset/v1',
+          target: 'bank/v1',
+          provider: 'example-bank',
+          name: 'Example Bank CSV Export',
+        },
+      },
+    ]
+
+    for (const { file, expected } of exampleFiles) {
+      const out: Array<string> = []
+      const err: Array<string> = []
+      const exit = await runCli(['validate', path.join(repoRoot, file)], {
+        stdout: (line) => out.push(line),
+        stderr: (line) => err.push(line),
+      })
+      expect(err).toEqual([])
+      expect(exit).toBe(0)
+      expect(JSON.parse(out[0]!)).toEqual(expected)
+    }
+  })
 })

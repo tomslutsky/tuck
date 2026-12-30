@@ -89,3 +89,14 @@ To deploy your own free personal mobile MCP relay to Cloudflare Workers directly
 ```bash
 npm run deploy:relay
 ```
+
+---
+
+## Contributing & Building Connectors
+
+Contributions are very welcome — especially **new connectors** (CSV/XLSX presets, external `famfin.batch/v1` scripts, Israeli bank/card scrapers, and payslip PDF vendors).
+
+- **[Contributing Guide](CONTRIBUTING.md)** — dev setup, workspace map, engineering rules, and PR checklist.
+- **[Connector Author's Guide](docs/CONNECTORS.md)** — 4 tiers from zero-code CSV presets (`famfin.preset/v1`) and standalone scripts in any language (`famfin.batch/v1` + `famfin validate` / `famfin ingest`) to built-in scrapers and payslip parsers.
+- **[Runnable Starter Examples](examples/connectors/)** — CI-validated JSON examples and a minimal Node.js connector starter.
+- **[Security Policy](SECURITY.md)** — privacy invariants and private vulnerability reporting.

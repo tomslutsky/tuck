@@ -1,0 +1,56 @@
+{
+  "schema": "famfin.batch/v1",
+  "kind": "bank/v1",
+  "payload": {
+    "batchId": "example-wise-2026-12",
+    "source": {
+      "collector": "wise-example-connector",
+      "collectorVersion": "0.1.0",
+      "provider": "wise-personal",
+      "mode": "fixture"
+    },
+    "coverage": {
+      "startDate": "2026-12-01",
+      "scrapedAt": "2026-12-31T08:00:00.000Z",
+      "combineInstallments": false
+    },
+    "accounts": [
+      {
+        "accountNumber": "EUR-0001",
+        "currency": "EUR",
+        "accountKind": "bank",
+        "balance": 2450.75,
+        "balanceDate": "2026-12-31",
+        "dedupStrategy": "reference",
+        "txns": [
+          {
+            "type": "normal",
+            "identifier": "wise-tx-1001",
+            "date": "2026-12-05",
+            "processedDate": "2026-12-05",
+            "originalAmount": -48.5,
+            "originalCurrency": "EUR",
+            "chargedAmount": -48.5,
+            "chargedCurrency": "EUR",
+            "description": "ACME CLOUD HOSTING",
+            "status": "completed",
+            "category": "תקשורת ואינטרנט"
+          },
+          {
+            "type": "normal",
+            "identifier": "wise-tx-1002",
+            "date": "2026-12-18",
+            "processedDate": "2026-12-18",
+            "originalAmount": 1200,
+            "originalCurrency": "EUR",
+            "chargedAmount": 1200,
+            "chargedCurrency": "EUR",
+            "description": "FREELANCE INVOICE #42",
+            "status": "completed",
+            "category": "הכנסות ומשכורת"
+          }
+        ]
+      }
+    ]
+  }
+}

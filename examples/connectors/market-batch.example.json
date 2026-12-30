@@ -1,0 +1,29 @@
+{
+  "schema": "famfin.batch/v1",
+  "kind": "market/v1",
+  "payload": {
+    "provider": "example-market-feed",
+    "fxRates": [
+      {
+        "fromCurrency": "USD",
+        "toCurrency": "ILS",
+        "rate": 3.65,
+        "reportDate": "2026-12-31"
+      },
+      {
+        "fromCurrency": "EUR",
+        "toCurrency": "ILS",
+        "rate": 3.92,
+        "reportDate": "2026-12-31"
+      }
+    ],
+    "symbolPrices": [
+      {
+        "symbol": "VOO",
+        "price": 540.25,
+        "currency": "USD",
+        "reportDate": "2026-12-31"
+      }
+    ]
+  }
+}

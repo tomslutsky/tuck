@@ -1,0 +1,59 @@
+name: New Connector / Data Source Request
+description: Request or propose support for a new bank, credit card, broker, equity plan, CSV/XLSX preset, or payslip vendor
+title: "[Connector] "
+labels: ["connector", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Want to build this connector yourself? Check out **[docs/CONNECTORS.md](https://github.com/tomslutsky/tuck/blob/main/docs/CONNECTORS.md)** and **[examples/connectors/](https://github.com/tomslutsky/tuck/tree/main/examples/connectors)** — many banks and brokers work with a zero-code `famfin.preset/v1` JSON!
+
+        **Privacy reminder:** Never paste real personal financial statements, account numbers, or credentials here. Use fictional/anonymized examples only.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Connector Type
+      options:
+        - Bank / Checking account
+        - Credit Card
+        - Brokerage / Investments
+        - Employee Equity (RSU / Options)
+        - Pension / Provident / Hishtalmut
+        - Payslip PDF vendor
+        - Market data / FX feed
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Institution / Vendor Name
+      placeholder: e.g. Meitav Trade, Bank Yahav, Wise, Revolut, Synel
+    validations:
+      required: true
+  - type: dropdown
+    id: export_format
+    attributes:
+      label: Available Data Format / Access Method
+      options:
+        - CSV / Excel export (great fit for famfin.preset/v1)
+        - Supported by israeli-bank-scrapers
+        - Official API / Flex Query / Open Banking
+        - XML / JSON export
+        - PDF statement / payslip
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Anonymized Sample Headers / Format (Optional)
+      description: Paste anonymized column headers or a 2-row fictional example (NO real personal data!).
+      placeholder: |
+        תאריך,תיאור הפעולה,חובה,זכות,יתרה
+        01/12/2026,סופרמרקט לדוגמה,250.00,,12500.00
+  - type: checkboxes
+    id: willing
+    attributes:
+      label: Collaboration
+      options:
+        - label: I'd like to contribute a PR (or test a draft connector locally)

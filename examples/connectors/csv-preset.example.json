@@ -1,0 +1,22 @@
+{
+  "schema": "famfin.preset/v1",
+  "name": "Example Bank CSV Export",
+  "target": "bank/v1",
+  "provider": "example-bank",
+  "accountKind": "bank",
+  "accountNumber": "checking-1",
+  "currency": "ILS",
+  "dedupStrategy": "movement",
+  "skipRows": 0,
+  "dateFormat": "DD/MM/YYYY",
+  "amountMode": "debit_credit",
+  "columns": {
+    "date": "תאריך",
+    "description": "תיאור הפעולה",
+    "debit": "חובה",
+    "credit": "זכות",
+    "balance": "יתרה",
+    "reference": "אסמכתא",
+    "memo": "פרטים נוספים"
+  }
+}

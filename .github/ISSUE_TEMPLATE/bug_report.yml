@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a bug in Tuck
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Privacy reminder:** Never include real financial statements, account numbers, tokens, or personal screenshots. Redact sensitive values first."
+  - type: input
+    id: version
+    attributes:
+      label: Tuck Version & OS
+      placeholder: e.g. v0.4.0 on macOS 15.x (Apple Silicon)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See error
