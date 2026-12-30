@@ -122,6 +122,7 @@ import {
   computeRawPayloadHash,
   ingestRawBankPayload,
 } from './reconciliation.ts'
+import { listRecurringCharges } from './recurring.ts'
 import { appRouter } from './router.ts'
 import { parseXlsxTable } from './schwabXlsx.ts'
 import { InMemoryBackendSecretStore } from './secretStore.ts'
@@ -280,6 +281,15 @@ import type {
   IngestRawBankResult,
   ReconciliationStats,
 } from './reconciliation.ts'
+import type {
+  ListRecurringChargesInput,
+  RecurringCadence,
+  RecurringChargeDto,
+  RecurringChargeEntryDto,
+  RecurringChargeStatus,
+  RecurringChargesResultDto,
+  RecurringChargesSummaryDto,
+} from './recurring.ts'
 import type { AppRouter, IngestBatchReceipt } from './router.ts'
 import type { BackendSecretStore } from './secretStore.ts'
 import type {
@@ -402,6 +412,7 @@ export {
   listDataSources,
   listIbkrConnectionRecords,
   listIbkrConnections,
+  listRecurringCharges,
   listScenarios,
   listSecretAccounts,
   listTrackedSymbols,
@@ -523,6 +534,7 @@ export type {
   IngestRawBankPayloadInput,
   IngestRawBankResult,
   ListConnectionsInput,
+  ListRecurringChargesInput,
   ListTransactionsInput,
   ListTransactionsPageInput,
   LocalHousehold,
@@ -551,6 +563,12 @@ export type {
   QueryDef,
   ReadOnlyDrizzleDb,
   ReconciliationStats,
+  RecurringCadence,
+  RecurringChargeDto,
+  RecurringChargeEntryDto,
+  RecurringChargeStatus,
+  RecurringChargesResultDto,
+  RecurringChargesSummaryDto,
   RemoveDataSourceInput,
   RemoveDataSourceResult,
   ResolveFamFinDataDirOptions,

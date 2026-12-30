@@ -11,6 +11,7 @@ import {
   listAccounts,
   listCashflowEarmarks,
   listCategoryRules,
+  listRecurringCharges,
   searchTransactionsWithSummary,
 } from '@famfin/backend'
 import { FAMFIN_PROPOSAL_KIND } from '@famfin/shared'
@@ -45,6 +46,7 @@ import type {
   NetWealthInput,
   PensionOverviewDto,
   PortfolioOverviewDto,
+  RecurringChargesResultDto,
   RunQueryFn,
   ScenarioComparisonDto,
   TransactionItemDto,
@@ -359,6 +361,7 @@ export interface BackendReadAdapter extends FamFinReadAdapter {
   listAccounts: () => Array<SanitizedAccountDto>
   listEarmarks: () => Array<SanitizedEarmarkDto>
   listCategoryRules: () => Array<SanitizedCategoryRuleDto>
+  listRecurringCharges: () => RecurringChargesResultDto
   getInvestmentsAndEquity: () => SanitizedPortfolioOverviewDto
   getPensionOverview: () => SanitizedPensionOverviewDto
   searchTransactions: (
@@ -735,6 +738,18 @@ export function createBackendReadAdapter(
         category: r.category,
         excluded: Boolean(r.excluded),
       }))
+    },
+
+    listRecurringCharges() {
+      const result = runQuery(listRecurringCharges, {})
+      return {
+        summary: result.summary,
+        items: result.items.map((item) => ({
+          ...item,
+          merchantKey: redactSensitiveText(item.merchantKey),
+          displayName: redactSensitiveText(item.displayName),
+        })),
+      }
     },
 
     getInvestmentsAndEquity() {

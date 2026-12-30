@@ -32,6 +32,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  safeStorage,
   session,
   shell,
 } from 'electron'
@@ -41,6 +42,7 @@ import { createCrashLogger } from './crashLog.ts'
 import { IPC_CHANNELS } from './ipc.ts'
 import { resolveUnpackedElectronAsset } from './packagedPaths.ts'
 import { createRelayPublisher } from './relayPublisher.ts'
+import { ElectronSafeStorageSecretStore } from './safeStorageSecretStore.ts'
 import { createCompanionScheduler } from './scheduler.ts'
 import { registerTrpcIpcHandler } from './trpcIpc.ts'
 import {
@@ -54,6 +56,7 @@ import type { LocalBackend } from '@famfin/backend'
 import type {
   CollectorApi,
   RawIngestionProvider,
+  SecretStore,
   SyncProgressEvent,
 } from '@famfin/collector'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
@@ -200,6 +203,14 @@ async function openMacOsTerminalWithCommand(command: string) {
   ])
 }
 
+function openWindowsTerminalWithCommand(command: string) {
+  const proc = spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', command], {
+    detached: true,
+    stdio: 'ignore',
+  })
+  proc.unref()
+}
+
 const WINDOW_BG_LIGHT = '#ffffff'
 const WINDOW_BG_DARK = '#0d1012'
 
@@ -263,7 +274,13 @@ function resolveCloudflareRelayDir() {
   return null
 }
 
-const secretStore = new MacOsKeychainStore()
+const secretStore: SecretStore =
+  process.platform === 'darwin'
+    ? new MacOsKeychainStore()
+    : new ElectronSafeStorageSecretStore({
+        filePath: path.join(app.getPath('userData'), 'secrets.enc.json'),
+        safeStorage,
+      })
 const relayPublisher = createRelayPublisher({
   getConfigPath: () => path.join(app.getPath('userData'), 'relay-config.json'),
   secretStore,
@@ -949,6 +966,10 @@ function registerIpcHandlers() {
       if (binaryPath) {
         if (process.platform === 'darwin') {
           await openMacOsTerminalWithCommand(`${shellQuote(binaryPath)} login`)
+        } else if (process.platform === 'win32') {
+          openWindowsTerminalWithCommand(
+            `"${binaryPath.replace(/"/g, '""')}" login`,
+          )
         } else {
           const proc = spawn(binaryPath, ['login'], {
             detached: true,
@@ -970,6 +991,8 @@ function registerIpcHandlers() {
       const command = AGENT_INSTALL_COMMANDS[provider]
       if (process.platform === 'darwin') {
         await openMacOsTerminalWithCommand(command)
+      } else if (process.platform === 'win32') {
+        openWindowsTerminalWithCommand(command)
       }
     },
   )

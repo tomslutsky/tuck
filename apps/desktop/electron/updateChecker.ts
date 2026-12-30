@@ -149,7 +149,14 @@ function getValidReleaseAssets(assets: unknown, repo: string) {
 function pickDownloadUrl(
   validAssets: Array<ValidGitHubReleaseAsset>,
   releaseUrl: string | null,
+  platform: NodeJS.Platform,
 ) {
+  if (platform === 'win32') {
+    const exeAsset = validAssets.find((asset) => /\.exe$/i.test(asset.name))
+    if (exeAsset) return exeAsset.browser_download_url
+    return releaseUrl
+  }
+
   const arm64Dmg = validAssets.find((asset) =>
     asset.name.toLowerCase().endsWith('arm64.dmg'),
   )
@@ -237,6 +244,7 @@ export interface CheckGitHubReleaseUpdateOptions {
   fetchFn?: typeof fetch
   now?: () => number
   canInstallOta?: boolean
+  platform?: NodeJS.Platform
 }
 
 export async function checkGitHubReleaseUpdate(
@@ -246,6 +254,7 @@ export async function checkGitHubReleaseUpdate(
   const fetchFn = options.fetchFn ?? fetch
   const checkedAt = (options.now ?? Date.now)()
   const currentVersion = options.currentVersion.trim().replace(/^v/i, '')
+  const platform = options.platform ?? process.platform
 
   const emptyBase: AppUpdateInfo = {
     currentVersion,
@@ -297,11 +306,15 @@ export async function checkGitHubReleaseUpdate(
         : null
 
     const validAssets = getValidReleaseAssets(data.assets, repo)
-    const downloadUrl = pickDownloadUrl(validAssets, releaseUrl)
+    const downloadUrl = pickDownloadUrl(validAssets, releaseUrl, platform)
     const { zipUrl, zipFileName } = pickZipAsset(validAssets)
     const checksumsUrl = pickChecksumsUrl(validAssets)
     const canInstallOta = Boolean(
-      options.canInstallOta && zipUrl && zipFileName && checksumsUrl,
+      platform === 'darwin' &&
+        options.canInstallOta &&
+        zipUrl &&
+        zipFileName &&
+        checksumsUrl,
     )
     const releaseName =
       typeof data.name === 'string' && data.name.trim().length > 0

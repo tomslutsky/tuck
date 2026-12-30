@@ -152,6 +152,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
         'list_accounts',
         'list_category_rules',
         'list_earmarks',
+        'list_recurring_charges',
         'propose_cashflow_targets',
         'propose_category_rule',
         'propose_data_sync',
@@ -238,6 +239,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       'list_accounts',
       'list_category_rules',
       'list_earmarks',
+      'list_recurring_charges',
       'search_transactions',
     ]
 
@@ -250,6 +252,15 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       listAccounts: async () => [],
       listEarmarks: async () => [],
       listCategoryRules: async () => [],
+      listRecurringCharges: async () => ({
+        summary: {
+          activeCount: 0,
+          monthlyTotalIls: 0,
+          annualTotalIls: 0,
+          priceIncreaseCount: 0,
+        },
+        items: [],
+      }),
       getInvestmentsAndEquity: async () => ({ ok: true }),
       getPensionOverview: async () => ({ ok: true }),
       searchTransactions: async () => ({ transactions: [] }),

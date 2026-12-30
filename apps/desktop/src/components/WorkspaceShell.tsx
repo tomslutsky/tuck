@@ -7,6 +7,7 @@ import {
   Landmark,
   LayoutDashboard,
   RefreshCw,
+  Repeat,
   Scale,
   Settings,
   Shield,
@@ -41,6 +42,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '~/components/ui/tooltip'
+import {
+  OPEN_ASSISTANT_EVENT,
+  type OpenAssistantEventDetail,
+} from '~/lib/assistantEvents'
 import { cn } from '~/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -86,6 +91,7 @@ const groups = [
       { to: '/', label: 'סקירה', icon: LayoutDashboard },
       { to: '/cashflow', label: 'תזרים חודשי', icon: CalendarClock },
       { to: '/transactions', label: 'תנועות', icon: ArrowLeftRight },
+      { to: '/recurring', label: 'מנויים וקבועים', icon: Repeat },
       { to: '/accounts', label: 'חשבונות וכרטיסים', icon: Landmark },
     ],
   },
@@ -134,7 +140,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       .find(({ to }) => to === current)?.label ?? 'Tuck'
   const reserveTrafficLights = useMacTrafficLightsInset()
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const [pendingPrompt, setPendingPrompt] = useState<{
+    id: number
+    text: string
+  } | null>(null)
   const handleCloseAssistant = useCallback(() => setAssistantOpen(false), [])
+  const handleConsumePendingPrompt = useCallback(() => {
+    setPendingPrompt(null)
+  }, [])
   const viewContext = useMemo(
     () => ({ pathname, pageLabel, activeMonth }),
     [pathname, pageLabel, activeMonth],
@@ -147,8 +160,19 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         setAssistantOpen((prev) => !prev)
       }
     }
+    const onOpenAssistant = (event: Event) => {
+      const detail = (event as CustomEvent<OpenAssistantEventDetail>).detail
+      setAssistantOpen(true)
+      if (detail?.prompt?.trim()) {
+        setPendingPrompt({ id: Date.now(), text: detail.prompt.trim() })
+      }
+    }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener(OPEN_ASSISTANT_EVENT, onOpenAssistant)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener(OPEN_ASSISTANT_EVENT, onOpenAssistant)
+    }
   }, [])
 
   return (
@@ -256,6 +280,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         onClose={handleCloseAssistant}
         reserveTrafficLights={reserveTrafficLights}
         viewContext={viewContext}
+        pendingPrompt={pendingPrompt}
+        onConsumePendingPrompt={handleConsumePendingPrompt}
       />
 
       <UpdateToast assistantOpen={assistantOpen} />

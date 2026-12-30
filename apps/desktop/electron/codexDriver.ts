@@ -249,6 +249,7 @@ export interface FindCodexBinaryOptions {
   customPath?: string
   env?: NodeJS.ProcessEnv
   homeDir?: string
+  platform?: NodeJS.Platform
   existsSync?: (filePath: string) => boolean
   readdirSync?: (dirPath: string) => Array<string>
 }
@@ -258,6 +259,7 @@ export function findCodexBinary(
 ): string | null {
   const env = options.env ?? process.env
   const homeDir = options.homeDir ?? os.homedir()
+  const platform = options.platform ?? process.platform
   const exists = options.existsSync ?? fs.existsSync
   const readdir = options.readdirSync ?? ((p: string) => fs.readdirSync(p))
 
@@ -269,6 +271,26 @@ export function findCodexBinary(
   const envOverride = env.FAMFIN_CODEX_PATH?.trim()
   if (envOverride && exists(envOverride)) {
     return envOverride
+  }
+
+  if (platform === 'win32') {
+    const pathDirs = (env.PATH ?? env.Path ?? '')
+      .split(path.win32.delimiter)
+      .filter(Boolean)
+    const appData =
+      env.APPDATA ?? path.win32.join(homeDir, 'AppData', 'Roaming')
+    const extraDirs = [path.win32.join(appData, 'npm')]
+    const names = ['codex.cmd', 'codex.exe', 'codex']
+
+    for (const dir of [...pathDirs, ...extraDirs]) {
+      for (const name of names) {
+        const candidate = path.win32.join(dir, name)
+        if (exists(candidate)) {
+          return candidate
+        }
+      }
+    }
+    return null
   }
 
   const pathDirs = (env.PATH ?? '').split(path.delimiter).filter(Boolean)

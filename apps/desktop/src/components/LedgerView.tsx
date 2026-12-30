@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CANONICAL_CATEGORIES } from '@famfin/shared'
-import { ArrowRight, Search } from 'lucide-react'
+import { ArrowRight, Search, Sparkles } from 'lucide-react'
 import { TransactionEditSheet } from '~/components/TransactionEditSheet'
 import { TransactionsDataTable } from '~/components/TransactionsDataTable'
 import { Button } from '~/components/ui/button'
@@ -18,11 +18,13 @@ import {
   SelectValue,
 } from '~/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
+import { openAssistantWithPrompt } from '~/lib/assistantEvents'
 import { formatAccountShort, formatProvider } from '~/lib/format'
 import {
   useAccounts,
   usePaginatedTransactions,
   useTransactionStats,
+  useTransactions,
 } from '~/lib/trpc'
 import type { LedgerTransaction } from '~/components/TransactionEditSheet'
 
@@ -112,6 +114,12 @@ export function LedgerView({
     status: statusFilter === 'all' ? undefined : statusFilter,
   })
 
+  const { data: uncategorizedTxns } = useTransactions({
+    category: '__uncategorized__',
+    limit: 50,
+  })
+  const uncategorizedCount = uncategorizedTxns?.length ?? 0
+
   const isLoadingFirstPage = paginationStatus === 'LoadingFirstPage'
   const totalCount =
     stats && stats.totalCount >= transactions.length
@@ -193,6 +201,23 @@ export function LedgerView({
         <ToggleGroupItem value="completed">הושלם</ToggleGroupItem>
         <ToggleGroupItem value="pending">ממתין</ToggleGroupItem>
       </ToggleGroup>
+
+      {uncategorizedCount > 0 && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          onClick={() =>
+            openAssistantWithPrompt(
+              'חפש את התנועות הלא מסווגות האחרונות והצע לי סיווג מתאים לכל אחת (כולל כללי סיווג לסוחרים חוזרים) באמצעות כרטיס אישור.',
+            )
+          }
+        >
+          <Sparkles data-icon="inline-start" className="text-primary" />
+          <span>סווג לא מסווגות עם העוזר</span>
+        </Button>
+      )}
     </div>
   )
 

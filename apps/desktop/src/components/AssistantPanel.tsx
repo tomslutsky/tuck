@@ -131,6 +131,7 @@ const TOOL_LABELS: Record<string, string> = {
   list_accounts: 'חשבונות וכרטיסים',
   list_earmarks: 'מעטפות בעו״ש',
   list_category_rules: 'כללי סיווג קיימים',
+  list_recurring_charges: 'מנויים וחיובים קבועים',
   get_investments_and_equity: 'השקעות ומניות עובדים',
   get_pension_overview: 'פנסיה, השתלמות וגמל',
   search_transactions: 'חיפוש תנועות',
@@ -170,6 +171,11 @@ function getStarterPrompts(pathname: string) {
       return ['איפה חרגנו מהיעד?', 'כמה שמור במעטפות?']
     case '/transactions':
       return ['איפה הוצאנו הכי הרבה החודש?', 'אילו הוצאות חזרו החודש?']
+    case '/recurring':
+      return [
+        'אילו מנויים עלו במחיר לאחרונה?',
+        'איפה אפשר לחסוך במנויים החודשיים?',
+      ]
     case '/accounts':
       return ['מה היתרה אחרי חיובי האשראי?', 'מתי עודכן כל חשבון?']
     case '/investments':
@@ -730,11 +736,15 @@ export function AssistantPanel({
   onClose,
   viewContext,
   reserveTrafficLights,
+  pendingPrompt,
+  onConsumePendingPrompt,
 }: {
   open: boolean
   onClose: () => void
   viewContext: AssistantViewContext
   reserveTrafficLights: boolean
+  pendingPrompt?: { id: number; text: string } | null
+  onConsumePendingPrompt?: () => void
 }) {
   const { data: threads = [] } = useAssistantThreads()
   // undefined = auto-pick latest thread once loaded; null = explicit "New Thread"
@@ -1613,6 +1623,8 @@ export function AssistantPanel({
         effort={effort}
         isStreaming={isStreaming}
         focusKey={`${open}-${resolvedThreadId ?? 'new'}`}
+        prefillPrompt={pendingPrompt}
+        onConsumePrefillPrompt={onConsumePendingPrompt}
         onSelectProvider={handleSelectProvider}
         onSelectModel={setSelectedModel}
         onSelectEffort={setEffort}

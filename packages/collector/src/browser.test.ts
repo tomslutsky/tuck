@@ -22,6 +22,36 @@ describe('resolveBrowserExecutablePath', () => {
     expect(found).toBe(brave)
   })
 
+  it('finds installed Chrome, Edge, or Brave on Windows', () => {
+    const chromeX86 =
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
+    expect(
+      resolveBrowserExecutablePath({
+        platform: 'win32',
+        env: {
+          LOCALAPPDATA: 'C:\\Users\\demo\\AppData\\Local',
+          PROGRAMFILES: 'C:\\Program Files',
+          'PROGRAMFILES(X86)': 'C:\\Program Files (x86)',
+        },
+        existsSync: (p) => p === chromeX86,
+      }),
+    ).toBe(chromeX86)
+
+    const braveWin =
+      'C:\\Users\\demo\\AppData\\Local\\BraveSoftware\\Brave-Browser\\Application\\brave.exe'
+    expect(
+      resolveBrowserExecutablePath({
+        platform: 'win32',
+        env: {
+          LOCALAPPDATA: 'C:\\Users\\demo\\AppData\\Local',
+          PROGRAMFILES: 'C:\\Program Files',
+          'PROGRAMFILES(X86)': 'C:\\Program Files (x86)',
+        },
+        existsSync: (p) => p === braveWin,
+      }),
+    ).toBe(braveWin)
+  })
+
   it('returns undefined when no installed browser is found', () => {
     const found = resolveBrowserExecutablePath({
       platform: 'darwin',

@@ -91,6 +91,7 @@ import {
 } from './projections.ts'
 import { applyProposal, undoProposal } from './proposals.ts'
 import { ingestRawBankPayload } from './reconciliation.ts'
+import { listRecurringCharges } from './recurring.ts'
 import { parseXlsxTable } from './schwabXlsx.ts'
 import { endpoint, revisionSubscription, router } from './server.ts'
 import {
@@ -210,6 +211,21 @@ export const appRouter = router({
       .input(monthlySpendingSummaryInput.optional())
       .query(({ ctx, input }) =>
         ctx.runQuery(getMonthlySpendingSummary, input ?? {}),
+      ),
+
+    listRecurring: endpoint
+      .input(
+        z
+          .object({
+            asOfDate: z
+              .string()
+              .regex(/^\d{4}-\d{2}-\d{2}$/)
+              .optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) =>
+        ctx.runQuery(listRecurringCharges, input ?? {}),
       ),
 
     updateTransactionHousehold: endpoint

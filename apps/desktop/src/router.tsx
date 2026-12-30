@@ -15,6 +15,7 @@ import { LedgerView } from '~/components/LedgerView'
 import { OverviewView } from '~/components/OverviewView'
 import { PensionView } from '~/components/PensionView'
 import { PortfolioView } from '~/components/PortfolioView'
+import { RecurringView } from '~/components/RecurringView'
 import { ScenariosView } from '~/components/ScenariosView'
 import { SourcesView } from '~/components/SourcesView'
 import { WorkspaceShell } from '~/components/WorkspaceShell'
@@ -125,6 +126,12 @@ const accountsRoute = createRoute({
   },
 })
 
+const recurringRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/recurring',
+  component: RecurringView,
+})
+
 const rulesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/rules',
@@ -196,6 +203,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   cashflowRoute,
   transactionsRoute,
+  recurringRoute,
   accountsRoute,
   rulesRoute,
   investmentsRoute,

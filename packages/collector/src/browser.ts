@@ -80,12 +80,54 @@ export function resolveBrowserExecutablePath(
   } else if (platform === 'linux') {
     candidates.push(...LINUX_BROWSER_CANDIDATES)
   } else if (platform === 'win32') {
+    const localAppData =
+      env.LOCALAPPDATA ?? path.win32.join(homeDir, 'AppData', 'Local')
     const programFiles = env.PROGRAMFILES ?? 'C:\\Program Files'
-    const localAppData = env.LOCALAPPDATA ?? path.join(homeDir, 'AppData', 'Local')
+    const programFilesX86 =
+      env['PROGRAMFILES(X86)'] ?? 'C:\\Program Files (x86)'
     candidates.push(
-      path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-      path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-      path.join(programFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.win32.join(
+        localAppData,
+        'Google',
+        'Chrome',
+        'Application',
+        'chrome.exe',
+      ),
+      path.win32.join(
+        programFiles,
+        'Google',
+        'Chrome',
+        'Application',
+        'chrome.exe',
+      ),
+      path.win32.join(
+        programFilesX86,
+        'Google',
+        'Chrome',
+        'Application',
+        'chrome.exe',
+      ),
+      path.win32.join(
+        programFilesX86,
+        'Microsoft',
+        'Edge',
+        'Application',
+        'msedge.exe',
+      ),
+      path.win32.join(
+        programFiles,
+        'Microsoft',
+        'Edge',
+        'Application',
+        'msedge.exe',
+      ),
+      path.win32.join(
+        localAppData,
+        'BraveSoftware',
+        'Brave-Browser',
+        'Application',
+        'brave.exe',
+      ),
     )
   }
 

@@ -469,6 +469,42 @@ export const snapshotTransactionSchema = z.strictObject({
   hasEarmark: z.boolean(),
 })
 
+export const snapshotRecurringChargesSchema = z.strictObject({
+  summary: z.strictObject({
+    activeCount: z.number().int().min(0),
+    monthlyTotalIls: z.number(),
+    annualTotalIls: z.number(),
+    priceIncreaseCount: z.number().int().min(0),
+  }),
+  items: z.array(
+    z.strictObject({
+      id: z.string().min(1),
+      merchantKey: z.string().min(1),
+      displayName: z.string(),
+      category: z.string(),
+      provider: rawIngestionProviderSchema,
+      cadence: z.enum(['monthly', 'bimonthly', 'annual']),
+      latestAmountIls: z.number(),
+      previousAmountIls: z.number(),
+      monthlyEquivalentIls: z.number(),
+      annualEquivalentIls: z.number(),
+      priceChangeIls: z.number(),
+      priceChangePct: z.number(),
+      priceIncreased: z.boolean(),
+      lastChargedDate: z.string().min(1),
+      nextExpectedDate: z.string().min(1),
+      chargeCount: z.number().int().min(2),
+      status: z.enum(['active', 'possibly_cancelled']),
+      recentCharges: z.array(
+        z.strictObject({
+          date: z.string().min(1),
+          amountIls: z.number(),
+        }),
+      ),
+    }),
+  ),
+})
+
 export const famfinSnapshotSchema = z.strictObject({
   schema: z.literal(FAMFIN_SNAPSHOT_SCHEMA),
   generatedAt: z.iso.datetime({ offset: true }),
@@ -484,6 +520,7 @@ export const famfinSnapshotSchema = z.strictObject({
   pensionOverview: snapshotPensionOverviewSchema,
   categoryRules: z.array(snapshotCategoryRuleSchema),
   scenarios: snapshotScenariosSchema,
+  recurringCharges: snapshotRecurringChargesSchema.optional(),
   transactions: z
     .array(snapshotTransactionSchema)
     .max(MAX_SNAPSHOT_TRANSACTIONS),
@@ -502,6 +539,9 @@ export type SnapshotPensionOverview = z.infer<
 >
 export type SnapshotCategoryRule = z.infer<typeof snapshotCategoryRuleSchema>
 export type SnapshotScenarios = z.infer<typeof snapshotScenariosSchema>
+export type SnapshotRecurringCharges = z.infer<
+  typeof snapshotRecurringChargesSchema
+>
 export type SnapshotTransaction = z.infer<typeof snapshotTransactionSchema>
 
 export function parseFamfinSnapshot(input: unknown) {

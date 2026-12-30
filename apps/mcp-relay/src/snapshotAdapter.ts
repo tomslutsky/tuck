@@ -192,6 +192,21 @@ export function createSnapshotReadAdapter(
       return snapshot.categoryRules
     },
 
+    async listRecurringCharges() {
+      const snapshot = await requireSnapshot()
+      return (
+        snapshot.recurringCharges ?? {
+          summary: {
+            activeCount: 0,
+            monthlyTotalIls: 0,
+            annualTotalIls: 0,
+            priceIncreaseCount: 0,
+          },
+          items: [],
+        }
+      )
+    },
+
     async getInvestmentsAndEquity() {
       const snapshot = await requireSnapshot()
       return snapshot.investmentsAndEquity

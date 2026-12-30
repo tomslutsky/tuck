@@ -138,9 +138,31 @@ export interface CreateRelayPublisherOptions {
 const STEP_PREFIX = '__FAMFIN_STEP__:'
 const RESULT_PREFIX = '__FAMFIN_RESULT__:'
 
-function buildChildPath() {
-  const existing = process.env.PATH ?? ''
-  const home = os.homedir()
+function buildChildPath(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home = os.homedir(),
+) {
+  if (platform === 'win32') {
+    const existing = env.PATH ?? env.Path ?? ''
+    const appData = env.APPDATA ?? path.win32.join(home, 'AppData', 'Roaming')
+    const programFiles = env.PROGRAMFILES ?? 'C:\\Program Files'
+    const extras = [
+      path.win32.join(appData, 'npm'),
+      path.win32.join(programFiles, 'nodejs'),
+    ]
+    const parts = existing.split(path.win32.delimiter).filter(Boolean)
+    const lowerParts = new Set(parts.map((p) => p.toLowerCase()))
+    for (const extra of extras) {
+      if (!lowerParts.has(extra.toLowerCase())) {
+        parts.push(extra)
+        lowerParts.add(extra.toLowerCase())
+      }
+    }
+    return parts.join(path.win32.delimiter)
+  }
+
+  const existing = env.PATH ?? ''
   const extras = [
     '/opt/homebrew/bin',
     '/usr/local/bin',

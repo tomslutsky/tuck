@@ -37,6 +37,8 @@ export interface AssistantComposerProps {
   effort: AssistantEffort
   isStreaming: boolean
   focusKey: string
+  prefillPrompt?: { id: number; text: string } | null
+  onConsumePrefillPrompt?: () => void
   onSelectProvider: (provider: AgentProvider) => void
   onSelectModel: (modelId: string) => void
   onSelectEffort: (effort: AssistantEffort) => void
@@ -182,6 +184,8 @@ export const AssistantComposer = memo(function AssistantComposer({
   effort,
   isStreaming,
   focusKey,
+  prefillPrompt,
+  onConsumePrefillPrompt,
   onSelectProvider,
   onSelectModel,
   onSelectEffort,
@@ -199,6 +203,21 @@ export const AssistantComposer = memo(function AssistantComposer({
   useEffect(() => {
     requestAnimationFrame(() => textareaRef.current?.focus())
   }, [focusKey])
+
+  useEffect(() => {
+    if (!prefillPrompt?.text) return
+    const el = textareaRef.current
+    if (!el) return
+    el.value = prefillPrompt.text
+    prevLenRef.current = prefillPrompt.text.length
+    setHasText(true)
+    syncTextareaHeight(el, true)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
+    onConsumePrefillPrompt?.()
+  }, [prefillPrompt, onConsumePrefillPrompt])
 
   function syncTextareaHeight(el: HTMLTextAreaElement, forceShrink = false) {
     if (!el.value) {

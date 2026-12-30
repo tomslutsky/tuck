@@ -860,6 +860,7 @@ describe('@famfin/mcp-relay', () => {
       'list_accounts',
       'list_category_rules',
       'list_earmarks',
+      'list_recurring_charges',
       'search_transactions',
     ])
     expect(toolNames.some((n) => n.startsWith('propose_'))).toBe(false)

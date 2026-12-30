@@ -130,6 +130,7 @@ export function buildFamfinSnapshot(
   const pensionOverview = adapter.getPensionOverview()
   const categoryRules = adapter.listCategoryRules()
   const scenarios = adapter.compareScenarios({ asOfDate })
+  const recurringCharges = adapter.listRecurringCharges()
   const transactions = collectSanitizedTransactions(
     backend,
     transactionStartDate,
@@ -147,6 +148,7 @@ export function buildFamfinSnapshot(
     pensionOverview,
     categoryRules,
     scenarios,
+    recurringCharges,
     transactions,
   })
 }

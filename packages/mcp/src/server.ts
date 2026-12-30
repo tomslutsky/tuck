@@ -132,6 +132,7 @@ export interface FamFinReadAdapter {
   listAccounts: () => MaybePromise<unknown>
   listEarmarks: () => MaybePromise<unknown>
   listCategoryRules: () => MaybePromise<unknown>
+  listRecurringCharges: () => MaybePromise<unknown>
   getInvestmentsAndEquity: () => MaybePromise<unknown>
   getPensionOverview: () => MaybePromise<unknown>
   searchTransactions: (
@@ -345,6 +346,18 @@ export function createFamFinMcpServer(
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async () => jsonResult({ rules: await adapter.listCategoryRules() }),
+  )
+
+  server.registerTool(
+    'list_recurring_charges',
+    {
+      title: 'List Subscriptions & Recurring Bills',
+      description:
+        'Detects recurring monthly, bi-monthly (e.g. Israeli utilities/arnona), and annual subscriptions/bills from the last 14 months of outgoing transactions. Returns monthly & annual totals, price-increase flags, next expected charge dates, and possibly-cancelled items.',
+      inputSchema: {},
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async () => jsonResult(await adapter.listRecurringCharges()),
   )
 
   server.registerTool(

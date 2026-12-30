@@ -30,6 +30,7 @@ import type {
   PensionOverviewDto,
   PlanningProfileDto,
   ProviderConnectionDto,
+  RecurringChargesResultDto,
   ScenarioComparisonDto,
   ScenarioDto,
   SetupHealthCheckDto,
@@ -221,6 +222,7 @@ export const backendKeys = {
   stats: (params: Record<string, unknown>) =>
     ['backend', 'stats', params] as const,
   rules: ['backend', 'rules'] as const,
+  recurring: ['backend', 'recurring'] as const,
   portfolio: ['backend', 'portfolio'] as const,
   ibkrConnection: ['backend', 'ibkrConnection'] as const,
   pension: ['backend', 'pension'] as const,
@@ -262,6 +264,7 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'transactionsPage'],
     ['backend', 'stats'],
     ['backend', 'rules'],
+    ['backend', 'recurring'],
     ['backend', 'monthlySpending'],
     ['backend', 'monthlyCashFlow'],
     ['backend', 'cardDiscrepancies'],
@@ -302,6 +305,7 @@ const DOMAIN_QUERY_KEYS: Record<
   ],
   fx: [
     ['backend', 'portfolio'],
+    ['backend', 'recurring'],
     ['backend', 'netWealth'],
     ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
@@ -454,6 +458,14 @@ export function useCategoryRules() {
   return useQuery<Array<CategoryRuleDto>>({
     queryKey: backendKeys.rules,
     queryFn: () => trpc.ledger.listCategoryRules.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useRecurringCharges() {
+  return useQuery<RecurringChargesResultDto>({
+    queryKey: backendKeys.recurring,
+    queryFn: () => trpc.ledger.listRecurring.query(),
     staleTime: Infinity,
   })
 }

@@ -1,0 +1,224 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { createLocalBackend, listRecurringCharges } from './index.ts'
+import type { RawIngestionPayload } from '@famfin/shared'
+import type { LocalBackend } from './index.ts'
+
+describe('Recurring charges & subscriptions detection', () => {
+  const backends: Array<LocalBackend> = []
+
+  function boot() {
+    const backend = createLocalBackend({ dbPath: ':memory:' })
+    backends.push(backend)
+    return backend
+  }
+
+  afterEach(() => {
+    while (backends.length > 0) {
+      backends.pop()?.close()
+    }
+  })
+
+  function buildCardBatch(
+    batchId: string,
+    txns: Array<{
+      id: string
+      date: string
+      amount: number
+      description: string
+      currency?: string
+    }>,
+  ): RawIngestionPayload {
+    return {
+      batchId,
+      source: {
+        collector: 'israeli-bank-scrapers',
+        collectorVersion: '6.13.3',
+        provider: 'max',
+        mode: 'fixture',
+      },
+      coverage: {
+        startDate: '2025-10-01',
+        scrapedAt: '2026-12-20T08:00:00.000Z',
+        combineInstallments: false,
+      },
+      accounts: [
+        {
+          accountNumber: '1234',
+          currency: 'ILS',
+          accountKind: 'card',
+          txns: txns.map((t) => ({
+            type: 'normal',
+            identifier: t.id,
+            date: t.date,
+            processedDate: t.date,
+            originalAmount: t.amount,
+            originalCurrency: t.currency ?? 'ILS',
+            chargedAmount: t.amount,
+            chargedCurrency: t.currency ?? 'ILS',
+            description: t.description,
+            status: 'completed',
+          })),
+        },
+      ],
+    }
+  }
+
+  it('detects monthly subscriptions and computes totals accurately', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch(
+      buildCardBatch('rec-monthly-1', [
+        { id: 'sp-1', date: '2026-09-10', amount: -29.9, description: 'SPOTIFY AB' },
+        { id: 'sp-2', date: '2026-10-10', amount: -29.9, description: 'SPOTIFY AB' },
+        { id: 'sp-3', date: '2026-11-10', amount: -29.9, description: 'SPOTIFY AB' },
+        { id: 'sp-4', date: '2026-12-10', amount: -29.9, description: 'SPOTIFY AB' },
+      ]),
+    )
+
+    const result = backend.runQuery(listRecurringCharges, {
+      asOfDate: '2026-12-20',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      displayName: 'SPOTIFY AB',
+      cadence: 'monthly',
+      latestAmountIls: 29.9,
+      previousAmountIls: 29.9,
+      monthlyEquivalentIls: 29.9,
+      annualEquivalentIls: 358.8,
+      priceIncreased: false,
+      lastChargedDate: '2026-12-10',
+      nextExpectedDate: '2027-01-10',
+      chargeCount: 4,
+      status: 'active',
+    })
+    expect(result.items[0].recentCharges).toHaveLength(4)
+    expect(result.summary).toEqual({
+      activeCount: 1,
+      monthlyTotalIls: 29.9,
+      annualTotalIls: 358.8,
+      priceIncreaseCount: 0,
+    })
+  })
+
+  it('flags a price jump when latest charge increases by >= ₪5 and >= 5%', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch(
+      buildCardBatch('rec-jump-1', [
+        { id: 'nf-1', date: '2026-09-05', amount: -54.9, description: 'NETFLIX.COM' },
+        { id: 'nf-2', date: '2026-10-05', amount: -54.9, description: 'NETFLIX.COM' },
+        { id: 'nf-3', date: '2026-11-05', amount: -54.9, description: 'NETFLIX.COM' },
+        // +15% jump (+₪8.24)
+        { id: 'nf-4', date: '2026-12-05', amount: -63.14, description: 'NETFLIX.COM' },
+      ]),
+    )
+
+    const result = backend.runQuery(listRecurringCharges, {
+      asOfDate: '2026-12-20',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      displayName: 'NETFLIX.COM',
+      cadence: 'monthly',
+      latestAmountIls: 63.14,
+      previousAmountIls: 54.9,
+      priceChangeIls: 8.24,
+      priceChangePct: 15.01,
+      priceIncreased: true,
+      status: 'active',
+    })
+    expect(result.summary.priceIncreaseCount).toBe(1)
+  })
+
+  it('detects bi-monthly Israeli utilities (ארנונה / חשמל) with accurate monthly & annual equivalents', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch(
+      buildCardBatch('rec-bimonthly-1', [
+        { id: 'ar-1', date: '2026-06-15', amount: -900, description: 'עיריית תל אביב ארנונה' },
+        { id: 'ar-2', date: '2026-08-15', amount: -900, description: 'עיריית תל אביב ארנונה' },
+        { id: 'ar-3', date: '2026-10-15', amount: -900, description: 'עיריית תל אביב ארנונה' },
+        { id: 'ar-4', date: '2026-12-15', amount: -900, description: 'עיריית תל אביב ארנונה' },
+      ]),
+    )
+
+    const result = backend.runQuery(listRecurringCharges, {
+      asOfDate: '2026-12-20',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      cadence: 'bimonthly',
+      latestAmountIls: 900,
+      monthlyEquivalentIls: 450,
+      annualEquivalentIls: 5400,
+      status: 'active',
+      nextExpectedDate: '2027-02-15',
+    })
+  })
+
+  it('does not false-positive on irregular grocery/restaurant spending', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch(
+      buildCardBatch('rec-irregular-1', [
+        // Frequent irregular supermarket visits
+        { id: 'sh-1', date: '2026-10-02', amount: -320, description: 'שופרסל דיל' },
+        { id: 'sh-2', date: '2026-10-09', amount: -185, description: 'שופרסל דיל' },
+        { id: 'sh-3', date: '2026-10-14', amount: -410, description: 'שופרסל דיל' },
+        { id: 'sh-4', date: '2026-11-01', amount: -290, description: 'שופרסל דיל' },
+        { id: 'sh-5', date: '2026-11-11', amount: -150, description: 'שופרסל דיל' },
+        { id: 'sh-6', date: '2026-12-03', amount: -375, description: 'שופרסל דיל' },
+        // Only 2 visits ~30 days apart but wildly varying restaurant amounts
+        { id: 'rs-1', date: '2026-11-05', amount: -45, description: 'מסעדת השף' },
+        { id: 'rs-2', date: '2026-12-05', amount: -380, description: 'מסעדת השף' },
+      ]),
+    )
+
+    const result = backend.runQuery(listRecurringCharges, {
+      asOfDate: '2026-12-20',
+    })
+
+    expect(result.items).toHaveLength(0)
+    expect(result.summary.activeCount).toBe(0)
+  })
+
+  it('marks overdue monthly subscriptions (> 50 days since last charge) as possibly_cancelled and excludes them from active totals', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch(
+      buildCardBatch('rec-cancelled-1', [
+        { id: 'gym-1', date: '2026-07-01', amount: -250, description: 'HOLMES PLACE' },
+        { id: 'gym-2', date: '2026-08-01', amount: -250, description: 'HOLMES PLACE' },
+        { id: 'gym-3', date: '2026-09-01', amount: -250, description: 'HOLMES PLACE' },
+        { id: 'gym-4', date: '2026-10-01', amount: -250, description: 'HOLMES PLACE' },
+        // Last charged 2026-10-01 -> 80 days before 2026-12-20 (> 50 days)
+      ]),
+    )
+
+    const result = backend.runQuery(listRecurringCharges, {
+      asOfDate: '2026-12-20',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      displayName: 'HOLMES PLACE',
+      cadence: 'monthly',
+      status: 'possibly_cancelled',
+    })
+    expect(result.summary).toEqual({
+      activeCount: 0,
+      monthlyTotalIls: 0,
+      annualTotalIls: 0,
+      priceIncreaseCount: 0,
+    })
+  })
+})

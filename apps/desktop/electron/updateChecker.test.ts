@@ -294,6 +294,54 @@ describe('checkGitHubReleaseUpdate', () => {
     expect(result.downloadUrl).toBeNull()
   })
 
+  it('picks .exe installer and disables OTA on win32', async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          tag_name: 'v0.2.0',
+          html_url: 'https://github.com/tomslutsky/tuck/releases/tag/v0.2.0',
+          assets: [
+            {
+              name: 'Tuck-0.2.0-arm64.dmg',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-arm64.dmg',
+            },
+            {
+              name: 'Tuck-Setup-0.2.0.exe',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-Setup-0.2.0.exe',
+            },
+            {
+              name: 'Tuck-0.2.0-arm64-mac.zip',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-arm64-mac.zip',
+            },
+            {
+              name: 'SHA256SUMS.txt',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/SHA256SUMS.txt',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    )
+
+    const result = await checkGitHubReleaseUpdate({
+      currentVersion: '0.1.0',
+      fetchFn,
+      now: fixedNow,
+      canInstallOta: true,
+      platform: 'win32',
+    })
+
+    expect(result.updateAvailable).toBe(true)
+    expect(result.downloadUrl).toBe(
+      'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-Setup-0.2.0.exe',
+    )
+    expect(result.canInstallOta).toBe(false)
+  })
+
   it('surfaces HTTP and network failures cleanly without throwing', async () => {
     const fetchHttpErr = vi
       .fn<typeof fetch>()
