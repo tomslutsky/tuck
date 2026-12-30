@@ -5,6 +5,7 @@ import {
   assistantProposalSchema,
   famfinBatchSchema,
   getFamfinBatchJsonSchema,
+  israeliCreditPointsProfileSchema,
   proposalResolutionSchema,
   rawIngestionPayloadSchema,
   rawIngestionProviderSchema,
@@ -88,6 +89,7 @@ import {
   persistPensionPayload,
   uploadMaslekaXmls,
 } from './pension.ts'
+import { parsePayslipPdf } from './payslipParser.ts'
 import {
   compareScenarios,
   deleteScenario,
@@ -110,6 +112,11 @@ import {
   removeDataSource,
 } from './sources.ts'
 import { computeSyncPlan } from './syncPlan.ts'
+import {
+  deleteTaxEarner,
+  listTaxEarners,
+  upsertTaxEarner,
+} from './taxEarners.ts'
 import {
   acknowledgeVisitDiff,
   getVisitDiff,
@@ -720,6 +727,54 @@ export const appRouter = router({
           .optional(),
       )
       .query(({ ctx, input }) => ctx.runQuery(simulateTax, input ?? {})),
+
+    listTaxEarners: endpoint.query(({ ctx }) => ctx.runQuery(listTaxEarners)),
+
+    upsertTaxEarner: endpoint
+      .input(
+        z.object({
+          id: z.string().min(1).optional(),
+          label: z.string().trim().min(1).max(80),
+          isPrimary: z.boolean().optional(),
+          annualGrossSalaryIls: z.number().min(0).max(100_000_000),
+          taxCreditPoints: z.number().min(0).max(30).optional(),
+          creditProfile: israeliCreditPointsProfileSchema.nullable().optional(),
+          pensionEmployeePct: z.number().min(0).max(25).optional(),
+          pensionEmployerPct: z.number().min(0).max(25).optional(),
+          hishtalmutEmployeePct: z.number().min(0).max(15).optional(),
+          hishtalmutEmployerPct: z.number().min(0).max(15).optional(),
+          ytdGrossIls: z.number().min(0).max(100_000_000).nullable().optional(),
+          lastPayslipMonth: z
+            .string()
+            .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+            .nullable()
+            .optional(),
+          taxYear: z.number().int().min(2020).max(2100).optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(upsertTaxEarner, input)),
+
+    deleteTaxEarner: endpoint
+      .input(z.object({ id: z.string().min(1) }))
+      .mutation(({ ctx, input }) => ctx.runMutation(deleteTaxEarner, input)),
+
+    parsePayslipPdf: endpoint
+      .input(
+        z.object({
+          base64Pdf: z.string().min(1).max(14_000_000),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        try {
+          return await parsePayslipPdf(input.base64Pdf)
+        } catch (err) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message:
+              err instanceof Error ? err.message : 'שגיאה בפענוח קובץ התלוש.',
+          })
+        }
+      }),
 
     getNetWealth: endpoint
       .input(

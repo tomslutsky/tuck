@@ -118,6 +118,13 @@ import {
   uploadMaslekaXmls,
 } from './pension.ts'
 import {
+  MAX_PAYSLIP_PDF_BYTES,
+  parsePayslipPdf,
+  parsePayslipText,
+  reverseHebrewPhrases,
+  reverseHebrewWords,
+} from './payslipParser.ts'
+import {
   compareScenarios,
   deleteScenario,
   listScenarios,
@@ -156,6 +163,12 @@ import {
   removeDataSource,
 } from './sources.ts'
 import { computeSyncPlan } from './syncPlan.ts'
+import {
+  computeTaxEarnerSummary,
+  deleteTaxEarner,
+  listTaxEarners,
+  upsertTaxEarner,
+} from './taxEarners.ts'
 import {
   acknowledgeVisitDiff,
   computeVisitDiffChanges,
@@ -286,6 +299,12 @@ import type {
   UploadMaslekaResult,
 } from './pension.ts'
 import type {
+  ParsedPayslipResult,
+  PayslipConfidence,
+  PayslipFieldKey,
+  PayslipVendor,
+} from './payslipParser.ts'
+import type {
   CashFloorProjectionDto,
   CompareScenariosInput,
   ProjectionMonthPointDto,
@@ -347,6 +366,12 @@ import type {
 } from './sources.ts'
 import type { ComputeSyncPlanInput } from './syncPlan.ts'
 import type {
+  DeleteTaxEarnerInput,
+  TaxEarnerDto,
+  TaxEarnerSummaryDto,
+  UpsertTaxEarnerInput,
+} from './taxEarners.ts'
+import type {
   AcknowledgeVisitDiffResult,
   VisitBaseline,
   VisitDiffChangeDto,
@@ -380,6 +405,7 @@ export {
   computeDedupKey,
   computeRawPayloadHash,
   computeSyncPlan,
+  computeTaxEarnerSummary,
   computeVisitDiffChanges,
   convertCurrency,
   convertToIls,
@@ -401,6 +427,7 @@ export {
   deleteManualAsset,
   deleteScenario,
   deleteSecretKey,
+  deleteTaxEarner,
   endpoint,
   ensureLegacyKeychainConnections,
   ensureLocalHousehold,
@@ -448,15 +475,19 @@ export {
   listRecurringCharges,
   listScenarios,
   listSecretAccounts,
+  listTaxEarners,
   listTrackedSymbols,
   listTransactions,
   listTransactionsPage,
   loadFxAndSymbolQuotes,
   MANUAL_ASSET_KINDS,
   MANUAL_ASSET_SIDES,
+  MAX_PAYSLIP_PDF_BYTES,
   manualAssetKindSchema,
   manualAssetSideSchema,
   matchBankCardSettlement,
+  parsePayslipPdf,
+  parsePayslipText,
   parseXlsxTable,
   persistBrokerageBatch,
   persistEquityBatch,
@@ -469,6 +500,8 @@ export {
   resolveFamFinDataDir,
   resolveFamFinDbPath,
   restoreDismissedRecurring,
+  reverseHebrewPhrases,
+  reverseHebrewWords,
   revisionSubscription,
   router,
   saveIbkrConnectionRow,
@@ -501,6 +534,7 @@ export {
   upsertManualAsset,
   upsertManualAssetInputSchema,
   upsertScenario,
+  upsertTaxEarner,
   validateBackupFile,
   visitBaselineSchema,
   visitScenarioBaselineSchema,
@@ -559,6 +593,7 @@ export type {
   DeleteIngestionBatchInput,
   DeleteIngestionBatchResult,
   DeleteManualAssetInput,
+  DeleteTaxEarnerInput,
   EndpointContext,
   EquityGrantTaxDto,
   EquityGrantTaxMethod,
@@ -597,6 +632,10 @@ export type {
   NetWealthBreakdownDto,
   NetWealthInput,
   OpenInstallmentDto,
+  ParsedPayslipResult,
+  PayslipConfidence,
+  PayslipFieldKey,
+  PayslipVendor,
   PensionAccountDto,
   PensionAccountTaxDto,
   PensionOverviewDto,
@@ -641,6 +680,8 @@ export type {
   SyncBoiRatesResult,
   SyncIbkrResult,
   SyncSymbolPricesResult,
+  TaxEarnerDto,
+  TaxEarnerSummaryDto,
   TransactionItemDto,
   TransactionPageCursor,
   TransactionPageResult,
@@ -658,6 +699,7 @@ export type {
   UpsertCashflowEarmarkInput,
   UpsertManualAssetInput,
   UpsertScenarioInput,
+  UpsertTaxEarnerInput,
   ValidateBackupFileResult,
   VisitBaseline,
   VisitDiffChangeDto,

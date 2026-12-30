@@ -36,6 +36,7 @@ import type {
   ScenarioDto,
   SetupHealthCheckDto,
   SimulateTaxInput,
+  TaxEarnerDto,
   TransactionItemDto,
   TransactionPageCursor,
   VisitDiffDto,
@@ -237,6 +238,7 @@ export const backendKeys = {
     ['backend', 'cardDiscrepancies', month ?? 'rolling'] as const,
   cashflowEarmarks: ['backend', 'cashflowEarmarks'] as const,
   planningProfile: ['backend', 'planningProfile'] as const,
+  taxEarners: ['backend', 'taxEarners'] as const,
   netWealth: (params?: NetWealthInput) =>
     ['backend', 'netWealth', params ?? {}] as const,
   simulateTax: (params?: SimulateTaxInput) =>
@@ -304,6 +306,8 @@ const DOMAIN_QUERY_KEYS: Record<
   ],
   planning: [
     ['backend', 'planningProfile'],
+    ['backend', 'taxEarners'],
+    ['backend', 'simulateTax'],
     ['backend', 'netWealth'],
     ['backend', 'scenarios'],
     ['backend', 'scenarioComparison'],
@@ -651,6 +655,35 @@ export function useSimulateTax(params?: SimulateTaxInput, enabled = true) {
     queryFn: () => trpc.planning.simulateTax.query(params),
     enabled,
     staleTime: Infinity,
+  })
+}
+
+export function useTaxEarners() {
+  return useQuery<Array<TaxEarnerDto>>({
+    queryKey: backendKeys.taxEarners,
+    queryFn: () => trpc.planning.listTaxEarners.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useUpsertTaxEarner() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.planning.upsertTaxEarner.mutate>[0],
+    ) => trpc.planning.upsertTaxEarner.mutate(input),
+  })
+}
+
+export function useDeleteTaxEarner() {
+  return useMutation({
+    mutationFn: (id: string) => trpc.planning.deleteTaxEarner.mutate({ id }),
+  })
+}
+
+export function useParsePayslipPdf() {
+  return useMutation({
+    mutationFn: (base64Pdf: string) =>
+      trpc.planning.parsePayslipPdf.mutate({ base64Pdf }),
   })
 }
 
