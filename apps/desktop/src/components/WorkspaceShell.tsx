@@ -1,21 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
-import {
-  ArrowLeftRight,
-  Award,
-  CalendarClock,
-  Landmark,
-  LayoutDashboard,
-  RefreshCw,
-  Repeat,
-  Scale,
-  Settings,
-  Shield,
-  Sparkles,
-  Tags,
-  TrendingUp,
-} from 'lucide-react'
+import { Search, Sparkles } from 'lucide-react'
 import { AssistantPanel } from '~/components/AssistantPanel'
+import { CommandPalette } from '~/components/CommandPalette'
 import { NavbarHealthIndicator } from '~/components/SetupHealthCheckCard'
 import { SyncStatus } from '~/components/SyncStatus'
 import { TuckLogo } from '~/components/TuckLogo'
@@ -46,6 +33,7 @@ import {
   OPEN_ASSISTANT_EVENT,
   type OpenAssistantEventDetail,
 } from '~/lib/assistantEvents'
+import { ALL_NAV_ITEMS, NAV_GROUPS } from '~/lib/navigation'
 import { cn } from '~/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -84,36 +72,6 @@ function useMacTrafficLightsInset() {
 const contentFrame =
   'mx-auto w-full min-w-0 max-w-6xl px-4 @lg/workspace:px-6 @4xl/workspace:px-8'
 
-const groups = [
-  {
-    label: 'יום־יום',
-    items: [
-      { to: '/', label: 'סקירה', icon: LayoutDashboard },
-      { to: '/cashflow', label: 'תזרים חודשי', icon: CalendarClock },
-      { to: '/transactions', label: 'תנועות', icon: ArrowLeftRight },
-      { to: '/recurring', label: 'מנויים וקבועים', icon: Repeat },
-      { to: '/accounts', label: 'חשבונות וכרטיסים', icon: Landmark },
-    ],
-  },
-  {
-    label: 'הון וחיסכון',
-    items: [
-      { to: '/investments', label: 'השקעות', icon: TrendingUp },
-      { to: '/equity', label: 'מניות עובדים', icon: Award },
-      { to: '/pension', label: 'פנסיה וגמל', icon: Shield },
-      { to: '/scenarios', label: 'השוואות', icon: Scale },
-    ],
-  },
-  {
-    label: 'ניהול',
-    items: [
-      { to: '/sources', label: 'מקורות וסנכרון', icon: RefreshCw },
-      { to: '/rules', label: 'כללי סיווג', icon: Tags },
-      { to: '/settings', label: 'הגדרות', icon: Settings },
-    ],
-  },
-] as const
-
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { pathname, activeMonth } = useRouterState({
     select: (s) => {
@@ -135,16 +93,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       ? '/sources'
       : pathname
   const pageLabel =
-    groups
-      .flatMap<{ to: string; label: string }>(({ items }) => [...items])
-      .find(({ to }) => to === current)?.label ?? 'Tuck'
+    ALL_NAV_ITEMS.find(({ to }) => to === current)?.label ?? 'Tuck'
   const reserveTrafficLights = useMacTrafficLightsInset()
+  const [commandOpen, setCommandOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [pendingPrompt, setPendingPrompt] = useState<{
     id: number
     text: string
   } | null>(null)
   const handleCloseAssistant = useCallback(() => setAssistantOpen(false), [])
+  const handleOpenAssistant = useCallback(() => setAssistantOpen(true), [])
   const handleConsumePendingPrompt = useCallback(() => {
     setPendingPrompt(null)
   }, [])
@@ -155,7 +113,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
+        e.preventDefault()
+        setCommandOpen((prev) => !prev)
+        return
+      }
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'j' || e.code === 'KeyJ')) {
         e.preventDefault()
         setAssistantOpen((prev) => !prev)
       }
@@ -198,7 +161,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         </SidebarHeader>
 
         <SidebarContent>
-          {groups.map((group) => (
+          {NAV_GROUPS.map((group) => (
             <SidebarGroup key={group.label}>
               <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
               <SidebarGroupContent>
@@ -249,6 +212,32 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 <TooltipTrigger
                   render={
                     <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="חיפוש מהיר (⌘K)"
+                      className="gap-1.5 text-muted-foreground hover:text-foreground"
+                      onClick={() => setCommandOpen(true)}
+                    />
+                  }
+                >
+                  <Search className="size-3.5" aria-hidden />
+                  <span className="hidden text-[0.8rem] leading-none sm:inline">
+                    חיפוש
+                  </span>
+                  <kbd
+                    dir="ltr"
+                    className="hidden rounded border border-border/80 bg-muted/60 px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground sm:inline-block"
+                  >
+                    ⌘K
+                  </kbd>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">חיפוש מהיר (⌘K)</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
                       variant={assistantOpen ? 'secondary' : 'ghost'}
                       size="sm"
                       className="gap-1.5"
@@ -275,6 +264,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           {children}
         </div>
       </SidebarInset>
+
+      <CommandPalette
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        onOpenAssistant={handleOpenAssistant}
+      />
 
       <AssistantPanel
         open={assistantOpen}

@@ -130,9 +130,19 @@ const RECONCILIATION_META: Record<
   failed: { label: 'שגיאה', variant: 'destructive' },
 }
 
-export function SourcesView() {
+export function SourcesView({
+  initialAddSourceOpen = false,
+}: {
+  initialAddSourceOpen?: boolean
+} = {}) {
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [addSourceOpen, setAddSourceOpen] = useState(false)
+  const [addSourceOpen, setAddSourceOpen] = useState(initialAddSourceOpen)
+
+  useEffect(() => {
+    if (initialAddSourceOpen) {
+      setAddSourceOpen(true)
+    }
+  }, [initialAddSourceOpen])
   const { configQuery } = useConnection()
   const { connections: bankConnections } = useConnectionStates()
   const { isRunning } = useSyncActivity()

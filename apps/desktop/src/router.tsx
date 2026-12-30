@@ -81,18 +81,23 @@ const transactionsRoute = createRoute({
     ...(typeof search.category === 'string'
       ? { category: search.category }
       : {}),
+    ...(typeof search.search === 'string' && search.search.trim()
+      ? { search: search.search }
+      : {}),
     ...(typeof search.fromCashflow === 'string' &&
     /^\d{4}-(0[1-9]|1[0-2])$/.test(search.fromCashflow)
       ? { fromCashflow: search.fromCashflow }
       : {}),
   }),
   component: function TransactionsRouteComponent() {
-    const { account, category, fromCashflow } = transactionsRoute.useSearch()
+    const { account, category, search, fromCashflow } =
+      transactionsRoute.useSearch()
     const navigate = useNavigate()
     return (
       <LedgerView
         initialAccountKey={account}
         initialCategory={category}
+        initialSearch={search}
         fromCashflowMonth={fromCashflow}
         onBackToCashflow={
           fromCashflow
@@ -172,7 +177,14 @@ const scenariosRoute = createRoute({
 const sourcesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sources',
-  component: SourcesView,
+  validateSearch: (search: Record<string, unknown>) =>
+    search.add === true || search.add === '1' || search.add === 'true'
+      ? { add: true as const }
+      : {},
+  component: function SourcesRouteComponent() {
+    const { add } = sourcesRoute.useSearch()
+    return <SourcesView initialAddSourceOpen={Boolean(add)} />
+  },
 })
 
 const providerRoute = createRoute({
