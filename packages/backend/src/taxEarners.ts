@@ -274,7 +274,7 @@ export const upsertTaxEarner = defineMutation(
       : undefined
 
     const id = existing?.id ?? input.id ?? crypto.randomUUID()
-    const label = input.label.trim() || 'מפרנס ראשי'
+    const label = input.label.trim() || 'אני'
     const annualGrossSalaryMinor = Math.max(
       0,
       toMinorUnits(input.annualGrossSalaryIls),

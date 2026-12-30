@@ -9,6 +9,7 @@ import {
   Award,
   Calculator,
   FileUp,
+  MoreHorizontal,
   Pencil,
   Plus,
   Radar,
@@ -21,6 +22,7 @@ import {
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { z } from 'zod'
 import { CreditPointsCalculatorDialog } from '~/components/CreditPointsCalculatorDialog'
+import { Disclosure } from '~/components/Disclosure'
 import { JobOfferCompareCard } from '~/components/JobOfferCompareCard'
 import { PageToolbar } from '~/components/PageToolbar'
 import { PayslipImportDialog } from '~/components/PayslipImportDialog'
@@ -60,6 +62,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '~/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '~/components/ui/dropdown-menu'
 import {
   Empty,
   EmptyContent,
@@ -186,6 +196,7 @@ export function TaxWorkspaceView() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [payslipOpen, setPayslipOpen] = useState(false)
   const [creditCalcOpen, setCreditCalcOpen] = useState(false)
+  const [simulatorOpen, setSimulatorOpen] = useState(false)
   const [editDialogState, setEditDialogState] = useState<{
     open: boolean
     earner: TaxEarnerDto | null
@@ -212,7 +223,7 @@ export function TaxWorkspaceView() {
     const target = activeEarner
     const saved = await upsertMutation.mutateAsync({
       id: target?.id,
-      label: target?.label ?? 'מפרנס ראשי',
+      label: target?.label ?? 'אני',
       isPrimary: target ? target.isPrimary : true,
       annualGrossSalaryIls: payload.annualGrossSalaryIls,
       taxCreditPoints:
@@ -254,7 +265,7 @@ export function TaxWorkspaceView() {
       })
     } else {
       const saved = await upsertMutation.mutateAsync({
-        label: 'מפרנס ראשי',
+        label: 'אני',
         isPrimary: true,
         annualGrossSalaryIls: 0,
         taxCreditPoints: res.totalPoints,
@@ -282,40 +293,113 @@ export function TaxWorkspaceView() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageToolbar>
-        <div className="flex flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight">מס ושכר</h1>
-          <p className="text-xs text-muted-foreground">
-            פירוק שכר ישראלי, רדאר מס יסף ו־RSU 102, ייבוא תלוש PDF מקומי
-            והשוואת הצעות
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="default"
-            size="sm"
-            onClick={() => setPayslipOpen(true)}
-          >
-            <FileUp data-icon="inline-start" />
-            ייבוא תלוש PDF
-          </Button>
+      <PageToolbar
+        context={
+          activeEarner ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {earners.length > 1 ? (
+                <ToggleGroup
+                  value={[activeEarner.id]}
+                  variant="outline"
+                  size="sm"
+                  spacing={0}
+                  onValueChange={(vals) => {
+                    const next = vals[0]
+                    if (next) setSelectedId(next)
+                  }}
+                >
+                  {earners.map((earner) => (
+                    <ToggleGroupItem key={earner.id} value={earner.id}>
+                      {earner.isPrimary ? (
+                        <UserCheck data-icon="inline-start" />
+                      ) : (
+                        <Users data-icon="inline-start" />
+                      )}
+                      <span>{earner.label}</span>
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              ) : (
+                <span className="text-sm font-medium">{activeEarner.label}</span>
+              )}
+              {activeEarner.lastPayslipMonth && (
+                <Badge variant="outline" className="text-[11px] tabular-nums">
+                  תלוש {activeEarner.lastPayslipMonth}
+                </Badge>
+              )}
+            </div>
+          ) : undefined
+        }
+      >
+        <Button
+          variant="default"
+          size="sm"
+          onClick={() => setPayslipOpen(true)}
+        >
+          <FileUp data-icon="inline-start" />
+          ייבוא תלוש PDF
+        </Button>
+        {activeEarner && (
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setCreditCalcOpen(true)}
+            onClick={() => setSimulatorOpen(true)}
           >
             <Calculator data-icon="inline-start" />
-            מחשבון נקודות זיכוי
+            סימולטור
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setEditDialogState({ open: true, earner: null })}
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="outline"
+                size="icon-sm"
+                aria-label="פעולות נוספות"
+              />
+            }
           >
-            <Plus data-icon="inline-start" />
-            הוספת מפרנס
-          </Button>
-        </div>
+            <MoreHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => setCreditCalcOpen(true)}>
+                <Calculator aria-hidden />
+                מחשבון נקודות זיכוי
+              </DropdownMenuItem>
+              {activeEarner && (
+                <DropdownMenuItem
+                  onClick={() =>
+                    setEditDialogState({ open: true, earner: activeEarner })
+                  }
+                >
+                  <Pencil aria-hidden />
+                  עריכת פרופיל
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onClick={() => setEditDialogState({ open: true, earner: null })}
+              >
+                <Plus aria-hidden />
+                {earners.length === 0 ? 'הוספת פרופיל' : 'הוספת בן/בת זוג'}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            {activeEarner && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => setDeleteTarget(activeEarner)}
+                  >
+                    <Trash2 aria-hidden />
+                    מחיקת פרופיל
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </PageToolbar>
 
       {earners.length === 0 ? (
@@ -327,8 +411,8 @@ export function TaxWorkspaceView() {
             <EmptyTitle>עדיין לא הוגדר פרופיל שכר ומס</EmptyTitle>
             <EmptyDescription>
               ייבאו תלוש שכר PDF (חילן, מלם, סינאל או מיכפל — פענוח מקומי בלבד
-              ללא שמירת הקובץ) או הזינו שכר חודשי כדי לראות פירוק נטו, רדאר מס
-              יסף וסימולטור RSU 102.
+              ללא שמירת הקובץ) או הזינו שכר חודשי כדי לראות פירוק נטו, תקרות מס
+              והמלצות RSU 102.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent className="flex flex-wrap justify-center gap-2">
@@ -348,105 +432,77 @@ export function TaxWorkspaceView() {
       ) : (
         activeEarner && (
           <>
-            {/* Earner Switcher */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <ToggleGroup
-                  value={[activeEarner.id]}
-                  variant="outline"
-                  spacing={0}
-                  onValueChange={(vals) => {
-                    const next = vals[0]
-                    if (next) setSelectedId(next)
-                  }}
-                >
-                  {earners.map((earner) => (
-                    <ToggleGroupItem key={earner.id} value={earner.id}>
-                      {earner.isPrimary ? (
-                        <UserCheck data-icon="inline-start" />
-                      ) : (
-                        <Users data-icon="inline-start" />
-                      )}
-                      <span>{earner.label}</span>
-                      <Badge variant="secondary" className="ms-1 tabular-nums">
-                        {formatWholeCurrency(earner.summary.monthlyGrossIls)}
-                      </Badge>
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-                {activeEarner.lastPayslipMonth && (
-                  <Badge variant="outline">
-                    תלוש אחרון: {activeEarner.lastPayslipMonth}
-                  </Badge>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setEditDialogState({ open: true, earner: activeEarner })
-                  }
-                >
-                  <Pencil data-icon="inline-start" />
-                  עריכת פרופיל
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setDeleteTarget(activeEarner)}
-                >
-                  <Trash2 data-icon="inline-start" />
-                  מחיקה
-                </Button>
-              </div>
-            </div>
-
-            {/* Section 1: Salary Breakdown KPIs + Visual Breakdown */}
+            {/* Section 1: Facts — Salary & Tax Breakdown */}
             <SalaryBreakdownSection earner={activeEarner} />
 
-            {/* Section 2: Smart Tax Radar */}
+            {/* Section 2: Recommendations & Thresholds */}
             <SmartTaxRadarSection
               earner={activeEarner}
               vestedGrants={vestedGrants}
             />
 
-            {/* Section 3: Simulator & Job Offer Comparison Tabs */}
-            <Tabs defaultValue="event-sim">
-              <TabsList>
-                <TabsTrigger value="event-sim">
-                  בונוס / העלאה / מכירת RSU 102
-                </TabsTrigger>
-                <TabsTrigger value="offer-compare">
-                  השוואת 2 הצעות שכר
-                </TabsTrigger>
-              </TabsList>
+            {/* Simulator Dialog (opened on demand) */}
+            <Dialog open={simulatorOpen} onOpenChange={setSimulatorOpen}>
+              <DialogContent className="flex max-h-[88vh] flex-col gap-4 overflow-hidden sm:max-w-3xl">
+                <DialogHeader className="pe-8">
+                  <DialogTitle className="flex items-center gap-2">
+                    <Calculator />
+                    סימולטור מס והשוואת הצעות
+                  </DialogTitle>
+                  <DialogDescription>
+                    הדמיית בונוס, העלאה, מכירת RSU 102 או השוואת שתי הצעות שכר
+                    על בסיס פרופיל המס של {activeEarner.label}.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="flex flex-1 flex-col gap-4 overflow-y-auto pe-1">
+                  <Tabs defaultValue="event-sim">
+                    <TabsList>
+                      <TabsTrigger value="event-sim">
+                        בונוס / העלאה / RSU 102
+                      </TabsTrigger>
+                      <TabsTrigger value="offer-compare">
+                        השוואת 2 הצעות שכר
+                      </TabsTrigger>
+                    </TabsList>
 
-              <TabsContent value="event-sim" className="pt-2">
-                <TaxEventSimulatorCard
-                  earner={activeEarner}
-                  vestedGrants={vestedGrants}
-                />
-              </TabsContent>
+                    <TabsContent value="event-sim" className="pt-2">
+                      <TaxEventSimulatorCard
+                        earner={activeEarner}
+                        vestedGrants={vestedGrants}
+                      />
+                    </TabsContent>
 
-              <TabsContent value="offer-compare" className="pt-2">
-                <JobOfferCompareCard
-                  key={activeEarner.id}
-                  defaultMonthlyGross={activeEarner.summary.monthlyGrossIls}
-                  defaultPensionEmployeePct={activeEarner.pensionEmployeePct}
-                  defaultPensionEmployerPct={activeEarner.pensionEmployerPct}
-                  defaultHishtalmutEmployeePct={
-                    activeEarner.hishtalmutEmployeePct
-                  }
-                  defaultHishtalmutEmployerPct={
-                    activeEarner.hishtalmutEmployerPct
-                  }
-                  creditPoints={activeEarner.taxCreditPoints}
-                  taxYear={activeEarner.taxYear}
-                />
-              </TabsContent>
-            </Tabs>
+                    <TabsContent value="offer-compare" className="pt-2">
+                      <JobOfferCompareCard
+                        key={activeEarner.id}
+                        defaultMonthlyGross={
+                          activeEarner.summary.monthlyGrossIls
+                        }
+                        defaultPensionEmployeePct={
+                          activeEarner.pensionEmployeePct
+                        }
+                        defaultPensionEmployerPct={
+                          activeEarner.pensionEmployerPct
+                        }
+                        defaultHishtalmutEmployeePct={
+                          activeEarner.hishtalmutEmployeePct
+                        }
+                        defaultHishtalmutEmployerPct={
+                          activeEarner.hishtalmutEmployerPct
+                        }
+                        creditPoints={activeEarner.taxCreditPoints}
+                        taxYear={activeEarner.taxYear}
+                      />
+                    </TabsContent>
+                  </Tabs>
+                </div>
+                <DialogFooter>
+                  <DialogClose
+                    render={<Button variant="outline">סגירה</Button>}
+                  />
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </>
         )
       )}
@@ -542,8 +598,8 @@ function SalaryBreakdownSection({ earner }: { earner: TaxEarnerDto }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Top 4 KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Top 3 KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card size="sm">
           <CardHeader>
             <CardDescription>נטו חודשי משוער לבנק</CardDescription>
@@ -576,124 +632,80 @@ function SalaryBreakdownSection({ earner }: { earner: TaxEarnerDto }) {
 
         <Card size="sm">
           <CardHeader>
-            <CardDescription>חיסכון סוציאלי חודשי (פנסיה + קה״ש)</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">
-              {formatWholeCurrency(summary.monthlySocialSavingsIls)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground tabular-nums">
-            עובד {formatWholeCurrency(monthlyEmpSocial)} + מעסיק{' '}
-            {formatWholeCurrency(monthlyErSocial)} (
-            {formatWholeCurrency(summary.annualSocialSavingsIls)}/שנה)
-          </CardContent>
-        </Card>
-
-        <Card size="sm">
-          <CardHeader>
             <CardDescription>שווי חבילת שכר כוללת</CardDescription>
             <CardTitle className="text-2xl tabular-nums">
               {formatWholeCurrency(summary.totalCompensationMonthlyIls)}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground tabular-nums">
-            {formatWholeCurrency(summary.totalCompensationAnnualIls)}/שנה (ברוטו
-            + הפקדות מעסיק)
+            כולל {formatWholeCurrency(summary.monthlySocialSavingsIls)}/חודש
+            פנסיה וקה״ש ({formatWholeCurrency(summary.totalCompensationAnnualIls)}
+            /שנה)
           </CardContent>
         </Card>
       </div>
 
-      {/* Where every shekel goes */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>לאן הולך כל שקל (חודשי)</CardTitle>
-            <CardDescription>
-              פירוק חבילת השכר החודשית — נטו לבנק, מיסים והפרשות פנסיה/קה״ש
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <ChartContainer config={packageChartConfig} className="h-36 w-full">
-              <BarChart
-                data={chartData}
-                layout="vertical"
-                margin={{ top: 8, right: 12, left: 12, bottom: 0 }}
-              >
-                <CartesianGrid horizontal={false} />
-                <XAxis
-                  type="number"
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(v: number) => `₪${Math.round(v / 1000)}k`}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="row"
-                  hide
-                />
-                <ChartTooltip content={<ChartTooltipContent />} />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar
-                  dataKey="netTakeHome"
-                  stackId="a"
-                  fill="var(--color-netTakeHome)"
-                  radius={[0, 4, 4, 0]}
-                />
-                <Bar
-                  dataKey="incomeTax"
-                  stackId="a"
-                  fill="var(--color-incomeTax)"
-                />
-                <Bar
-                  dataKey="niHealth"
-                  stackId="a"
-                  fill="var(--color-niHealth)"
-                />
-                <Bar
-                  dataKey="employeeSocial"
-                  stackId="a"
-                  fill="var(--color-employeeSocial)"
-                />
-                <Bar
-                  dataKey="employerSocial"
-                  stackId="a"
-                  fill="var(--color-employerSocial)"
-                  radius={[4, 0, 0, 4]}
-                />
-              </BarChart>
-            </ChartContainer>
+      {/* Single calm breakdown card + collapsible brackets */}
+      <Card>
+        <CardHeader>
+          <CardTitle>לאן הולך כל שקל (חודשי)</CardTitle>
+          <CardDescription>
+            נטו לבנק, מס הכנסה ({formatWholeCurrency(monthlyIncomeTax)}), ביטוח
+            לאומי ובריאות ({formatWholeCurrency(monthlyNiHealth)}) והפרשות
+            פנסיה וקה״ש ({formatWholeCurrency(summary.monthlySocialSavingsIls)})
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <ChartContainer config={packageChartConfig} className="h-32 w-full">
+            <BarChart
+              data={chartData}
+              layout="vertical"
+              margin={{ top: 8, right: 12, left: 12, bottom: 0 }}
+            >
+              <CartesianGrid horizontal={false} />
+              <XAxis
+                type="number"
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(v: number) => `₪${Math.round(v / 1000)}k`}
+              />
+              <YAxis type="category" dataKey="row" hide />
+              <ChartTooltip content={<ChartTooltipContent />} />
+              <ChartLegend content={<ChartLegendContent />} />
+              <Bar
+                dataKey="netTakeHome"
+                stackId="a"
+                fill="var(--color-netTakeHome)"
+                radius={[0, 4, 4, 0]}
+              />
+              <Bar
+                dataKey="incomeTax"
+                stackId="a"
+                fill="var(--color-incomeTax)"
+              />
+              <Bar
+                dataKey="niHealth"
+                stackId="a"
+                fill="var(--color-niHealth)"
+              />
+              <Bar
+                dataKey="employeeSocial"
+                stackId="a"
+                fill="var(--color-employeeSocial)"
+              />
+              <Bar
+                dataKey="employerSocial"
+                stackId="a"
+                fill="var(--color-employerSocial)"
+                radius={[4, 0, 0, 4]}
+              />
+            </BarChart>
+          </ChartContainer>
 
-            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
-              <div className="rounded-md border p-2.5">
-                <div className="text-muted-foreground">מס הכנסה (חודשי)</div>
-                <div className="font-semibold tabular-nums">
-                  {formatWholeCurrency(monthlyIncomeTax)}
-                </div>
-              </div>
-              <div className="rounded-md border p-2.5">
-                <div className="text-muted-foreground">ביטוח לאומי ובריאות</div>
-                <div className="font-semibold tabular-nums">
-                  {formatWholeCurrency(monthlyNiHealth)}
-                </div>
-              </div>
-              <div className="rounded-md border p-2.5">
-                <div className="text-muted-foreground">הטבת נק׳ זיכוי</div>
-                <div className="font-semibold tabular-nums">
-                  {formatWholeCurrency(tax.creditPointsDeductionIls / 12)}/חודש
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>פירוט מדרגות מס הכנסה ({tax.taxYear})</CardTitle>
-            <CardDescription>
-              חישוב שנתי פרוגרסיבי על בסיס ברוטו{' '}
-              {formatWholeCurrency(tax.annualGrossIls)}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+          <Disclosure
+            compact
+            title={`פירוט מדרגות מס הכנסה (${tax.taxYear}) · הטבת נק׳ זיכוי ${formatWholeCurrency(tax.creditPointsDeductionIls / 12)}/חודש`}
+          >
             <Table>
               <TableHeader>
                 <TableRow>
@@ -742,9 +754,9 @@ function SalaryBreakdownSection({ earner }: { earner: TaxEarnerDto }) {
                 )}
               </TableBody>
             </Table>
-          </CardContent>
-        </Card>
-      </div>
+          </Disclosure>
+        </CardContent>
+      </Card>
     </div>
   )
 }
@@ -1050,7 +1062,20 @@ function TaxEventSimulatorCard({
                 }}
               >
                 <SelectTrigger id="sim-grant-prefill">
-                  <SelectValue />
+                  <SelectValue>
+                    {(val) =>
+                      val === 'custom'
+                        ? 'הזנה ידנית'
+                        : val === 'all'
+                          ? `כל המענקים הבשלים (${vestedGrants.length})`
+                          : (() => {
+                              const g = vestedGrants.find((x) => x.id === val)
+                              return g
+                                ? `${g.employerSymbol} · ${g.grantId}`
+                                : 'הזנה ידנית'
+                            })()
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
@@ -1207,7 +1232,7 @@ function TaxEarnerEditForm({
 
   const form = useForm({
     defaultValues: {
-      label: earner?.label ?? (isFirst ? 'מפרנס ראשי' : 'בן/בת זוג'),
+      label: earner?.label ?? (isFirst ? 'אני' : 'בן/בת זוג'),
       isPrimary: earner?.isPrimary ?? isFirst,
       monthlyGrossIls: earner
         ? String(Math.round(earner.annualGrossSalaryIls / 12))
@@ -1412,7 +1437,7 @@ function TaxEarnerEditForm({
           {(field) => (
             <Field orientation="horizontal">
               <div className="flex flex-1 flex-col gap-0.5">
-                <FieldLabel htmlFor="te-primary">מפרנס ראשי</FieldLabel>
+                <FieldLabel htmlFor="te-primary">פרופיל ראשי לחישובי הון נקי</FieldLabel>
                 <FieldDescription>
                   מסתנכרן עם חישובי מס הון נקי (סעיף 102) וסימולטור ה־MCP
                 </FieldDescription>

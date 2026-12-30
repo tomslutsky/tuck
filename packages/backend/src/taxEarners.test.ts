@@ -180,7 +180,7 @@ describe('taxEarners & migration 0015', () => {
       const earners = backend.runQuery(listTaxEarners)
       expect(earners).toHaveLength(1)
       expect(earners[0]?.isPrimary).toBe(true)
-      expect(earners[0]?.label).toBe('מפרנס ראשי')
+      expect(earners[0]?.label).toBe('אני')
       expect(earners[0]?.annualGrossSalaryIls).toBe(420_000)
       expect(earners[0]?.taxCreditPoints).toBe(3.75)
       expect(earners[0]?.taxYear).toBe(2026)

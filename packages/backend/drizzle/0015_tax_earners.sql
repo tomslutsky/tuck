@@ -1,7 +1,7 @@
 CREATE TABLE `tax_earners` (
 	`id` text PRIMARY KEY NOT NULL,
 	`household_id` text NOT NULL,
-	`label` text DEFAULT 'מפרנס ראשי' NOT NULL,
+	`label` text DEFAULT 'אני' NOT NULL,
 	`is_primary` integer DEFAULT false NOT NULL,
 	`annual_gross_salary_minor` integer DEFAULT 0 NOT NULL,
 	`tax_credit_points` real DEFAULT 2.25 NOT NULL,
@@ -34,7 +34,7 @@ INSERT INTO `tax_earners` (
 SELECT
 	'primary-' || `household_id`,
 	`household_id`,
-	'מפרנס ראשי',
+	'אני',
 	1,
 	`annual_gross_salary_minor`,
 	COALESCE(`tax_credit_points`, 2.25),
