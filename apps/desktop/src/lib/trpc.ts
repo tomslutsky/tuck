@@ -470,6 +470,22 @@ export function useRecurringCharges() {
   })
 }
 
+export function useSetRecurringOverride() {
+  return useMutation({
+    mutationFn: (input: {
+      merchantKey: string
+      kindOverride?: 'subscription' | 'fixed_bill' | null
+      dismissed?: boolean
+    }) => trpc.ledger.setRecurringOverride.mutate(input),
+  })
+}
+
+export function useRestoreDismissedRecurring() {
+  return useMutation({
+    mutationFn: () => trpc.ledger.restoreDismissedRecurring.mutate(),
+  })
+}
+
 export function usePortfolioOverview() {
   return useQuery<PortfolioOverviewData>({
     queryKey: backendKeys.portfolio,

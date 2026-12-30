@@ -91,7 +91,11 @@ import {
 } from './projections.ts'
 import { applyProposal, undoProposal } from './proposals.ts'
 import { ingestRawBankPayload } from './reconciliation.ts'
-import { listRecurringCharges } from './recurring.ts'
+import {
+  listRecurringCharges,
+  restoreDismissedRecurring,
+  setRecurringOverride,
+} from './recurring.ts'
 import { parseXlsxTable } from './schwabXlsx.ts'
 import { endpoint, revisionSubscription, router } from './server.ts'
 import {
@@ -221,12 +225,29 @@ export const appRouter = router({
               .string()
               .regex(/^\d{4}-\d{2}-\d{2}$/)
               .optional(),
+            includeDismissed: z.boolean().optional(),
           })
           .optional(),
       )
       .query(({ ctx, input }) =>
         ctx.runQuery(listRecurringCharges, input ?? {}),
       ),
+
+    setRecurringOverride: endpoint
+      .input(
+        z.object({
+          merchantKey: z.string().min(1).max(200),
+          kindOverride: z.enum(['subscription', 'fixed_bill']).nullable().optional(),
+          dismissed: z.boolean().optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.runMutation(setRecurringOverride, input),
+      ),
+
+    restoreDismissedRecurring: endpoint.mutation(({ ctx }) =>
+      ctx.runMutation(restoreDismissedRecurring),
+    ),
 
     updateTransactionHousehold: endpoint
       .input(

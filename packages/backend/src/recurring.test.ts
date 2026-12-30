@@ -268,6 +268,7 @@ describe('Recurring charges & subscriptions detection', () => {
       fixedBillsMonthlyIls: 0,
       annualTotalIls: 0,
       priceIncreaseCount: 0,
+      dismissedCount: 0,
     })
   })
 
@@ -393,5 +394,63 @@ describe('Recurring charges & subscriptions detection', () => {
       cadence: 'monthly',
       priceIncreased: false,
     })
+  })
+
+  it('persists recurring kind overrides and dismissals in SQLite and restores dismissed items', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch(
+      buildCardBatch('rec-overrides-1', [
+        { id: 'sp-1', date: '2026-09-10', amount: -29.9, description: 'SPOTIFY AB' },
+        { id: 'sp-2', date: '2026-10-10', amount: -29.9, description: 'SPOTIFY AB' },
+        { id: 'sp-3', date: '2026-11-10', amount: -29.9, description: 'SPOTIFY AB' },
+        { id: 'sp-4', date: '2026-12-10', amount: -29.9, description: 'SPOTIFY AB' },
+        { id: 'nf-1', date: '2026-09-12', amount: -55, description: 'NETFLIX.COM' },
+        { id: 'nf-2', date: '2026-10-12', amount: -55, description: 'NETFLIX.COM' },
+        { id: 'nf-3', date: '2026-11-12', amount: -55, description: 'NETFLIX.COM' },
+        { id: 'nf-4', date: '2026-12-12', amount: -55, description: 'NETFLIX.COM' },
+      ]),
+    )
+
+    const initial = await caller.ledger.listRecurring({ asOfDate: '2026-12-20' })
+    expect(initial.items).toHaveLength(2)
+    const spotifyKey = initial.items.find((i) => i.displayName === 'SPOTIFY AB')!.merchantKey
+    const netflixKey = initial.items.find((i) => i.displayName === 'NETFLIX.COM')!.merchantKey
+
+    // Override Spotify to fixed_bill and dismiss Netflix
+    await caller.ledger.setRecurringOverride({
+      merchantKey: spotifyKey,
+      kindOverride: 'fixed_bill',
+    })
+    await caller.ledger.setRecurringOverride({
+      merchantKey: netflixKey,
+      dismissed: true,
+    })
+
+    const afterOverride = await caller.ledger.listRecurring({ asOfDate: '2026-12-20' })
+    expect(afterOverride.items).toHaveLength(1)
+    expect(afterOverride.items[0]).toMatchObject({
+      displayName: 'SPOTIFY AB',
+      kind: 'fixed_bill',
+    })
+    expect(afterOverride.summary).toMatchObject({
+      activeCount: 1,
+      subscriptionCount: 0,
+      fixedBillCount: 1,
+      dismissedCount: 1,
+    })
+
+    // Restore dismissed items
+    const restored = await caller.ledger.restoreDismissedRecurring()
+    expect(restored.restoredCount).toBe(1)
+
+    const afterRestore = await caller.ledger.listRecurring({ asOfDate: '2026-12-20' })
+    expect(afterRestore.items).toHaveLength(2)
+    expect(afterRestore.summary.dismissedCount).toBe(0)
+    // Kind override on Spotify should still be preserved
+    expect(
+      afterRestore.items.find((i) => i.displayName === 'SPOTIFY AB')?.kind,
+    ).toBe('fixed_bill')
   })
 })

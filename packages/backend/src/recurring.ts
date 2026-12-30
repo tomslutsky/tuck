@@ -3,8 +3,8 @@ import { and, eq, gte, lt } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
 import { convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
 import { fromMinorUnits } from './money.ts'
-import { normalizedTransactions } from './schema.ts'
-import { defineQuery } from './server.ts'
+import { normalizedTransactions, recurringOverrides } from './schema.ts'
+import { defineMutation, defineQuery } from './server.ts'
 import type { RawIngestionProvider } from '@famfin/shared'
 
 export type RecurringCadence = 'monthly' | 'bimonthly' | 'annual'
@@ -48,6 +48,7 @@ export interface RecurringChargesSummaryDto {
   fixedBillsMonthlyIls: number
   annualTotalIls: number
   priceIncreaseCount: number
+  dismissedCount: number
 }
 
 export interface RecurringChargesResultDto {
@@ -57,6 +58,13 @@ export interface RecurringChargesResultDto {
 
 export interface ListRecurringChargesInput {
   asOfDate?: string
+  includeDismissed?: boolean
+}
+
+export interface SetRecurringOverrideInput {
+  merchantKey: string
+  kindOverride?: RecurringChargeKind | null
+  dismissed?: boolean
 }
 
 const LOOKBACK_MONTHS = 14
@@ -334,7 +342,18 @@ export const listRecurringCharges = defineQuery(
       }
     }
 
+    const overrideRows = ctx.db
+      .select()
+      .from(recurringOverrides)
+      .where(eq(recurringOverrides.householdId, ctx.householdId))
+      .all()
+
+    const overridesByMerchant = new Map(
+      overrideRows.map((row) => [row.merchantKey, row]),
+    )
+
     const items: Array<RecurringChargeDto> = []
+    let dismissedCount = 0
 
     for (const [merchantKey, byDay] of byMerchant) {
       if (byDay.size < 2) continue
@@ -350,6 +369,12 @@ export const listRecurringCharges = defineQuery(
 
       const cadence = detectCadence(chargesAsc, isKnownFixedBill)
       if (!cadence) continue
+
+      const override = overridesByMerchant.get(merchantKey)
+      if (override?.dismissed) {
+        dismissedCount += 1
+        if (!input?.includeDismissed) continue
+      }
 
       const latestAmountIls = round2(latest.amountIls)
 
@@ -418,12 +443,17 @@ export const listRecurringCharges = defineQuery(
         }
       }
 
-      const kind = classifyRecurringKind(
+      const autoKind = classifyRecurringKind(
         merchantKey,
         latest.description,
         latest.category,
         cadence,
       )
+      const kind: RecurringChargeKind =
+        override?.kindOverride === 'subscription' ||
+        override?.kindOverride === 'fixed_bill'
+          ? override.kindOverride
+          : autoKind
 
       const daysSinceLast = diffDays(latest.date, asOfDate)
       const status: RecurringChargeStatus =
@@ -502,8 +532,126 @@ export const listRecurringCharges = defineQuery(
       ),
       priceIncreaseCount: activeItems.filter((item) => item.priceIncreased)
         .length,
+      dismissedCount,
     }
 
     return { summary, items }
   },
 )
+
+export const setRecurringOverride = defineMutation(
+  (ctx, input: SetRecurringOverrideInput) => {
+    const merchantKey = input.merchantKey.trim()
+    if (!merchantKey) {
+      throw new Error('merchantKey is required')
+    }
+    const existing = ctx.db
+      .select()
+      .from(recurringOverrides)
+      .where(
+        and(
+          eq(recurringOverrides.householdId, ctx.householdId),
+          eq(recurringOverrides.merchantKey, merchantKey),
+        ),
+      )
+      .get()
+
+    const nextKindOverride =
+      input.kindOverride !== undefined
+        ? input.kindOverride
+        : (existing?.kindOverride ?? null)
+    const nextDismissed =
+      input.dismissed !== undefined
+        ? input.dismissed
+        : (existing?.dismissed ?? false)
+    const now = Date.now()
+
+    if (nextKindOverride === null && !nextDismissed) {
+      if (existing) {
+        ctx.db
+          .delete(recurringOverrides)
+          .where(
+            and(
+              eq(recurringOverrides.householdId, ctx.householdId),
+              eq(recurringOverrides.merchantKey, merchantKey),
+            ),
+          )
+          .run()
+      }
+      return {
+        merchantKey,
+        kindOverride: null,
+        dismissed: false,
+      }
+    }
+
+    ctx.db
+      .insert(recurringOverrides)
+      .values({
+        householdId: ctx.householdId,
+        merchantKey,
+        kindOverride: nextKindOverride,
+        dismissed: nextDismissed,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [
+          recurringOverrides.householdId,
+          recurringOverrides.merchantKey,
+        ],
+        set: {
+          kindOverride: nextKindOverride,
+          dismissed: nextDismissed,
+          updatedAt: now,
+        },
+      })
+      .run()
+
+    return {
+      merchantKey,
+      kindOverride: nextKindOverride,
+      dismissed: nextDismissed,
+    }
+  },
+)
+
+export const restoreDismissedRecurring = defineMutation((ctx) => {
+  const rows = ctx.db
+    .select()
+    .from(recurringOverrides)
+    .where(
+      and(
+        eq(recurringOverrides.householdId, ctx.householdId),
+        eq(recurringOverrides.dismissed, true),
+      ),
+    )
+    .all()
+
+  const now = Date.now()
+  for (const row of rows) {
+    if (row.kindOverride === null) {
+      ctx.db
+        .delete(recurringOverrides)
+        .where(
+          and(
+            eq(recurringOverrides.householdId, ctx.householdId),
+            eq(recurringOverrides.merchantKey, row.merchantKey),
+          ),
+        )
+        .run()
+    } else {
+      ctx.db
+        .update(recurringOverrides)
+        .set({ dismissed: false, updatedAt: now })
+        .where(
+          and(
+            eq(recurringOverrides.householdId, ctx.householdId),
+            eq(recurringOverrides.merchantKey, row.merchantKey),
+          ),
+        )
+        .run()
+    }
+  }
+
+  return { restoredCount: rows.length }
+})

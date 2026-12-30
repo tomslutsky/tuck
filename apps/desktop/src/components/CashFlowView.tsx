@@ -1,6 +1,7 @@
 import { PageToolbar } from '~/components/PageToolbar'
 import { CardDiscrepancyAlert } from './CardDiscrepancyAlert'
 import { Disclosure } from './Disclosure'
+import { MonthlyReviewDialog } from './MonthlyReviewDialog'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { cn } from 'cn'
@@ -10,6 +11,7 @@ import { Link } from '@tanstack/react-router'
 import {
   ChevronLeft,
   ChevronRight,
+  FileBarChart2,
   Pause,
   Play,
   Plus,
@@ -957,6 +959,7 @@ export function CashFlowView({
   const { data: cf, isError: flowError } = useMonthlyCashFlow(monthKey)
   const setEarmarkOverride = useSetEarmarkMonthOverride()
   const [expanded, setExpanded] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
   const { data: accounts, isError: accountError } = useAccounts()
   if (flowError || accountError) return <p role="alert">טעינת התזרים נכשלה</p>
   const checking = accounts?.filter(
@@ -1065,6 +1068,14 @@ export function CashFlowView({
           </div>
         }
       >
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setReviewOpen(true)}
+        >
+          <FileBarChart2 data-icon="inline-start" />
+          סיכום חודש
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -1304,7 +1315,34 @@ export function CashFlowView({
       </section>
       <section className="flex flex-col gap-3 rounded-xl border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">הוצאות לפי קטגוריה</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-semibold">הוצאות לפי קטגוריה</h2>
+            {(() => {
+              const budgeted = cf.categories.filter(
+                (c) => c.target !== null && c.target > 0,
+              )
+              if (budgeted.length === 0) return null
+              const overCount = budgeted.filter(
+                (c) => c.amount > c.target!,
+              ).length
+              return (
+                <Badge
+                  variant={overCount > 0 ? 'outline' : 'secondary'}
+                  className={cn(
+                    'gap-1 text-[11px] tabular-nums',
+                    overCount > 0 &&
+                      'border-destructive/40 bg-destructive/10 text-destructive',
+                  )}
+                >
+                  <Target className="size-3" />
+                  <span>
+                    {budgeted.length} תקציבים
+                    {overCount > 0 ? ` · ${overCount} בחריגה` : ''}
+                  </span>
+                </Badge>
+              )
+            })()}
+          </div>
           {cf.spending.uncategorizedCount > 0 && (
             <Link
               to="/transactions"
@@ -1343,9 +1381,43 @@ export function CashFlowView({
                 >
                   {cat.category}
                   {(cat.target !== null || reference > 0) && (
-                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                      {cat.target !== null ? 'יעד' : 'ממוצע'}{' '}
-                      <bdi dir="ltr">{formatWholeCurrency(reference)}</bdi>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-normal text-muted-foreground">
+                      <span>
+                        {cat.target !== null ? 'יעד' : 'ממוצע'}{' '}
+                        <bdi dir="ltr">{formatWholeCurrency(reference)}</bdi>
+                      </span>
+                      {cat.target !== null &&
+                        cat.target > 0 &&
+                        (() => {
+                          const pct = Math.round(
+                            (cat.amount / cat.target) * 100,
+                          )
+                          if (cat.amount > cat.target) {
+                            return (
+                              <Badge
+                                variant="outline"
+                                className="h-4 border-destructive/40 bg-destructive/10 px-1.5 text-[10px] text-destructive"
+                              >
+                                חריגה ({pct}%)
+                              </Badge>
+                            )
+                          }
+                          if (
+                            cf.isCurrentMonth &&
+                            pct >= 50 &&
+                            pct >= cf.monthProgressPct + 15
+                          ) {
+                            return (
+                              <Badge
+                                variant="outline"
+                                className="h-4 border-amber-500/40 bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-300"
+                              >
+                                מעל הקצב ({pct}%)
+                              </Badge>
+                            )
+                          }
+                          return null
+                        })()}
                     </span>
                   )}
                   {cat.oneOffAmount > 0 && (
@@ -1557,6 +1629,14 @@ export function CashFlowView({
       )}
 
       {/* Sheets & Dialogs */}
+      {reviewOpen && (
+        <MonthlyReviewDialog
+          open={reviewOpen}
+          onOpenChange={setReviewOpen}
+          cf={cf}
+        />
+      )}
+
       {settingsOpen && (
         <CashflowSettingsSheet
           open={settingsOpen}

@@ -743,3 +743,23 @@ export const visitSnapshots = sqliteTable(
     uniqueIndex('uidx_visit_snapshots_household').on(table.householdId),
   ],
 )
+
+export const recurringOverrides = sqliteTable(
+  'recurring_overrides',
+  {
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    merchantKey: text('merchant_key').notNull(),
+    /** Optional user override: 'subscription' | 'fixed_bill' */
+    kindOverride: text('kind_override'),
+    /** When true, excluded from recurring list & totals. */
+    dismissed: integer('dismissed', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.householdId, table.merchantKey] }),
+  ],
+)

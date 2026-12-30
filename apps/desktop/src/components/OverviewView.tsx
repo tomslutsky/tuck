@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { isCardAccount, normalizeProviderCurrency } from '@famfin/shared'
-import { ArrowLeft, ChevronDown, ChevronLeft, CircleAlert } from 'lucide-react'
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronLeft,
+  CircleAlert,
+  Target,
+} from 'lucide-react'
 import { Cell, Pie, PieChart } from 'recharts'
 import {
   Collapsible,
@@ -9,7 +15,9 @@ import {
   CollapsibleTrigger,
 } from './ui/collapsible'
 import { Alert, AlertDescription, AlertTitle } from './ui/alert'
+import { Badge } from './ui/badge'
 import { Button } from './ui/button'
+import { Progress } from './ui/progress'
 import { ChartContainer, ChartStyle } from './ui/chart'
 import type { ChartConfig } from './ui/chart'
 import { Skeleton } from './ui/skeleton'
@@ -745,6 +753,102 @@ export function OverviewView() {
           <ChevronLeft className="col-start-2 row-start-1 size-4 text-muted-foreground group-hover:text-foreground @2xl/page:col-start-4" />
         </Link>
       )}
+      {accounts.length > 0 &&
+        (() => {
+          const budgeted = cf.categories
+            .filter((c) => c.target !== null && c.target > 0)
+            .map((c) => ({
+              category: c.category,
+              amount: c.amount,
+              target: c.target!,
+              pct: Math.round((c.amount / c.target!) * 100),
+            }))
+            .sort((a, b) => b.pct - a.pct)
+            .slice(0, 4)
+
+          if (budgeted.length === 0) return null
+
+          return (
+            <Link
+              to="/cashflow"
+              className="group flex flex-col gap-3 rounded-xl border bg-card p-5 hover:bg-muted/40 focus-visible:outline-ring @lg/page:px-7"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Target className="size-4 text-muted-foreground" />
+                  <h2 className="font-semibold">
+                    תקציבים · {cf.monthLabel}
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground">
+                  לכל התקציבים
+                  <ChevronLeft className="size-3.5" />
+                </span>
+              </div>
+              <div className="grid gap-3 @2xl/page:grid-cols-2">
+                {budgeted.map((b) => {
+                  const over = b.amount > b.target
+                  const aheadOfPace =
+                    !over &&
+                    cf.isCurrentMonth &&
+                    b.pct >= 50 &&
+                    b.pct >= cf.monthProgressPct + 15
+                  return (
+                    <div key={b.category} className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="flex items-center gap-1.5 font-medium">
+                          <span>{b.category}</span>
+                          {over && (
+                            <Badge
+                              variant="outline"
+                              className="h-4 border-destructive/40 bg-destructive/10 px-1 text-[10px] text-destructive"
+                            >
+                              חריגה
+                            </Badge>
+                          )}
+                          {aheadOfPace && (
+                            <Badge
+                              variant="outline"
+                              className="h-4 border-amber-500/40 bg-amber-500/10 px-1 text-[10px] text-amber-700 dark:text-amber-300"
+                            >
+                              מעל הקצב
+                            </Badge>
+                          )}
+                        </span>
+                        <span className="text-muted-foreground tabular-nums">
+                          <bdi dir="ltr">{formatWholeCurrency(b.amount)}</bdi>{' '}
+                          /{' '}
+                          <bdi dir="ltr">{formatWholeCurrency(b.target)}</bdi>{' '}
+                          ({b.pct}%)
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <Progress
+                          value={Math.min(100, b.pct)}
+                          className={cn(
+                            'h-1.5',
+                            over &&
+                              '[&_[data-slot=progress-indicator]]:bg-destructive',
+                            aheadOfPace &&
+                              '[&_[data-slot=progress-indicator]]:bg-amber-500',
+                          )}
+                        />
+                        {cf.isCurrentMonth && (
+                          <span
+                            className="absolute -top-0.5 h-2.5 w-0.5 bg-foreground/70"
+                            style={{
+                              insetInlineStart: `${cf.monthProgressPct}%`,
+                            }}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </Link>
+          )
+        })()}
       {issues.length > 0 && (
         <Link
           to="/sources"

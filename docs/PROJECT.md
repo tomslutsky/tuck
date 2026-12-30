@@ -1,6 +1,6 @@
-# FamFin · Project status
+# Tuck (FamFin) · Project status
 
-**29 December 2026 · Local-first Electron architecture (SQLite + Drizzle + stateless query/mutation/action backend + tRPC IPC)**
+**30 December 2026 · Tuck `v0.2.0` · Local-first Electron architecture (SQLite + Drizzle + stateless query/mutation/action backend + tRPC IPC)**
 
 [Domain model](DOMAIN_MODEL.md) · [Architecture options](ARCHITECTURE_OPTIONS.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
@@ -28,7 +28,7 @@ FamFin is a standalone, local-first Electron desktop application (`apps/desktop`
 | Agent & MCP integration | Tom and coordinator | Phase 1 + Human-Confirmed Actions + Phase 2 Relay implemented ([D20](DECISIONS.md#d20--embedded-local-agent-assistant-over-a-shared-read-only-mcp-tool-layer), [D21](DECISIONS.md#d21--human-confirmed-agent-actions-famfinproposalv1-over-read-only-mcp)) | Read-only `packages/mcp` server (10 read tools + 7 `propose_*` tools), **Codex** + **Claude Code** local drivers, inline Confirmation Cards with atomic Execute & Undo, plus Phase 2 `apps/mcp-relay` (Hono + OAuth 2.1 PKCE + `famfin.snapshot/v1`) and desktop Keychain-backed Snapshot Publisher in `/settings`. |
 | Scenarios & tax-aware wealth | Tom and coordinator | Implemented (`c17bbf9`, `f6369dc`) | Net-of-tax wealth estimates (`wealthTax.ts`), saved Baseline-vs-Trial scenarios (`projections.ts`, `ScenariosView.tsx`), and MCP scenario comparison tools. |
 | Return-visit diff (`מה השתנה?`) | Coordinator | Implemented | `visit_snapshots` baseline table, deterministic noise-filtered diff engine (`visitDiff.ts`), and calm dismissible heads-up strip on Overview. |
-| Friend-ready & macOS packaging | Coordinator | Implemented (`5b72153`) | Global Chromium browser detection/picker, first-run onboarding & empty states, unsigned macOS `arm64` `.dmg` via `electron-builder` (`npm run package:mac`, `docs/PACKAGING.md`). |
+| Friend-ready, Tuck rebrand & macOS OTA | Coordinator | Shipped (`v0.2.0`) | Rebranded UI to **Tuck**, unsigned macOS `arm64` `.dmg` + 1-click SHA-256-verified in-app OTA updater (`scripts/release-mac.mjs`), first-class multi-login `provider_connections` (migration `0011`), bank-vs-card Setup Health Check dialog, Subscriptions & Fixed Bills (`/recurring`) with SQLite overrides (migration `0012`) & cancel helper, Category Budget pace alerts on Overview & `/cashflow`, Smart Monthly Review dialog, and Cloudflare Workers mobile MCP relay. |
 
 Earlier work includes the [two opening experiences](ux/BRIEF.md), [ways to begin](ux/FIRST_USE.md) and the [working direction](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The walkthroughs exercise behavior before visual design. They cannot establish that the product meets its usability targets.
 

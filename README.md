@@ -11,12 +11,14 @@ Tuck brings Israeli banks & credit cards, brokerage accounts (IBKR Flex), employ
 ## Features
 
 - **Unified Israeli Household Picture**
-  - **Banks & Credit Cards**: Direct local scraping via `israeli-bank-scrapers` (Hapoalim, Leumi, Discount, Mizrahi, Max, Isracard, Visa Cal, Amex, etc.) using your existing Chrome/Brave/Edge browser, plus daily background sync with missed-gap catch-up.
+  - **Banks & Credit Cards**: Direct local scraping via `israeli-bank-scrapers` (Hapoalim, Leumi, Discount, Mizrahi, Max, Isracard, Visa Cal, Amex, etc.) using your existing Chrome/Brave/Edge browser — supporting **multiple logins per provider** (e.g. both spouses' Visa Cal accounts) plus daily background sync with missed-gap catch-up.
+  - **Setup & Data Health Check**: Reconciles bank card-settlement debits against imported card statements to surface missing cards, stale sources, and uncategorized transactions in a dismissible navbar health dialog.
   - **Investments & Equity**: Interactive Brokers (IBKR Flex Query), Schwab Equity Award Center (`.xlsx` import with vesting schedules & Israeli Section 102 lockup/tax estimates), Bank of Israel daily FX rates, and Yahoo Finance live symbol quotes.
   - **Pension & Hishtalmut**: Masleka XML/ZIP import separated into accessible, locked medium-term, and retirement buckets.
   - **Extensible Imports**: Drag-and-drop `famfin-batch.json` (`famfin.batch/v1`), declarative CSV/XLSX column-mapper presets (`famfin.preset/v1`), and a `famfin ingest` CLI.
 - **Clarity & Decisions**
-  - **Monthly Cash Flow (`תזרים חודשי`)**: 4-layer model separating operating spending, checking earmarks, one-offs, and internal card settlements — plus a 90-day forward cash floor.
+  - **Monthly Cash Flow (`תזרים חודשי`) & Smart Monthly Review (`סיכום חודש`)**: 4-layer model separating operating spending, checking earmarks, one-offs, and internal card settlements — plus per-category monthly budgets with mid-month pace alerts (also surfaced on Overview), a 90-day forward cash floor, and a 1-click Monthly Review dialog with AI analysis.
+  - **Subscriptions & Fixed Bills (`מנויים וקבועים`)**: Automatic detection of monthly, bi-monthly, and annual recurring charges (excluding installments and erratic retail spend), split into cancelable subscriptions vs. fixed household bills, FX-aware recent price-hike alerts, expandable charge history, SQLite-persisted overrides/dismissals, and a built-in Israeli cancellation guide (Consumer Protection Law §13d).
   - **After-Tax Net Wealth**: Estimates real net wealth across liquid cash, brokerage capital gains, Section 102 RSUs, and pension/hishtalmut.
   - **Saved Scenarios**: Compare baseline vs. life decisions (higher rent, sabbatical, home purchase) over a 5-year horizon.
   - **Return-Visit Diff (`מה השתנה?`)**: Highlights material changes since your last visit without noise.
@@ -38,8 +40,13 @@ Tuck brings Israeli banks & credit cards, brokerage accounts (IBKR Flex), employ
    ```
 4. Launch **Tuck** from Spotlight or Applications.
 
+### First 5 Minutes
+1. Go to **מקורות וסנכרון** → **+ הוספת מקור** and connect your main bank + credit card(s) (each spouse can add their own login even for the same card issuer).
+2. Let the first sync pull 12 months of history (runs locally in your browser; credentials stay in macOS Keychain).
+3. Check the **Health Check** badge in the top bar (if a spouse's card is missing, Tuck flags the bank-vs-card gap automatically), review **תזרים חודשי** to set a few category budgets, and open **מנויים וקבועים** to spot forgotten subscriptions.
+
 ### Updates
-Tuck quietly checks GitHub Releases every hour and shows an in-app update toast when a new version is available. Click **עדכן והפעל מחדש** to download, verify the SHA-256 checksum against `SHA256SUMS.txt`, strip quarantine automatically, swap `Tuck.app`, and relaunch.
+Tuck quietly checks GitHub Releases every hour (and on window focus) and shows an in-app update toast when a new version is available. Click **עדכן והפעל מחדש** to download, verify the SHA-256 checksum against `SHA256SUMS.txt`, strip quarantine automatically, swap `Tuck.app`, and relaunch.
 
 ---
 

@@ -122,7 +122,11 @@ import {
   computeRawPayloadHash,
   ingestRawBankPayload,
 } from './reconciliation.ts'
-import { listRecurringCharges } from './recurring.ts'
+import {
+  listRecurringCharges,
+  restoreDismissedRecurring,
+  setRecurringOverride,
+} from './recurring.ts'
 import { appRouter } from './router.ts'
 import { parseXlsxTable } from './schwabXlsx.ts'
 import { InMemoryBackendSecretStore } from './secretStore.ts'
@@ -432,6 +436,7 @@ export {
   renameAssistantThread,
   resolveFamFinDataDir,
   resolveFamFinDbPath,
+  restoreDismissedRecurring,
   revisionSubscription,
   router,
   saveIbkrConnectionRow,
@@ -442,6 +447,7 @@ export {
   searchTransactionsWithSummary,
   setCategoryTarget,
   setEarmarkMonthOverride,
+  setRecurringOverride,
   storeGlobalBoiRates,
   storeSymbolPrices,
   toConnectionDto,

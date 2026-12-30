@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
@@ -41,7 +41,11 @@ import {
   formatShortDate,
   formatWholeCurrency,
 } from '~/lib/format'
-import { useRecurringCharges } from '~/lib/trpc'
+import {
+  useRecurringCharges,
+  useRestoreDismissedRecurring,
+  useSetRecurringOverride,
+} from '~/lib/trpc'
 import { cn } from '~/lib/utils'
 import type {
   RecurringCadence,
@@ -51,59 +55,51 @@ import type {
 
 type RecurringFilter = 'subscriptions' | 'fixed_bills' | 'increased' | 'all'
 
-const KIND_OVERRIDES_KEY = 'tuck.recurring.kindOverrides.v1'
-const DISMISSED_MERCHANTS_KEY = 'tuck.recurring.dismissed.v1'
+const LEGACY_KIND_OVERRIDES_KEY = 'tuck.recurring.kindOverrides.v1'
+const LEGACY_DISMISSED_MERCHANTS_KEY = 'tuck.recurring.dismissed.v1'
 
-function loadDismissedMerchants(): Set<string> {
-  if (typeof window === 'undefined') return new Set()
+function readAndClearLegacyOverrides(): Array<{
+  merchantKey: string
+  kindOverride?: RecurringChargeKind
+  dismissed?: boolean
+}> {
+  if (typeof window === 'undefined') return []
+  const byMerchant = new Map<
+    string,
+    { kindOverride?: RecurringChargeKind; dismissed?: boolean }
+  >()
   try {
-    const raw = window.localStorage.getItem(DISMISSED_MERCHANTS_KEY)
-    if (!raw) return new Set()
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return new Set()
-    return new Set(parsed.filter((v): v is string => typeof v === 'string'))
-  } catch {
-    return new Set()
-  }
-}
-
-function saveDismissedMerchants(set: Set<string>) {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(
-      DISMISSED_MERCHANTS_KEY,
-      JSON.stringify(Array.from(set)),
-    )
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function loadKindOverrides(): Record<string, RecurringChargeKind> {
-  if (typeof window === 'undefined') return {}
-  try {
-    const raw = window.localStorage.getItem(KIND_OVERRIDES_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    const out: Record<string, RecurringChargeKind> = {}
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v === 'subscription' || v === 'fixed_bill') {
-        out[k] = v
+    const rawKinds = window.localStorage.getItem(LEGACY_KIND_OVERRIDES_KEY)
+    if (rawKinds) {
+      const parsed = JSON.parse(rawKinds) as Record<string, unknown>
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v === 'subscription' || v === 'fixed_bill') {
+          byMerchant.set(k, { ...byMerchant.get(k), kindOverride: v })
+        }
       }
+      window.localStorage.removeItem(LEGACY_KIND_OVERRIDES_KEY)
     }
-    return out
-  } catch {
-    return {}
-  }
-}
-
-function saveKindOverrides(map: Record<string, RecurringChargeKind>) {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(KIND_OVERRIDES_KEY, JSON.stringify(map))
+    const rawDismissed = window.localStorage.getItem(
+      LEGACY_DISMISSED_MERCHANTS_KEY,
+    )
+    if (rawDismissed) {
+      const parsed = JSON.parse(rawDismissed) as unknown
+      if (Array.isArray(parsed)) {
+        for (const k of parsed) {
+          if (typeof k === 'string' && k.trim()) {
+            byMerchant.set(k, { ...byMerchant.get(k), dismissed: true })
+          }
+        }
+      }
+      window.localStorage.removeItem(LEGACY_DISMISSED_MERCHANTS_KEY)
+    }
   } catch {
     // Ignore storage errors
   }
+  return Array.from(byMerchant.entries()).map(([merchantKey, val]) => ({
+    merchantKey,
+    ...val,
+  }))
 }
 
 const KIND_LABELS: Record<RecurringChargeKind, string> = {
@@ -283,17 +279,24 @@ function CancelHelperDialog({
 
 export function RecurringView() {
   const { data, isLoading } = useRecurringCharges()
+  const setOverride = useSetRecurringOverride()
+  const restoreDismissedMutation = useRestoreDismissedRecurring()
   const [filter, setFilter] = useState<RecurringFilter>('subscriptions')
-  const [kindOverrides, setKindOverrides] = useState<
-    Record<string, RecurringChargeKind>
-  >(() => loadKindOverrides())
-  const [dismissedMerchants, setDismissedMerchants] = useState<Set<string>>(() =>
-    loadDismissedMerchants(),
-  )
   const [cancelTarget, setCancelTarget] = useState<RecurringChargeDto | null>(
     null,
   )
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set())
+  const migratedRef = useRef(false)
+
+  // One-time silent migration from legacy localStorage overrides into SQLite.
+  useEffect(() => {
+    if (migratedRef.current) return
+    migratedRef.current = true
+    const legacy = readAndClearLegacyOverrides()
+    for (const entry of legacy) {
+      setOverride.mutate(entry)
+    }
+  }, [setOverride])
 
   function toggleExpanded(id: string) {
     setExpandedIds((prev) => {
@@ -308,78 +311,28 @@ export function RecurringView() {
   }
 
   function toggleItemKind(item: RecurringChargeDto) {
-    const currentKind = kindOverrides[item.merchantKey] ?? item.kind
     const nextKind: RecurringChargeKind =
-      currentKind === 'subscription' ? 'fixed_bill' : 'subscription'
-    const next = { ...kindOverrides, [item.merchantKey]: nextKind }
-    setKindOverrides(next)
-    saveKindOverrides(next)
+      item.kind === 'subscription' ? 'fixed_bill' : 'subscription'
+    setOverride.mutate({
+      merchantKey: item.merchantKey,
+      kindOverride: nextKind,
+    })
   }
 
   function dismissItem(merchantKey: string) {
-    const next = new Set(dismissedMerchants)
-    next.add(merchantKey)
-    setDismissedMerchants(next)
-    saveDismissedMerchants(next)
+    setOverride.mutate({
+      merchantKey,
+      dismissed: true,
+    })
   }
 
   function restoreDismissed() {
-    const next = new Set<string>()
-    setDismissedMerchants(next)
-    saveDismissedMerchants(next)
+    restoreDismissedMutation.mutate()
   }
 
-  const resolvedItems = useMemo(
-    () =>
-      (data?.items ?? [])
-        .filter((item) => !dismissedMerchants.has(item.merchantKey))
-        .map((item) => ({
-          ...item,
-          kind: kindOverrides[item.merchantKey] ?? item.kind,
-        })),
-    [data?.items, kindOverrides, dismissedMerchants],
-  )
-
-  const dismissedCount = useMemo(
-    () =>
-      (data?.items ?? []).filter((item) =>
-        dismissedMerchants.has(item.merchantKey),
-      ).length,
-    [data?.items, dismissedMerchants],
-  )
-
-  const summary = useMemo(() => {
-    if (!data) return undefined
-    const active = resolvedItems.filter((item) => item.status === 'active')
-    const subs = active.filter((item) => item.kind === 'subscription')
-    const fixed = active.filter((item) => item.kind === 'fixed_bill')
-    const subscriptionsMonthlyIls = subs.reduce(
-      (sum, item) => sum + item.monthlyEquivalentIls,
-      0,
-    )
-    const fixedBillsMonthlyIls = fixed.reduce(
-      (sum, item) => sum + item.monthlyEquivalentIls,
-      0,
-    )
-    const annualTotalIls = active.reduce(
-      (sum, item) => sum + item.annualEquivalentIls,
-      0,
-    )
-    const priceIncreaseCount = active.filter(
-      (item) => item.priceIncreased,
-    ).length
-
-    return {
-      activeCount: active.length,
-      subscriptionCount: subs.length,
-      fixedBillCount: fixed.length,
-      subscriptionsMonthlyIls,
-      fixedBillsMonthlyIls,
-      monthlyTotalIls: subscriptionsMonthlyIls + fixedBillsMonthlyIls,
-      annualTotalIls,
-      priceIncreaseCount,
-    }
-  }, [data, resolvedItems])
+  const resolvedItems = data?.items ?? []
+  const summary = data?.summary
+  const dismissedCount = summary?.dismissedCount ?? 0
 
   const filteredItems = useMemo(() => {
     switch (filter) {

@@ -479,6 +479,7 @@ export const snapshotRecurringChargesSchema = z.strictObject({
     fixedBillsMonthlyIls: z.number().optional(),
     annualTotalIls: z.number(),
     priceIncreaseCount: z.number().int().min(0),
+    dismissedCount: z.number().int().min(0).optional(),
   }),
   items: z.array(
     z.strictObject({
