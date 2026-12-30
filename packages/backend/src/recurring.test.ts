@@ -270,4 +270,37 @@ describe('Recurring charges & subscriptions detection', () => {
       priceIncreaseCount: 0,
     })
   })
+
+  it('ignores 2-occurrence bi-monthly coincidences (e.g. travel insurance or two car registrations)', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch(
+      buildCardBatch('rec-bimonthly-false-pos', [
+        // Two trips 2 months apart
+        { id: 'tr-1', date: '2026-07-23', amount: -138, description: 'הראל-ביטוחי חו"ל' },
+        { id: 'tr-2', date: '2026-09-23', amount: -602, description: 'הראל-ביטוחי חו"ל' },
+        // Two household cars renewed 2 months apart
+        { id: 'car-1', date: '2026-09-09', amount: -1107, description: 'משרד התחבורה - רשיונות רכב' },
+        { id: 'car-2', date: '2026-11-09', amount: -1365, description: 'משרד התחבורה - רשיונות רכב' },
+        // Two random store visits 30 days apart with different amounts
+        { id: 'st-1', date: '2026-11-10', amount: -85, description: 'חנות צעצועים' },
+        { id: 'st-2', date: '2026-12-10', amount: -240, description: 'חנות צעצועים' },
+        // Genuine brand-new monthly subscription (2 identical charges)
+        { id: 'sub-1', date: '2026-11-15', amount: -49.9, description: 'CLAUDE.AI SUBSCRIPTION' },
+        { id: 'sub-2', date: '2026-12-15', amount: -49.9, description: 'CLAUDE.AI SUBSCRIPTION' },
+      ]),
+    )
+
+    const result = backend.runQuery(listRecurringCharges, {
+      asOfDate: '2026-12-20',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      displayName: 'CLAUDE.AI SUBSCRIPTION',
+      kind: 'subscription',
+      cadence: 'monthly',
+    })
+  })
 })

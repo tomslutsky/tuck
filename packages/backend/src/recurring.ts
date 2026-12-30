@@ -96,7 +96,7 @@ function classifyRecurringKind(
 
 const OVERDUE_DAYS_BY_CADENCE: Record<RecurringCadence, number> = {
   monthly: 50,
-  bimonthly: 105,
+  bimonthly: 90,
   annual: 584,
 }
 
@@ -164,7 +164,8 @@ function detectCadence(
   const medianGap = median(gaps)
 
   // Monthly: median 25..36 days, at least 60% of gaps within 22..40 days.
-  // If only 2 occurrences and amounts vary wildly (> 2.5x), require >= 3 occurrences.
+  // With only 2 occurrences, require consistent pricing (<= 1.2x) so random
+  // store/clinic visits 30 days apart aren't misclassified as subscriptions.
   if (medianGap >= 25 && medianGap <= 36) {
     const inRange = gaps.filter((g) => g >= 22 && g <= 40).length
     if (inRange / gaps.length < 0.6) return null
@@ -173,22 +174,33 @@ function detectCadence(
       const b = chargesAsc[1].amountIls
       const minAmt = Math.min(a, b)
       const maxAmt = Math.max(a, b)
-      if (minAmt <= 0 || maxAmt / minAmt > 2.5) return null
+      if (minAmt <= 0 || maxAmt / minAmt > 1.2) return null
     }
     return 'monthly'
   }
 
   // Bi-monthly: median 52..68 days (Israeli ארנונה / מים / חשמל), >= 60% within 45..76 days.
+  // Require at least 3 occurrences so two unrelated events spaced ~2 months apart
+  // (e.g. 2 travel insurance policies or 2 household car registrations) aren't flagged.
   if (medianGap >= 52 && medianGap <= 68) {
+    if (chargesAsc.length < 3) return null
     const inRange = gaps.filter((g) => g >= 45 && g <= 76).length
     if (inRange / gaps.length < 0.6) return null
     return 'bimonthly'
   }
 
   // Annual: median 345..385 days, >= 60% within 330..400 days.
+  // Require reasonably similar amounts (<= 1.5x) when only 2 occurrences exist.
   if (medianGap >= 345 && medianGap <= 385) {
     const inRange = gaps.filter((g) => g >= 330 && g <= 400).length
     if (inRange / gaps.length < 0.6) return null
+    if (chargesAsc.length === 2) {
+      const a = chargesAsc[0].amountIls
+      const b = chargesAsc[1].amountIls
+      const minAmt = Math.min(a, b)
+      const maxAmt = Math.max(a, b)
+      if (minAmt <= 0 || maxAmt / minAmt > 1.5) return null
+    }
     return 'annual'
   }
 

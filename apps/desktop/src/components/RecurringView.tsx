@@ -3,7 +3,9 @@ import {
   Check,
   Copy,
   ExternalLink,
+  EyeOff,
   Repeat,
+  RotateCcw,
   Sparkles,
   TrendingUp,
   XCircle,
@@ -49,6 +51,32 @@ import type {
 type RecurringFilter = 'subscriptions' | 'fixed_bills' | 'increased' | 'all'
 
 const KIND_OVERRIDES_KEY = 'tuck.recurring.kindOverrides.v1'
+const DISMISSED_MERCHANTS_KEY = 'tuck.recurring.dismissed.v1'
+
+function loadDismissedMerchants(): Set<string> {
+  if (typeof window === 'undefined') return new Set()
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_MERCHANTS_KEY)
+    if (!raw) return new Set()
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(parsed.filter((v): v is string => typeof v === 'string'))
+  } catch {
+    return new Set()
+  }
+}
+
+function saveDismissedMerchants(set: Set<string>) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      DISMISSED_MERCHANTS_KEY,
+      JSON.stringify(Array.from(set)),
+    )
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadKindOverrides(): Record<string, RecurringChargeKind> {
   if (typeof window === 'undefined') return {}
@@ -258,6 +286,9 @@ export function RecurringView() {
   const [kindOverrides, setKindOverrides] = useState<
     Record<string, RecurringChargeKind>
   >(() => loadKindOverrides())
+  const [dismissedMerchants, setDismissedMerchants] = useState<Set<string>>(() =>
+    loadDismissedMerchants(),
+  )
   const [cancelTarget, setCancelTarget] = useState<RecurringChargeDto | null>(
     null,
   )
@@ -271,13 +302,36 @@ export function RecurringView() {
     saveKindOverrides(next)
   }
 
+  function dismissItem(merchantKey: string) {
+    const next = new Set(dismissedMerchants)
+    next.add(merchantKey)
+    setDismissedMerchants(next)
+    saveDismissedMerchants(next)
+  }
+
+  function restoreDismissed() {
+    const next = new Set<string>()
+    setDismissedMerchants(next)
+    saveDismissedMerchants(next)
+  }
+
   const resolvedItems = useMemo(
     () =>
-      (data?.items ?? []).map((item) => ({
-        ...item,
-        kind: kindOverrides[item.merchantKey] ?? item.kind,
-      })),
-    [data?.items, kindOverrides],
+      (data?.items ?? [])
+        .filter((item) => !dismissedMerchants.has(item.merchantKey))
+        .map((item) => ({
+          ...item,
+          kind: kindOverrides[item.merchantKey] ?? item.kind,
+        })),
+    [data?.items, kindOverrides, dismissedMerchants],
+  )
+
+  const dismissedCount = useMemo(
+    () =>
+      (data?.items ?? []).filter((item) =>
+        dismissedMerchants.has(item.merchantKey),
+      ).length,
+    [data?.items, dismissedMerchants],
   )
 
   const summary = useMemo(() => {
@@ -458,12 +512,24 @@ export function RecurringView() {
           <ToggleGroupItem value="all">הכול</ToggleGroupItem>
         </ToggleGroup>
 
-        {data && (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            מציג {filteredItems.length.toLocaleString('he-IL')} מתוך{' '}
-            {resolvedItems.length.toLocaleString('he-IL')} חיובים קבועים
-          </span>
-        )}
+        <div className="flex items-center gap-3">
+          {dismissedCount > 0 && (
+            <button
+              type="button"
+              onClick={restoreDismissed}
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <RotateCcw className="size-3" />
+              <span>שחזר מוסתרים ({dismissedCount})</span>
+            </button>
+          )}
+          {data && (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              מציג {filteredItems.length.toLocaleString('he-IL')} מתוך{' '}
+              {resolvedItems.length.toLocaleString('he-IL')} חיובים קבועים
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Recurring items list */}
@@ -609,15 +675,30 @@ export function RecurringView() {
                     </span>
                   </div>
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCancelTarget(item)}
-                  >
-                    <XCircle data-icon="inline-start" />
-                    ביטול מנוי
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    {item.kind === 'subscription' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCancelTarget(item)}
+                      >
+                        <XCircle data-icon="inline-start" />
+                        ביטול מנוי
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      title="הסתר — לא חיוב קבוע"
+                      aria-label="הסתר — לא חיוב קבוע"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => dismissItem(item.merchantKey)}
+                    >
+                      <EyeOff className="size-4" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             )
