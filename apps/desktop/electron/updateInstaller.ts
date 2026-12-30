@@ -222,10 +222,7 @@ export async function installMacOtaUpdate(options: InstallMacOtaUpdateOptions) {
         onProgress?.({
           stage: 'downloading',
           percent,
-          message:
-            percent !== undefined
-              ? `מוריד עדכון ${percent}%...`
-              : 'מוריד עדכון...',
+          message: 'מוריד עדכון...',
         })
       },
     })
