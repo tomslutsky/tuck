@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   EyeOff,
@@ -292,6 +293,19 @@ export function RecurringView() {
   const [cancelTarget, setCancelTarget] = useState<RecurringChargeDto | null>(
     null,
   )
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set())
+
+  function toggleExpanded(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+      return next
+    })
+  }
 
   function toggleItemKind(item: RecurringChargeDto) {
     const currentKind = kindOverrides[item.merchantKey] ?? item.kind
@@ -562,144 +576,189 @@ export function RecurringView() {
         <div className="divide-y rounded-xl border bg-card">
           {filteredItems.map((item) => {
             const isCancelled = item.status === 'possibly_cancelled'
+            const isExpanded = expandedIds.has(item.id)
             return (
               <div
                 key={item.id}
                 className={cn(
-                  'flex flex-col gap-3 p-4 transition-colors hover:bg-muted/30 @2xl/page:flex-row @2xl/page:items-center @2xl/page:justify-between',
+                  'flex flex-col transition-colors hover:bg-muted/30',
                   isCancelled && 'opacity-70',
                 )}
               >
-                {/* Left (Start in RTL): Merchant, category, cadence, dates */}
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {item.displayName}
-                    </span>
-                    <Badge variant="secondary" className="text-[11px]">
-                      {CADENCE_LABELS[item.cadence]}
-                    </Badge>
-                    <button
-                      type="button"
-                      title={
-                        item.kind === 'subscription'
-                          ? 'לחצו להעברה להוצאות קבועות'
-                          : 'לחצו להעברה למנויים'
-                      }
-                      onClick={() => toggleItemKind(item)}
-                      className="rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    >
-                      {KIND_LABELS[item.kind]}
-                    </button>
-                    {isCancelled && (
-                      <Badge
-                        variant="outline"
-                        className="text-[11px] text-muted-foreground"
+                <div className="flex flex-col gap-3 p-4 @2xl/page:flex-row @2xl/page:items-center @2xl/page:justify-between">
+                  {/* Left (Start in RTL): Merchant, category, cadence, dates */}
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(item.id)}
+                        className="inline-flex min-w-0 items-center gap-1.5 text-start text-sm font-medium text-foreground hover:underline"
+                        title="לחצו להצגת היסטוריית החיובים"
                       >
-                        ייתכן שבוטל
+                        <ChevronDown
+                          className={cn(
+                            'size-3.5 shrink-0 text-muted-foreground transition-transform',
+                            isExpanded ? 'rotate-0' : 'rotate-90',
+                          )}
+                        />
+                        <span className="truncate">{item.displayName}</span>
+                      </button>
+                      <Badge variant="secondary" className="text-[11px]">
+                        {CADENCE_LABELS[item.cadence]}
                       </Badge>
-                    )}
-                    {item.priceIncreased && (
-                      <Badge
-                        variant="outline"
-                        className="gap-1 border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-700 tabular-nums dark:text-amber-300"
+                      <button
+                        type="button"
+                        title={
+                          item.kind === 'subscription'
+                            ? 'לחצו להעברה להוצאות קבועות'
+                            : 'לחצו להעברה למנויים'
+                        }
+                        onClick={() => toggleItemKind(item)}
+                        className="rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       >
-                        <TrendingUp className="size-3" />
-                        <span>
-                          <bdi dir="ltr">
-                            {formatWholeCurrency(item.previousAmountIls)}
-                          </bdi>{' '}
-                          ←{' '}
-                          <bdi dir="ltr">
-                            {formatWholeCurrency(item.latestAmountIls)}
-                          </bdi>{' '}
-                          (+{Math.round(item.priceChangePct)}%)
-                        </span>
-                      </Badge>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span>{item.category}</span>
-                    <span>·</span>
-                    <span>{formatProvider(item.provider)}</span>
-                    <span>·</span>
-                    <span>
-                      חיוב אחרון:{' '}
-                      <bdi dir="ltr" className="tabular-nums">
-                        {formatShortDate(item.lastChargedDate)}
-                      </bdi>
-                    </span>
-                    {!isCancelled && (
-                      <>
-                        <span>·</span>
-                        <span>
-                          צפוי הבא:{' '}
-                          <bdi dir="ltr" className="tabular-nums">
-                            {formatShortDate(item.nextExpectedDate)}
-                          </bdi>
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Right (End in RTL): Cost + Cancel action */}
-                <div className="flex items-center justify-between gap-4 @2xl/page:justify-end">
-                  <div className="flex flex-col items-start @2xl/page:items-end">
-                    <div className="flex items-baseline gap-1">
-                      <span
-                        dir="ltr"
-                        className="text-base font-semibold tabular-nums"
-                      >
-                        {formatCurrency(item.monthlyEquivalentIls)}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        / חודש
-                      </span>
+                        {KIND_LABELS[item.kind]}
+                      </button>
+                      {isCancelled && (
+                        <Badge
+                          variant="outline"
+                          className="text-[11px] text-muted-foreground"
+                        >
+                          ייתכן שבוטל
+                        </Badge>
+                      )}
+                      {item.priceIncreased && (
+                        <Badge
+                          variant="outline"
+                          className="gap-1 border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-700 tabular-nums dark:text-amber-300"
+                        >
+                          <TrendingUp className="size-3" />
+                          <span>
+                            <bdi dir="ltr">
+                              {formatWholeCurrency(item.previousAmountIls)}
+                            </bdi>{' '}
+                            ←{' '}
+                            <bdi dir="ltr">
+                              {formatWholeCurrency(item.latestAmountIls)}
+                            </bdi>{' '}
+                            (+{Math.round(item.priceChangePct)}%)
+                          </span>
+                        </Badge>
+                      )}
                     </div>
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      <bdi dir="ltr">
-                        {formatWholeCurrency(item.annualEquivalentIls)}
-                      </bdi>{' '}
-                      לשנה
-                      {item.cadence !== 'monthly' && (
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-5 text-xs text-muted-foreground">
+                      <span>{item.category}</span>
+                      <span>·</span>
+                      <span>{formatProvider(item.provider)}</span>
+                      <span>·</span>
+                      <span>
+                        חיוב אחרון:{' '}
+                        <bdi dir="ltr" className="tabular-nums">
+                          {formatShortDate(item.lastChargedDate)}
+                        </bdi>
+                      </span>
+                      {!isCancelled && (
                         <>
-                          {' '}
-                          · חיוב{' '}
-                          <bdi dir="ltr">
-                            {formatWholeCurrency(item.latestAmountIls)}
-                          </bdi>
+                          <span>·</span>
+                          <span>
+                            צפוי הבא:{' '}
+                            <bdi dir="ltr" className="tabular-nums">
+                              {formatShortDate(item.nextExpectedDate)}
+                            </bdi>
+                          </span>
                         </>
                       )}
-                    </span>
+                      <span>·</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(item.id)}
+                        className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      >
+                        {item.chargeCount} חיובים
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    {item.kind === 'subscription' && (
+                  {/* Right (End in RTL): Cost + Actions */}
+                  <div className="flex items-center justify-between gap-4 @2xl/page:justify-end">
+                    <div className="flex flex-col items-start @2xl/page:items-end">
+                      <div className="flex items-baseline gap-1">
+                        <span
+                          dir="ltr"
+                          className="text-base font-semibold tabular-nums"
+                        >
+                          {formatCurrency(item.monthlyEquivalentIls)}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          / חודש
+                        </span>
+                      </div>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        <bdi dir="ltr">
+                          {formatWholeCurrency(item.annualEquivalentIls)}
+                        </bdi>{' '}
+                        לשנה
+                        {item.cadence !== 'monthly' && (
+                          <>
+                            {' '}
+                            · חיוב{' '}
+                            <bdi dir="ltr">
+                              {formatWholeCurrency(item.latestAmountIls)}
+                            </bdi>
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {item.kind === 'subscription' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setCancelTarget(item)}
+                        >
+                          <XCircle data-icon="inline-start" />
+                          ביטול מנוי
+                        </Button>
+                      )}
                       <Button
                         type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCancelTarget(item)}
+                        variant="ghost"
+                        size="icon-sm"
+                        title="הסתר — לא חיוב קבוע"
+                        aria-label="הסתר — לא חיוב קבוע"
+                        className="text-muted-foreground hover:text-foreground"
+                        onClick={() => dismissItem(item.merchantKey)}
                       >
-                        <XCircle data-icon="inline-start" />
-                        ביטול מנוי
+                        <EyeOff className="size-4" />
                       </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      title="הסתר — לא חיוב קבוע"
-                      aria-label="הסתר — לא חיוב קבוע"
-                      className="text-muted-foreground hover:text-foreground"
-                      onClick={() => dismissItem(item.merchantKey)}
-                    >
-                      <EyeOff className="size-4" />
-                    </Button>
+                    </div>
                   </div>
                 </div>
+
+                {isExpanded && item.recentCharges.length > 0 && (
+                  <div className="border-t bg-muted/20 px-4 py-2.5 ps-9">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        חיובים אחרונים:
+                      </span>
+                      {item.recentCharges.map((charge) => (
+                        <span
+                          key={`${item.id}-${charge.date}`}
+                          className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2 py-0.5 text-xs tabular-nums"
+                        >
+                          <bdi dir="ltr" className="text-muted-foreground">
+                            {formatShortDate(charge.date)}
+                          </bdi>
+                          <bdi dir="ltr" className="font-medium text-foreground">
+                            {formatCurrency(charge.amountIls)}
+                          </bdi>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )
           })}

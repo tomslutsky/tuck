@@ -303,4 +303,95 @@ describe('Recurring charges & subscriptions detection', () => {
       cadence: 'monthly',
     })
   })
+
+  it('excludes installment purchases, wildly varying retail spend, and USD FX-only drift', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+
+    await caller.sync.ingestBankBatch({
+      batchId: 'rec-hardening',
+      source: {
+        collector: 'israeli-bank-scrapers',
+        collectorVersion: '6.13.3',
+        provider: 'max',
+        mode: 'fixture',
+      },
+      coverage: {
+        startDate: '2026-08-01',
+        scrapedAt: '2026-12-20T08:00:00.000Z',
+        combineInstallments: false,
+      },
+      accounts: [
+        {
+          accountNumber: '1234',
+          currency: 'ILS',
+          accountKind: 'card',
+          txns: [
+            // Installment purchase (4 monthly payments of ₪450) -> MUST be excluded
+            ...[1, 2, 3, 4].map((n) => ({
+              type: 'installments' as const,
+              identifier: `ikea-${n}`,
+              date: `2026-${String(8 + n).padStart(2, '0')}-05`,
+              processedDate: `2026-${String(8 + n).padStart(2, '0')}-05`,
+              originalAmount: -450,
+              originalCurrency: 'ILS',
+              chargedAmount: -450,
+              chargedCurrency: 'ILS',
+              description: 'איקאה ישראל',
+              status: 'completed' as const,
+              installments: { number: n, total: 12 },
+            })),
+            // Wildly varying monthly Wolt food orders -> MUST be excluded
+            ...[
+              { id: 'w-1', date: '2026-09-10', amount: -75 },
+              { id: 'w-2', date: '2026-10-10', amount: -420 },
+              { id: 'w-3', date: '2026-11-10', amount: -110 },
+              { id: 'w-4', date: '2026-12-10', amount: -340 },
+            ].map((t) => ({
+              type: 'normal' as const,
+              identifier: t.id,
+              date: t.date,
+              processedDate: t.date,
+              originalAmount: t.amount,
+              originalCurrency: 'ILS',
+              chargedAmount: t.amount,
+              chargedCurrency: 'ILS',
+              description: 'WOLT TLV',
+              status: 'completed' as const,
+            })),
+            // USD subscription ($20/mo) where ILS charged amount rose due to FX only -> NOT a price increase
+            ...[
+              { id: 'ai-1', date: '2026-09-15', ils: -70 },
+              { id: 'ai-2', date: '2026-10-15', ils: -71 },
+              { id: 'ai-3', date: '2026-11-15', ils: -71 },
+              { id: 'ai-4', date: '2026-12-15', ils: -78 }, // +10% in ILS, still $20 USD
+            ].map((t) => ({
+              type: 'normal' as const,
+              identifier: t.id,
+              date: t.date,
+              processedDate: t.date,
+              originalAmount: -20,
+              originalCurrency: 'USD',
+              chargedAmount: t.ils,
+              chargedCurrency: 'ILS',
+              description: 'OPENAI *CHATGPT',
+              status: 'completed' as const,
+            })),
+          ],
+        },
+      ],
+    })
+
+    const result = backend.runQuery(listRecurringCharges, {
+      asOfDate: '2026-12-20',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      displayName: 'OPENAI *CHATGPT',
+      kind: 'subscription',
+      cadence: 'monthly',
+      priceIncreased: false,
+    })
+  })
 })

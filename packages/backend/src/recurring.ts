@@ -66,7 +66,7 @@ const PRICE_INCREASE_MIN_PCT = 5
 const PRICE_STREAK_SETTLED_COUNT = 3
 
 const SUBSCRIPTION_PATTERN =
-  /netflix|נטפליקס|spotify|ספוטיפיי|apple\.com|icloud|google\s*(one|play|storage)|youtube|יוטיוב|openai|chatgpt|anthropic|claude|amazon\s*prime|disney|דיסני|microsoft\s*365|adobe|github|dropbox|zoom|linkedin|canva|duolingo|partner|פרטנר|cellcom|סלקום|\bhot\b|הוט|\byes\b|סטינג|stingtv|bezeq|בזק|pelephone|פלאפון|golan|גולן\s*טלקום|wecom|freetv|wolt|10bis|תן\s*ביס|next\s*tv|הולמס\s*פלייס|כושר|פילאטיס|fitness|gym|מנוי/i
+  /netflix|נטפליקס|spotify|ספוטיפיי|apple\.com|icloud|google\s*(one|play|storage)|youtube|יוטיוב|openai|chatgpt|anthropic|claude|amazon\s*prime|disney|דיסני|microsoft\s*365|adobe|github|dropbox|zoom|linkedin|canva|duolingo|partner|פרטנר|cellcom|סלקום|\bhot\b|הוט|\byes\b|סטינג|stingtv|bezeq|בזק|pelephone|פלאפון|golan|גולן\s*טלקום|wecom|freetv|wolt\s*\+|וולט\s*פלוס|10bis|תן\s*ביס|next\s*tv|הולמס\s*פלייס|כושר|פילאטיס|fitness|gym|מנוי/i
 
 const FIXED_BILL_PATTERN =
   /שכירות|שכר\s*דירה|משכנתא|ארנונה|עיריית|עיריה|חברת\s*החשמל|חשמל|תאגיד\s*מים|מי\s*אביבים|הגיחון|פזגז|אמישראגז|סופרגז|ועד\s*בית|קופת\s*חולים|מכבי|כללית|מאוחדת|לאומית|גן\s*ילדים|מעון|צהרון|ביטוח|הראל|מגדל|מנורה|הפניקס|כלל\s*ביטוח|איילון|ליברה|ביטוח\s*ישיר|כביש\s*6|דרך\s*ארץ/i
@@ -146,6 +146,8 @@ function median(values: ReadonlyArray<number>) {
 interface DailyCharge {
   date: string
   amountIls: number
+  originalAmount: number
+  originalCurrency: string | null
   description: string
   category: string
   provider: RawIngestionProvider
@@ -153,6 +155,7 @@ interface DailyCharge {
 
 function detectCadence(
   chargesAsc: ReadonlyArray<DailyCharge>,
+  isKnownFixedBill: boolean,
 ): RecurringCadence | null {
   if (chargesAsc.length < 2) return null
 
@@ -166,6 +169,8 @@ function detectCadence(
   // Monthly: median 25..36 days, at least 60% of gaps within 22..40 days.
   // With only 2 occurrences, require consistent pricing (<= 1.2x) so random
   // store/clinic visits 30 days apart aren't misclassified as subscriptions.
+  // With 3+ occurrences on non-utility merchants, reject wild random spend
+  // (e.g. monthly grocery/delivery orders with >2.5x spread and no stable center).
   if (medianGap >= 25 && medianGap <= 36) {
     const inRange = gaps.filter((g) => g >= 22 && g <= 40).length
     if (inRange / gaps.length < 0.6) return null
@@ -175,6 +180,18 @@ function detectCadence(
       const minAmt = Math.min(a, b)
       const maxAmt = Math.max(a, b)
       if (minAmt <= 0 || maxAmt / minAmt > 1.2) return null
+    } else if (!isKnownFixedBill) {
+      const amounts = chargesAsc.map((c) => c.amountIls)
+      const minAmt = Math.min(...amounts)
+      const maxAmt = Math.max(...amounts)
+      if (minAmt <= 0) return null
+      if (maxAmt / minAmt > 2.5) {
+        const med = median(amounts)
+        const nearMedian = amounts.filter(
+          (a) => Math.abs(a - med) / Math.max(med, 1) <= 0.35,
+        ).length
+        if (nearMedian / amounts.length < 0.6) return null
+      }
     }
     return 'monthly'
   }
@@ -258,6 +275,9 @@ export const listRecurringCharges = defineQuery(
     for (const row of rows) {
       const excluded = row.householdExcluded ?? row.autoExcluded ?? false
       if (excluded) continue
+      if (row.type === 'installments' || (row.installmentTotal ?? 0) > 1) {
+        continue
+      }
 
       const merchantKey =
         row.merchantKey?.trim() || normalizeMerchantKey(row.description)
@@ -267,6 +287,11 @@ export const listRecurringCharges = defineQuery(
       const currency = row.chargedCurrency ?? row.originalCurrency
       const amountIls = convertToIls(absAmount, currency, fxRatesToIls)
       if (amountIls === null || amountIls <= 0) continue
+
+      const absOriginalAmount = Math.abs(
+        fromMinorUnits(row.originalAmountMinor),
+      )
+      const originalCurrency = row.originalCurrency?.trim().toUpperCase() || null
 
       const dateKey = row.date.slice(0, 10)
       const category =
@@ -286,10 +311,22 @@ export const listRecurringCharges = defineQuery(
       const existing = byDay.get(dateKey)
       if (existing) {
         existing.amountIls = round2(existing.amountIls + amountIls)
+        if (
+          existing.originalCurrency &&
+          existing.originalCurrency === originalCurrency
+        ) {
+          existing.originalAmount = round2(
+            existing.originalAmount + absOriginalAmount,
+          )
+        } else {
+          existing.originalCurrency = null
+        }
       } else {
         byDay.set(dateKey, {
           date: dateKey,
           amountIls: round2(amountIls),
+          originalAmount: round2(absOriginalAmount),
+          originalCurrency,
           description,
           category,
           provider,
@@ -306,11 +343,32 @@ export const listRecurringCharges = defineQuery(
         a.date.localeCompare(b.date),
       )
 
-      const cadence = detectCadence(chargesAsc)
+      const latest = chargesAsc[chargesAsc.length - 1]
+      const isKnownFixedBill = FIXED_BILL_PATTERN.test(
+        `${merchantKey} ${latest.description}`,
+      )
+
+      const cadence = detectCadence(chargesAsc, isKnownFixedBill)
       if (!cadence) continue
 
-      const latest = chargesAsc[chargesAsc.length - 1]
       const latestAmountIls = round2(latest.amountIls)
+
+      // When all charges share a non-ILS original currency (e.g. USD), compare
+      // in that original currency so FX drift doesn't trigger false price hikes.
+      const sharedForeignCurrency =
+        latest.originalCurrency &&
+        latest.originalCurrency !== 'ILS' &&
+        chargesAsc.every(
+          (c) =>
+            c.originalCurrency === latest.originalCurrency &&
+            c.originalAmount > 0,
+        )
+          ? latest.originalCurrency
+          : null
+
+      const compareAmount = (c: DailyCharge) =>
+        sharedForeignCurrency ? c.originalAmount : c.amountIls
+      const latestCompare = compareAmount(latest)
 
       // Count consecutive tail charges at the same price (within ±5%).
       // Once paid 3+ times in a row (e.g. rent after moving 6 months ago),
@@ -318,8 +376,8 @@ export const listRecurringCharges = defineQuery(
       let samePriceStreak = 1
       for (let i = chargesAsc.length - 2; i >= 0; i -= 1) {
         const diffRatio =
-          Math.abs(chargesAsc[i].amountIls - latestAmountIls) /
-          Math.max(latestAmountIls, 1)
+          Math.abs(compareAmount(chargesAsc[i]) - latestCompare) /
+          Math.max(latestCompare, 1)
         if (diffRatio < 0.05) {
           samePriceStreak += 1
         } else {
@@ -328,9 +386,12 @@ export const listRecurringCharges = defineQuery(
       }
 
       const priorEndIdx = chargesAsc.length - samePriceStreak
-      const priorWindow = chargesAsc
-        .slice(Math.max(0, priorEndIdx - 3), priorEndIdx)
-        .map((c) => c.amountIls)
+      const priorCharges = chargesAsc.slice(
+        Math.max(0, priorEndIdx - 3),
+        priorEndIdx,
+      )
+      const priorWindowIls = priorCharges.map((c) => c.amountIls)
+      const priorWindowCompare = priorCharges.map(compareAmount)
 
       let previousAmountIls = latestAmountIls
       let priceChangeIls = 0
@@ -340,13 +401,14 @@ export const listRecurringCharges = defineQuery(
 
       if (
         samePriceStreak < PRICE_STREAK_SETTLED_COUNT &&
-        priorWindow.length > 0
+        priorWindowIls.length > 0
       ) {
-        previousAmountIls = round2(median(priorWindow))
+        previousAmountIls = round2(median(priorWindowIls))
         priceChangeIls = round2(latestAmountIls - previousAmountIls)
+        const previousCompare = median(priorWindowCompare)
         priceChangePct =
-          previousAmountIls > 0
-            ? round2((priceChangeIls / previousAmountIls) * 100)
+          previousCompare > 0
+            ? round2(((latestCompare - previousCompare) / previousCompare) * 100)
             : 0
         priceIncreased =
           priceChangeIls >= PRICE_INCREASE_MIN_ILS &&
@@ -407,6 +469,9 @@ export const listRecurringCharges = defineQuery(
     }
 
     items.sort((a, b) => {
+      if (a.status !== b.status) {
+        return a.status === 'active' ? -1 : 1
+      }
       if (a.priceIncreased !== b.priceIncreased) {
         return a.priceIncreased ? -1 : 1
       }
