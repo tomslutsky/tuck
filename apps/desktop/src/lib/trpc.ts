@@ -20,7 +20,6 @@ import type {
   CategoryRuleDto,
   CommitDomain,
   CommitEvent,
-  CompareScenariosInput,
   DataSourceSummaryDto,
   IbkrConnectionDto,
   ManualAssetsListDto,
@@ -32,11 +31,7 @@ import type {
   PlanningProfileDto,
   ProviderConnectionDto,
   RecurringChargesResultDto,
-  ScenarioComparisonDto,
-  ScenarioDto,
   SetupHealthCheckDto,
-  SimulateTaxInput,
-  TaxEarnerDto,
   TransactionItemDto,
   TransactionPageCursor,
   VisitDiffDto,
@@ -238,14 +233,8 @@ export const backendKeys = {
     ['backend', 'cardDiscrepancies', month ?? 'rolling'] as const,
   cashflowEarmarks: ['backend', 'cashflowEarmarks'] as const,
   planningProfile: ['backend', 'planningProfile'] as const,
-  taxEarners: ['backend', 'taxEarners'] as const,
   netWealth: (params?: NetWealthInput) =>
     ['backend', 'netWealth', params ?? {}] as const,
-  simulateTax: (params?: SimulateTaxInput) =>
-    ['backend', 'simulateTax', params ?? {}] as const,
-  scenarios: ['backend', 'scenarios'] as const,
-  scenarioComparison: (params?: CompareScenariosInput) =>
-    ['backend', 'scenarioComparison', params ?? {}] as const,
   assistantThreads: ['backend', 'assistantThreads'] as const,
   assistantThread: (threadId: string) =>
     ['backend', 'assistantThread', threadId] as const,
@@ -277,7 +266,6 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'monthlyCashFlow'],
     ['backend', 'cardDiscrepancies'],
     ['backend', 'netWealth'],
-    ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
     ['backend', 'setupHealthCheck'],
   ],
@@ -285,7 +273,6 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'monthlyCashFlow'],
     ['backend', 'cardDiscrepancies'],
     ['backend', 'cashflowEarmarks'],
-    ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
     ['backend', 'setupHealthCheck'],
   ],
@@ -293,24 +280,18 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'portfolio'],
     ['backend', 'ibkrConnection'],
     ['backend', 'netWealth'],
-    ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
     ['backend', 'setupHealthCheck'],
   ],
   pension: [
     ['backend', 'pension'],
     ['backend', 'netWealth'],
-    ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
     ['backend', 'setupHealthCheck'],
   ],
   planning: [
     ['backend', 'planningProfile'],
-    ['backend', 'taxEarners'],
-    ['backend', 'simulateTax'],
     ['backend', 'netWealth'],
-    ['backend', 'scenarios'],
-    ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
   ],
   fx: [
@@ -318,7 +299,6 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'recurring'],
     ['backend', 'manualAssets'],
     ['backend', 'netWealth'],
-    ['backend', 'scenarioComparison'],
     ['backend', 'visitDiff'],
     ['backend', 'setupHealthCheck'],
   ],
@@ -649,73 +629,10 @@ export function useNetWealthBreakdown(params?: NetWealthInput) {
   })
 }
 
-export function useSimulateTax(params?: SimulateTaxInput, enabled = true) {
-  return useQuery({
-    queryKey: backendKeys.simulateTax(params),
-    queryFn: () => trpc.planning.simulateTax.query(params),
-    enabled,
-    staleTime: Infinity,
-  })
-}
-
-export function useTaxEarners() {
-  return useQuery<Array<TaxEarnerDto>>({
-    queryKey: backendKeys.taxEarners,
-    queryFn: () => trpc.planning.listTaxEarners.query(),
-    staleTime: Infinity,
-  })
-}
-
-export function useUpsertTaxEarner() {
-  return useMutation({
-    mutationFn: (
-      input: Parameters<typeof trpc.planning.upsertTaxEarner.mutate>[0],
-    ) => trpc.planning.upsertTaxEarner.mutate(input),
-  })
-}
-
-export function useDeleteTaxEarner() {
-  return useMutation({
-    mutationFn: (id: string) => trpc.planning.deleteTaxEarner.mutate({ id }),
-  })
-}
-
 export function useParsePayslipPdf() {
   return useMutation({
     mutationFn: (base64Pdf: string) =>
       trpc.planning.parsePayslipPdf.mutate({ base64Pdf }),
-  })
-}
-
-export function useScenarios() {
-  return useQuery<Array<ScenarioDto>>({
-    queryKey: backendKeys.scenarios,
-    queryFn: () => trpc.planning.listScenarios.query(),
-    staleTime: Infinity,
-  })
-}
-
-export function useScenarioComparison(params?: CompareScenariosInput) {
-  return useQuery<ScenarioComparisonDto>({
-    queryKey: backendKeys.scenarioComparison(params),
-    queryFn: () => trpc.planning.compareScenarios.query(params),
-    staleTime: Infinity,
-  })
-}
-
-export function useUpsertScenario() {
-  return useMutation({
-    mutationFn: (
-      input: Parameters<typeof trpc.planning.upsertScenario.mutate>[0],
-    ) => trpc.planning.upsertScenario.mutate(input),
-  })
-}
-
-export function useDeleteScenario() {
-  return useMutation({
-    mutationFn: (
-      input: Parameters<typeof trpc.planning.deleteScenario.mutate>[0],
-    ) => trpc.planning.deleteScenario.mutate(input),
   })
 }
 

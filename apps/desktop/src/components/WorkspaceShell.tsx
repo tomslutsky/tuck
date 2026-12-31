@@ -34,7 +34,7 @@ import {
   type OpenAssistantEventDetail,
 } from '~/lib/assistantEvents'
 import { ALL_NAV_ITEMS, NAV_GROUPS } from '~/lib/navigation'
-import { usePortfolioOverview } from '~/lib/trpc'
+import { usePensionOverview, usePortfolioOverview } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -97,7 +97,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     ALL_NAV_ITEMS.find(({ to }) => to === current)?.label ?? 'Tuck'
   const reserveTrafficLights = useMacTrafficLightsInset()
   const { data: portfolio } = usePortfolioOverview()
+  const { data: pension } = usePensionOverview()
+  const hasInvestments =
+    (portfolio?.brokerageAccounts.length ?? 0) > 0 ||
+    (portfolio?.positions.length ?? 0) > 0 ||
+    (portfolio?.cashBalances.length ?? 0) > 0
   const hasEquityGrants = (portfolio?.equityGrants.length ?? 0) > 0
+  const hasPension = (pension?.accounts.length ?? 0) > 0
   const [commandOpen, setCommandOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [pendingPrompt, setPendingPrompt] = useState<{
@@ -168,9 +174,23 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             const visibleItems = group.items.filter((item) => {
               if (item.hiddenFromSidebar && current !== item.to) return false
               if (
+                item.to === '/investments' &&
+                !hasInvestments &&
+                current !== '/investments'
+              ) {
+                return false
+              }
+              if (
                 item.to === '/equity' &&
                 !hasEquityGrants &&
                 current !== '/equity'
+              ) {
+                return false
+              }
+              if (
+                item.to === '/pension' &&
+                !hasPension &&
+                current !== '/pension'
               ) {
                 return false
               }

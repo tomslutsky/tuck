@@ -1,5 +1,6 @@
 import { useTheme } from '~/lib/theme'
 import { Disclosure } from '~/components/Disclosure'
+import { TaxProfileCard } from '~/components/TaxProfileCard'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -942,6 +943,7 @@ export function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+      <TaxProfileCard />
       <section className="flex flex-col gap-2 text-sm">
         <h2 className="font-semibold">אחסון ופרטיות</h2>
         <p>
