@@ -2,6 +2,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createLocalBackend } from '@tuck/backend'
+import { buildTuckSnapshot } from '@tuck/mcp'
 import { TUCK_SNAPSHOT_SCHEMA } from '@tuck/shared'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRelayApp } from './app.ts'
@@ -1277,5 +1279,123 @@ describe('@tuck/mcp-relay', () => {
       rotatedEnv,
     )
     expect(newTokenAccepted.status).toBe(200)
+  })
+
+  it('publishes a real buildTuckSnapshot(backend) to createRelayApp and serves it over OAuth MCP tools without PII', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-relay-e2e-'))
+    tempDirs.push(dir)
+    const dbPath = path.join(dir, 'tuck.db')
+    const backend = createLocalBackend({ dbPath })
+
+    try {
+      const caller = backend.createCaller()
+      await caller.sync.ingestBankBatch({
+        batchId: 'relay-e2e-batch-001',
+        source: {
+          collector: 'test',
+          collectorVersion: '1.0.0',
+          provider: 'hapoalim',
+          mode: 'fixture',
+        },
+        coverage: {
+          startDate: '2026-12-01',
+          scrapedAt: '2026-12-28T10:00:00.000Z',
+          combineInstallments: false,
+        },
+        accounts: [
+          {
+            accountNumber: '12-345-678901',
+            currency: 'ILS',
+            balance: 41_500,
+            txns: [
+              {
+                type: 'normal',
+                identifier: 'e2e-sal-1',
+                date: '2026-12-10',
+                processedDate: '2026-12-10',
+                originalAmount: 24_000,
+                originalCurrency: 'ILS',
+                chargedAmount: 24_000,
+                description: 'משכורת חודשית',
+                status: 'completed',
+              },
+              {
+                type: 'normal',
+                identifier: 'e2e-groc-1',
+                date: '2026-12-18',
+                processedDate: '2026-12-18',
+                originalAmount: -640.5,
+                originalCurrency: 'ILS',
+                chargedAmount: -640.5,
+                description: 'שופרסל דיל 312345678 person@example.com',
+                status: 'completed',
+              },
+            ],
+          },
+        ],
+      })
+
+      await caller.cashflow.upsertEarmark({
+        name: 'קרן חופשה',
+        monthlyContribution: 1200,
+        startMonth: '2026-12',
+      })
+
+      const snapshot = buildTuckSnapshot(backend, {
+        now: new Date('2026-12-29T12:00:00.000Z'),
+      })
+
+      const { app } = buildTestApp()
+      const publishRes = await app.request('/api/snapshot', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${PUBLISH_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(snapshot),
+      })
+      expect(publishRes.status).toBe(200)
+
+      const accessToken = await runOAuthPkceFlow(app)
+
+      const overviewRpc = await mcpJsonRpc(app, accessToken, {
+        jsonrpc: '2.0',
+        id: 101,
+        method: 'tools/call',
+        params: { name: 'get_household_overview', arguments: {} },
+      })
+      const overviewText = (
+        (overviewRpc.result?.content as Array<{ text: string }>)[0]?.text ?? ''
+      )
+      const overview = JSON.parse(overviewText) as {
+        netWorthIls: { bankAndCashIls: number }
+      }
+      expect(overview.netWorthIls.bankAndCashIls).toBe(41_500)
+
+      const searchRpc = await mcpJsonRpc(app, accessToken, {
+        jsonrpc: '2.0',
+        id: 102,
+        method: 'tools/call',
+        params: {
+          name: 'search_transactions',
+          arguments: { startDate: '2026-12-01', endDate: '2026-12-31' },
+        },
+      })
+      const searchText = (
+        (searchRpc.result?.content as Array<{ text: string }>)[0]?.text ?? ''
+      )
+      const search = JSON.parse(searchText) as {
+        matchedCount: number
+        transactions: Array<{ accountAlias: string; description: string }>
+      }
+      expect(search.matchedCount).toBe(2)
+      expect(search.transactions[0]?.accountAlias).toBe('account #1')
+      // Privacy boundary holds end-to-end across backend -> mcp -> relay
+      expect(searchText).not.toContain('12-345-678901')
+      expect(searchText).not.toContain('312345678')
+      expect(searchText).not.toContain('person@example.com')
+    } finally {
+      backend.close()
+    }
   })
 })

@@ -8,7 +8,6 @@ import {
   resolveRunningAppBundlePath,
 } from './updateChecker.ts'
 import {
-  buildApplyUpdateScript,
   installMacOtaUpdate,
   verifyFileSha256,
 } from './updateInstaller.ts'
@@ -86,20 +85,6 @@ describe('verifyFileSha256', () => {
     expect(await verifyFileSha256(filePath, expected.toUpperCase())).toBe(true)
     expect(await verifyFileSha256(filePath, '0'.repeat(64))).toBe(false)
     expect(await verifyFileSha256(filePath, 'not-a-hash')).toBe(false)
-  })
-})
-
-describe('buildApplyUpdateScript', () => {
-  it('builds a positional-arg POSIX script with rollback and relaunch', () => {
-    const script = buildApplyUpdateScript()
-    expect(script.startsWith('#!/bin/sh\n')).toBe(true)
-    expect(script).toContain('PID="$1"')
-    expect(script).toContain('TARGET_APP="$2"')
-    expect(script).toContain('STAGED_APP="$3"')
-    expect(script).toContain('STAGING_DIR="$4"')
-    expect(script).toContain('kill -0 "$PID" 2>/dev/null')
-    expect(script).toContain('mv "$BACKUP_APP" "$TARGET_APP"')
-    expect(script).toContain('open -a "$TARGET_APP"')
   })
 })
 

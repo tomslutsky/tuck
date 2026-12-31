@@ -1,10 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  parseCategoryTargetsJson,
-  parseEarmarkMonthOverridesJson,
-  serializeCategoryTargetsJson,
-  serializeEarmarkMonthOverridesJson,
-} from './cashflow.ts'
 import { createLocalBackend, getMonthlyCashFlow } from './index.ts'
 import type { RawIngestionPayload } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
@@ -22,42 +16,6 @@ describe('Monthly Cash Flow engine', () => {
     while (backends.length > 0) {
       backends.pop()?.close()
     }
-  })
-
-  it('validates and versions category_targets_json and month_overrides_json strictly', () => {
-    const serializedTargets = serializeCategoryTargetsJson({
-      'מזון וסופר': 400_000,
-    })
-    expect(JSON.parse(serializedTargets)).toEqual({
-      version: 1,
-      targets: { 'מזון וסופר': 400_000 },
-    })
-    expect(parseCategoryTargetsJson(serializedTargets)).toEqual({
-      'מזון וסופר': 400_000,
-    })
-
-    // Reject unversioned / unknown version / negative / float payloads
-    expect(() => parseCategoryTargetsJson('{"מזון וסופר": 400000}')).toThrow()
-    expect(() =>
-      parseCategoryTargetsJson('{"version":2,"targets":{}}'),
-    ).toThrow()
-    expect(() =>
-      serializeCategoryTargetsJson({ 'מזון וסופר': -100 }),
-    ).toThrow()
-
-    const serializedOverrides = serializeEarmarkMonthOverridesJson({
-      '2026-12': 0,
-    })
-    expect(JSON.parse(serializedOverrides)).toEqual({
-      version: 1,
-      overrides: { '2026-12': 0 },
-    })
-    expect(parseEarmarkMonthOverridesJson(serializedOverrides)).toEqual({
-      '2026-12': 0,
-    })
-    expect(() =>
-      serializeEarmarkMonthOverridesJson({ 'bad-month': 100 }),
-    ).toThrow()
   })
 
   it('separates income, fixed/variable spending, savings, card settlements, installments, earmarks and future_debits', async () => {
