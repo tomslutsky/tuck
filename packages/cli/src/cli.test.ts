@@ -8,38 +8,9 @@ import {
   getBrowserSessionStatus,
 } from '@tuck/collector'
 import { describe, expect, it } from 'vitest'
-import { formatHelpText, getDefaultDbPath, runCli } from './cli.ts'
+import { runCli } from './cli.ts'
 
 describe('CLI local-first commands', () => {
-  it('prints clean local-first help text', async () => {
-    const stdoutLines: Array<string> = []
-    const stderrLines: Array<string> = []
-    const exit = await runCli(['--help'], {
-      stdout: (line) => stdoutLines.push(line),
-      stderr: (line) => stderrLines.push(line),
-    })
-
-    expect(exit).toBe(0)
-    expect(stderrLines).toEqual([])
-    const help = stdoutLines.join('\n')
-    expect(help).toBe(formatHelpText())
-    expect(help).toContain('tuck ingest')
-    expect(help).toContain('tuck schema')
-  })
-
-  it('resolves unified macOS Tuck DB path by default', () => {
-    const tmpHome = '/nonexistent-tuck-home-dir'
-    expect(getDefaultDbPath('darwin', tmpHome)).toBe(
-      path.join(
-        tmpHome,
-        'Library',
-        'Application Support',
-        'Tuck',
-        'tuck.db',
-      ),
-    )
-  })
-
   it('prints the tuck.batch/v1 JSON schema with `schema` command', async () => {
     const stdoutLines: Array<string> = []
     const stderrLines: Array<string> = []

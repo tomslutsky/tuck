@@ -3,13 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  CLAUDE_ALLOWED_TOOLS,
-  CLAUDE_DISALLOWED_TOOLS,
   buildClaudeArgs,
   buildClaudeMcpConfig,
   buildClaudeSubprocessEnv,
   createClaudeStreamParser,
-  findClaudeBinary,
   parseClaudeAuthStatusOutput,
   writeTempMcpConfig,
 } from './claudeDriver.ts'
@@ -401,30 +398,20 @@ describe('claudeDriver', () => {
     })
   })
 
-  describe('CLI arguments, tool restrictions, and env allowlist', () => {
-    it('passes strict read-only tool restrictions and optional resume/model args', () => {
+  describe('CLI tool restrictions, env allowlist, and auth status', () => {
+    it('enforces read-only tuck MCP allowlist and disallows destructive tools', () => {
       const args = buildClaudeArgs({
         prompt: 'כמה הוצאנו החודש?',
         mcpConfigPath: '/tmp/tuck-mcp.json',
-        sessionId: 'sess-123',
-        model: 'sonnet',
       })
 
-      expect(args).toContain('-p')
-      expect(args).toContain('כמה הוצאנו החודש?')
-      expect(args).toContain('--output-format')
-      expect(args).toContain('stream-json')
-      expect(args).toContain('--verbose')
-      expect(args).toContain('--mcp-config')
-      expect(args).toContain('/tmp/tuck-mcp.json')
       expect(args).toContain('--strict-mcp-config')
 
       const allowedIdx = args.indexOf('--allowedTools')
-      expect(args[allowedIdx + 1]).toBe(CLAUDE_ALLOWED_TOOLS)
       expect(args[allowedIdx + 1]).toBe('mcp__tuck__*')
 
       const disallowedIdx = args.indexOf('--disallowedTools')
-      expect(args[disallowedIdx + 1]).toBe(CLAUDE_DISALLOWED_TOOLS)
+      const disallowed = args[disallowedIdx + 1]?.split(',') ?? []
       for (const forbidden of [
         'Bash',
         'Edit',
@@ -438,14 +425,8 @@ describe('claudeDriver', () => {
         'Grep',
         'Agent',
       ]) {
-        expect(args[disallowedIdx + 1]?.split(',')).toContain(forbidden)
+        expect(disallowed).toContain(forbidden)
       }
-
-      const resumeIdx = args.indexOf('--resume')
-      expect(args[resumeIdx + 1]).toBe('sess-123')
-
-      const modelIdx = args.indexOf('--model')
-      expect(args[modelIdx + 1]).toBe('sonnet')
     })
 
     it('strictly allowlists subprocess env vars and never leaks secrets', () => {
@@ -464,15 +445,7 @@ describe('claudeDriver', () => {
       expect(env).not.toHaveProperty('BANK_PASSWORD')
     })
 
-    it('detects claude binary in standard locations and parses auth status', () => {
-      const found = findClaudeBinary({
-        env: { PATH: '/usr/bin' },
-        homeDir: '/Users/demo',
-        existsSync: (p) => p === '/Users/demo/.local/bin/claude',
-        readdirSync: () => [],
-      })
-      expect(found).toBe('/Users/demo/.local/bin/claude')
-
+    it('parses claude auth status output', () => {
       expect(
         parseClaudeAuthStatusOutput(
           JSON.stringify({

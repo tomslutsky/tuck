@@ -108,10 +108,6 @@ describe('checkGitHubReleaseUpdate', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1)
     const [url, init] = fetchFn.mock.calls[0]!
     expect(url).toBe('https://api.github.com/repos/tomslutsky/tuck/releases/latest')
-    expect(init?.headers).toEqual({
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'Tuck-Desktop/0.1.0',
-    })
     expect(init?.signal).toBeInstanceOf(AbortSignal)
 
     expect(result).toEqual({

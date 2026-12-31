@@ -80,6 +80,8 @@ npm -w @tuck/desktop run build   # Verify production renderer + Electron bundles
    - Prefer return-type inference; omit redundant explicit return types unless needed for public boundaries, type guards, or recursion.
 6. **Database migrations**:
    - Every schema change in `packages/backend/src/schema.ts` requires a sequential SQL migration in `packages/backend/drizzle/` registered in `packages/backend/drizzle/meta/_journal.json`, plus an integration test.
+7. **Testing Principle**:
+   - Follow the Testing Trophy ("Write tests. Not too many. Mostly integration."): prefer integration tests at real boundaries (tRPC router + real SQLite migrations, MCP server over `InMemoryTransport`, CLI commands, HTTP relay) over mocked unit tests. Reserve unit tests for pure, complex domain logic (tax engines, parsers, reconciliation/scheduling math, security redaction). Avoid testing private internals, exact UI copy, or TypeScript/Zod shapes already exercised by an integration flow.
 
 ---
 

@@ -5,7 +5,6 @@ import { ScraperProgressTypes } from 'israeli-bank-scrapers/lib/definitions.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCollector } from './collector.ts'
 import { buildFixtureScrapeResult } from './fixture.ts'
-import { PersistentHapoalim } from './hapoalim.ts'
 import { InMemorySecretStore } from './keychain.ts'
 import type { CreateCollectorOptions, LocalSyncTarget } from './collector.ts'
 import type { PersistentHapoalimOptions } from './hapoalim.ts'
@@ -370,45 +369,5 @@ describe('createCollector', () => {
         batchId: 'conflict-batch-001',
       }),
     ).rejects.toThrow(/Batch ID conflict/)
-  })
-})
-
-describe('PersistentHapoalim smart login', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-  })
-
-  it('injects --user-data-dir into browser args and succeeds immediately when already on homepage', async () => {
-    const scraper = new PersistentHapoalim({
-      companyId: 'hapoalim' as PersistentHapoalimOptions['companyId'],
-      startDate: new Date('2026-11-24T00:00:00.000Z'),
-      userDataDir: '/tmp/tuck-test-hapoalim-profile',
-    })
-
-    const opts = (scraper as unknown as { options: { args?: Array<string>; showBrowser?: boolean } }).options
-    expect(opts.showBrowser).toBe(true)
-    expect(opts.args).toContain(
-      `--user-data-dir=${path.resolve('/tmp/tuck-test-hapoalim-profile')}`,
-    )
-
-    const evaluate = vi.fn((fn: (allowed: Array<string>) => boolean, allowed: Array<string>) => {
-      vi.stubGlobal(
-        'location',
-        new URL('https://login.bankhapoalim.co.il/ng-portals/rb/he/homepage'),
-      )
-      return Promise.resolve(fn(allowed))
-    })
-    const waitForFunction = vi.fn()
-    Object.assign(scraper, { page: { evaluate, waitForFunction } })
-    vi.spyOn(scraper, 'navigateTo').mockResolvedValue()
-
-    const result = await scraper.login({
-      userCode: 'demo-user',
-      password: 'demo-password',
-    })
-
-    expect(result).toEqual({ success: true })
-    expect(waitForFunction).not.toHaveBeenCalled()
   })
 })

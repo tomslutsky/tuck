@@ -15,8 +15,6 @@ import {
   defineMutation,
   defineQuery,
   endpoint,
-  resolveTuckDataDir,
-  resolveTuckDbPath,
   router,
 } from './index.ts'
 import { categoryRules } from './schema.ts'
@@ -1399,41 +1397,6 @@ describe('Local-first Tuck Backend', () => {
     const finalBackups = listBackups()
     expect(finalBackups).toHaveLength(5)
     expect(finalBackups).not.toContain(backupsAfterM1[0])
-  })
-
-  it('resolves canonical Tuck data directory and DB path across platforms', () => {
-    const homeDir = '/Users/demo'
-
-    expect(
-      resolveTuckDataDir({
-        platform: 'darwin',
-        homeDir,
-      }),
-    ).toBe(path.join(homeDir, 'Library', 'Application Support', 'Tuck'))
-
-    expect(
-      resolveTuckDbPath({
-        platform: 'darwin',
-        homeDir,
-      }),
-    ).toBe(
-      path.join(homeDir, 'Library', 'Application Support', 'Tuck', 'tuck.db'),
-    )
-
-    expect(
-      resolveTuckDbPath({
-        platform: 'win32',
-        homeDir,
-        appDataDir: 'C:\\Users\\demo\\AppData\\Roaming',
-      }),
-    ).toBe(path.join('C:\\Users\\demo\\AppData\\Roaming', 'Tuck', 'tuck.db'))
-
-    expect(
-      resolveTuckDbPath({
-        platform: 'linux',
-        homeDir,
-      }),
-    ).toBe(path.join(homeDir, '.tuck', 'tuck.db'))
   })
 
   it('throws typed TRPCError codes for domain error conditions', async () => {
