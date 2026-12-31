@@ -3,6 +3,10 @@
 Thank you for your interest in contributing to **Tuck**! Whether you want to add a new financial connector, support another Israeli payslip format, improve Hebrew RTL UX, or fix a bug — this guide will get you up and running quickly.
 
 > **Building a new connector?** Jump straight to [docs/CONNECTORS.md](docs/CONNECTORS.md) and the runnable templates in [examples/connectors/](examples/connectors/).
+>
+> **Naming note:** The app is branded **Tuck**, while internal package scopes (`@famfin/*`), schemas (`famfin.batch/v1`), and the legacy local data folder keep the original `famfin` identifier for backwards compatibility.
+>
+> **OS support for contributors:** `typecheck`, `npm test`, `@famfin/desktop` builds, and Tier 1/2/4 connectors run on **macOS, Linux, and Windows** (CI runs on `ubuntu-latest`). Only live macOS Keychain scraping and `.dmg` packaging require macOS.
 
 ---
 
@@ -38,7 +42,7 @@ npm -w @famfin/desktop run build   # Verify production renderer + Electron bundl
   3. `npm test`
   4. `npm -w @famfin/desktop run build`
 - **Formatting**: Run `npm run format` (Prettier, configured in [`.prettierrc`](.prettierrc)) to keep formatting consistent.
-- **ESLint**: `npm run lint` runs `npm run typecheck` plus ESLint (`eslint.config.mjs`). ESLint is not yet enforced in CI while pre-existing rule cleanup is underway, so avoid introducing new lint errors in files you touch.
+- **ESLint**: `npm run lint` runs `npm run typecheck` plus ESLint (`eslint.config.mjs`). ESLint is not yet enforced in CI while pre-existing rule cleanup is underway — check only the files you touch with `npx eslint <path/to/changed-file.ts>`.
 
 ### Production Builds & Mobile Relay
 
