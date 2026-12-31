@@ -27,7 +27,7 @@ import {
 } from '~/components/ui/collapsible'
 import { Spinner } from '~/components/ui/spinner'
 import { cn } from '~/lib/utils'
-import type { AssistantProposal, ProposalResolution } from '@famfin/shared'
+import type { AssistantProposal, ProposalResolution } from '@tuck/shared'
 import type { SyncItemRunState } from '~/lib/proposalExecutor'
 
 export interface AssistantProposalCardProps {

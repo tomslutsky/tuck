@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto'
 import {
   assistantProposalSchema,
   proposalResolutionSchema,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assistantMessages, assistantThreads } from './schema.ts'
 import { defineMutation, defineQuery } from './server.ts'
-import type { ProposalResolution } from '@famfin/shared'
+import type { ProposalResolution } from '@tuck/shared'
 
 export const assistantTurnPartSchema = z.discriminatedUnion('kind', [
   z.object({

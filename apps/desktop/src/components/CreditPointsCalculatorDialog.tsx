@@ -3,7 +3,7 @@ import {
   DEFAULT_ISRAEL_TAX_YEAR,
   RESERVE_DUTY_TIERS,
   calculateIsraeliCreditPoints,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { Calculator, Plus, Trash2 } from 'lucide-react'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
@@ -52,7 +52,7 @@ import { formatWholeCurrency } from '~/lib/format'
 import type {
   CreditPointsChild,
   NormalizedCreditPointsProfile,
-} from '@famfin/shared'
+} from '@tuck/shared'
 
 const DEFAULT_PROFILE: NormalizedCreditPointsProfile = {
   isIsraeliResident: true,

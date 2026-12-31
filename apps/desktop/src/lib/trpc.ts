@@ -40,14 +40,14 @@ import type {
   TransactionItemDto,
   TransactionPageCursor,
   VisitDiffDto,
-} from '@famfin/backend'
-import type { RawIngestionProvider } from '@famfin/shared'
+} from '@tuck/backend'
+import type { RawIngestionProvider } from '@tuck/shared'
 
 export type RouterOutputs = inferRouterOutputs<AppRouter>
 export type PortfolioOverviewData =
   RouterOutputs['investments']['getPortfolioOverview']
 
-interface FamFinTrpcBridge {
+interface TuckTrpcBridge {
   request: (payload: {
     type: 'query' | 'mutation'
     path: string
@@ -68,8 +68,8 @@ interface FamFinTrpcBridge {
 }
 
 function getTrpcBridge() {
-  const bridge = (window as unknown as { famfinTrpc?: FamFinTrpcBridge })
-    .famfinTrpc
+  const bridge = (window as unknown as { tuckTrpc?: TuckTrpcBridge })
+    .tuckTrpc
   if (!bridge) {
     throw new Error('Tuck tRPC IPC bridge is not available')
   }
@@ -845,7 +845,7 @@ export function useUploadMasleka() {
   })
 }
 
-export function useIngestFamfinBatch() {
+export function useIngestTuckBatch() {
   return useMutation({
     mutationFn: (batch: Parameters<typeof trpc.sync.ingestBatch.mutate>[0]) =>
       trpc.sync.ingestBatch.mutate(batch),

@@ -2,23 +2,23 @@ import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { FAMFIN_SNAPSHOT_SCHEMA } from '@famfin/shared'
+import { TUCK_SNAPSHOT_SCHEMA } from '@tuck/shared'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRelayApp } from './app.ts'
 import { KvSnapshotStore } from './kvStore.ts'
 import { FileSnapshotStore, InMemorySnapshotStore } from './store.ts'
 import worker, { resetWorkerAppCache } from './worker.ts'
-import type { FamfinSnapshot } from '@famfin/shared'
+import type { TuckSnapshot } from '@tuck/shared'
 import type { KvNamespaceLike } from './kvStore.ts'
 
-const BASE_URL = 'https://relay.famfin.example'
+const BASE_URL = 'https://relay.tuck.example'
 const PUBLISH_TOKEN = 'test-publish-token-super-secret-0123456789'
 const PASSPHRASE = 'test-household-passphrase-2026'
 const TOKEN_SECRET = 'test-hmac-signing-secret-0123456789abcdef'
 
-function createSampleSnapshot(): FamfinSnapshot {
+function createSampleSnapshot(): TuckSnapshot {
   return {
-    schema: FAMFIN_SNAPSHOT_SCHEMA,
+    schema: TUCK_SNAPSHOT_SCHEMA,
     generatedAt: '2026-12-29T12:30:00.000Z',
     overview: {
       asOfIso: '2026-12-29T12:30:00.000Z',
@@ -659,7 +659,7 @@ async function mcpJsonRpc(
   }
 }
 
-describe('@famfin/mcp-relay', () => {
+describe('@tuck/mcp-relay', () => {
   const tempDirs: Array<string> = []
 
   afterEach(() => {
@@ -718,7 +718,7 @@ describe('@famfin/mcp-relay', () => {
         Authorization: `Bearer ${PUBLISH_TOKEN}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ schema: 'famfin.snapshot/v1', broken: true }),
+      body: JSON.stringify({ schema: 'tuck.snapshot/v1', broken: true }),
     })
     expect(badPayload.status).toBe(400)
 
@@ -832,7 +832,7 @@ describe('@famfin/mcp-relay', () => {
     })
     expect(
       (initRes.result?.serverInfo as { name: string } | undefined)?.name,
-    ).toBe('famfin')
+    ).toBe('tuck')
 
     // MCP tools/list -> strictly ONLY the 10 read-only tools, ZERO propose_* tools
     const listRes = await mcpJsonRpc(app, accessToken, {
@@ -956,7 +956,7 @@ describe('@famfin/mcp-relay', () => {
   })
 
   it('persists snapshots atomically with 0600 permissions in FileSnapshotStore', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-relay-store-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-relay-store-'))
     tempDirs.push(dir)
 
     const store = new FileSnapshotStore(dir)
@@ -973,7 +973,7 @@ describe('@famfin/mcp-relay', () => {
   })
 
   it('encrypts snapshots at rest with AES-256-GCM when encryptionSecret is provided', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-relay-enc-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-relay-enc-'))
     tempDirs.push(dir)
 
     // Seed a legacy plaintext file to verify it gets cleaned up on encrypted write
@@ -995,7 +995,7 @@ describe('@famfin/mcp-relay', () => {
     // Raw file on disk does not contain plaintext snapshot fields
     const rawOnDisk = fs.readFileSync(store.filePath, 'utf8')
     expect(rawOnDisk).not.toContain('שופרסל')
-    expect(rawOnDisk).not.toContain('famfin.snapshot/v1')
+    expect(rawOnDisk).not.toContain('tuck.snapshot/v1')
     expect(rawOnDisk).not.toContain('493300')
 
     // Decrypts cleanly with the right key
@@ -1171,7 +1171,7 @@ describe('@famfin/mcp-relay', () => {
 
     // Missing bindings returns 503 with list of missing bindings
     const unconfigured = await worker.fetch(
-      new Request('https://famfin-relay.workers.dev/health'),
+      new Request('https://tuck-relay.workers.dev/health'),
       {},
     )
     expect(unconfigured.status).toBe(503)
@@ -1179,20 +1179,20 @@ describe('@famfin/mcp-relay', () => {
       missingBindings: Array<string>
     }
     expect(missingBody.missingBindings).toContain('SNAPSHOT_KV')
-    expect(missingBody.missingBindings).toContain('FAMFIN_RELAY_PUBLISH_TOKEN')
+    expect(missingBody.missingBindings).toContain('TUCK_RELAY_PUBLISH_TOKEN')
 
     const env = {
       SNAPSHOT_KV: mockKv,
-      FAMFIN_RELAY_PUBLISH_TOKEN: PUBLISH_TOKEN,
-      FAMFIN_RELAY_PASSPHRASE: PASSPHRASE,
-      FAMFIN_RELAY_TOKEN_SECRET: TOKEN_SECRET,
-      FAMFIN_RELAY_ENCRYPTION_KEY: 'worker-kv-encryption-secret-0123456789',
+      TUCK_RELAY_PUBLISH_TOKEN: PUBLISH_TOKEN,
+      TUCK_RELAY_PASSPHRASE: PASSPHRASE,
+      TUCK_RELAY_TOKEN_SECRET: TOKEN_SECRET,
+      TUCK_RELAY_ENCRYPTION_KEY: 'worker-kv-encryption-secret-0123456789',
     }
 
     // Publish snapshot via Worker handler (baseUrl auto-derived from request origin)
     const snapshot = createSampleSnapshot()
     const publishRes = await worker.fetch(
-      new Request('https://famfin-relay.workers.dev/api/snapshot', {
+      new Request('https://tuck-relay.workers.dev/api/snapshot', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${PUBLISH_TOKEN}`,
@@ -1205,14 +1205,14 @@ describe('@famfin/mcp-relay', () => {
     expect(publishRes.status).toBe(200)
 
     // Verify KV value is AES-256-GCM encrypted (no plaintext fields stored)
-    const storedRaw = kvData.get('famfin:snapshot:v1')
+    const storedRaw = kvData.get('tuck:snapshot:v1')
     expect(storedRaw).toBeTruthy()
     expect(storedRaw).not.toContain('שופרסל')
-    expect(storedRaw).not.toContain('famfin.snapshot/v1')
+    expect(storedRaw).not.toContain('tuck.snapshot/v1')
 
     // KvSnapshotStore decrypts cleanly with right key and rejects wrong key
     const kvStore = new KvSnapshotStore(mockKv, {
-      encryptionSecret: env.FAMFIN_RELAY_ENCRYPTION_KEY,
+      encryptionSecret: env.TUCK_RELAY_ENCRYPTION_KEY,
     })
     expect(await kvStore.get()).toEqual(snapshot)
 
@@ -1224,18 +1224,18 @@ describe('@famfin/mcp-relay', () => {
     // Protected resource metadata uses auto-derived Worker origin
     const prmRes = await worker.fetch(
       new Request(
-        'https://famfin-relay.workers.dev/.well-known/oauth-protected-resource',
+        'https://tuck-relay.workers.dev/.well-known/oauth-protected-resource',
       ),
       env,
     )
     expect(prmRes.status).toBe(200)
     expect(await prmRes.json()).toMatchObject({
-      resource: 'https://famfin-relay.workers.dev/mcp',
-      authorization_servers: ['https://famfin-relay.workers.dev'],
+      resource: 'https://tuck-relay.workers.dev/mcp',
+      authorization_servers: ['https://tuck-relay.workers.dev'],
     })
 
     const healthRes = await worker.fetch(
-      new Request('https://famfin-relay.workers.dev/health'),
+      new Request('https://tuck-relay.workers.dev/health'),
       env,
     )
     expect(await healthRes.json()).toEqual({
@@ -1249,11 +1249,11 @@ describe('@famfin/mcp-relay', () => {
     expect(rotatedPublishToken.length).toBe(PUBLISH_TOKEN.length)
     const rotatedEnv = {
       ...env,
-      FAMFIN_RELAY_PUBLISH_TOKEN: rotatedPublishToken,
+      TUCK_RELAY_PUBLISH_TOKEN: rotatedPublishToken,
     }
 
     const oldTokenRejected = await worker.fetch(
-      new Request('https://famfin-relay.workers.dev/api/snapshot', {
+      new Request('https://tuck-relay.workers.dev/api/snapshot', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${PUBLISH_TOKEN}`,
@@ -1266,7 +1266,7 @@ describe('@famfin/mcp-relay', () => {
     expect(oldTokenRejected.status).toBe(401)
 
     const newTokenAccepted = await worker.fetch(
-      new Request('https://famfin-relay.workers.dev/api/snapshot', {
+      new Request('https://tuck-relay.workers.dev/api/snapshot', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${rotatedPublishToken}`,

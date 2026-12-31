@@ -4,9 +4,7 @@ Thank you for your interest in contributing to **Tuck**! Whether you want to add
 
 > **Building a new connector?** Jump straight to [docs/CONNECTORS.md](docs/CONNECTORS.md) and the runnable templates in [examples/connectors/](examples/connectors/).
 >
-> **Naming note:** The app is branded **Tuck**, while internal package scopes (`@famfin/*`), schemas (`famfin.batch/v1`), and the legacy local data folder keep the original `famfin` identifier for backwards compatibility.
->
-> **OS support for contributors:** `typecheck`, `npm test`, `@famfin/desktop` builds, and Tier 1/2/4 connectors run on **macOS, Linux, and Windows** (CI runs on `ubuntu-latest`). Only live macOS Keychain scraping and `.dmg` packaging require macOS.
+> **OS support for contributors:** `typecheck`, `npm test`, `@tuck/desktop` builds, and Tier 1/2/4 connectors run on **macOS, Linux, and Windows** (CI runs on `ubuntu-latest`). Only live macOS Keychain scraping and `.dmg` packaging require macOS.
 
 ---
 
@@ -29,7 +27,7 @@ npm install
 npm run dev          # Launch Tuck desktop in dev mode (Vite + Electron watch)
 npm run typecheck    # Typecheck all 7 workspaces
 npm test             # Run the full Vitest suite across all workspaces
-npm -w @famfin/desktop run build   # Verify production renderer + Electron bundles
+npm -w @tuck/desktop run build   # Verify production renderer + Electron bundles
 ```
 
 > **Troubleshooting `better-sqlite3` ABI mismatch:** Running `npm run package:mac` rebuilds `better-sqlite3` for Electron's Node ABI. If `npm test` later fails with a `NODE_MODULE_VERSION` mismatch in plain Node.js, run `npm rebuild better-sqlite3`.
@@ -40,7 +38,7 @@ npm -w @famfin/desktop run build   # Verify production renderer + Electron bundl
   1. `npm ci`
   2. `npm run typecheck`
   3. `npm test`
-  4. `npm -w @famfin/desktop run build`
+  4. `npm -w @tuck/desktop run build`
 - **Formatting**: Run `npm run format` (Prettier, configured in [`.prettierrc`](.prettierrc)) to keep formatting consistent.
 - **ESLint**: `npm run lint` runs `npm run typecheck` plus ESLint (`eslint.config.mjs`). ESLint is not yet enforced in CI while pre-existing rule cleanup is underway — check only the files you touch with `npx eslint <path/to/changed-file.ts>`.
 
@@ -55,11 +53,11 @@ npm -w @famfin/desktop run build   # Verify production renderer + Electron bundl
 
 | Workspace | Responsibility |
 | --- | --- |
-| `packages/shared` | Pure Zod v4 contracts (`famfin.batch/v1`, `famfin.preset/v1`, `famfin.snapshot/v1`, `famfin.proposal/v1`), canonical categories, Israeli tax tables & engine (`src/tax/`). Zero Node/Electron dependencies. |
+| `packages/shared` | Pure Zod v4 contracts (`tuck.batch/v1`, `tuck.preset/v1`, `tuck.snapshot/v1`, `tuck.proposal/v1`), canonical categories, Israeli tax tables & engine (`src/tax/`). Zero Node/Electron dependencies. |
 | `packages/backend` | Electron-free Drizzle ORM (`better-sqlite3`), migrations (`drizzle/`), stateless `defineQuery` / `defineMutation` / `defineAction` functions, payslip PDF parser, and tRPC v11 router. |
 | `packages/collector` | Local Israeli bank & credit card scraper wrapper (`israeli-bank-scrapers`), Keychain secret store, and persistent browser session manager. |
-| `packages/cli` | Local CLI (`famfin ingest`, `famfin validate`, `famfin schema`, `--reset-session`). Run via `npm run cli -- <args>` or `npx tsx packages/cli/src/cli.ts <args>`. |
-| `packages/mcp` | Strictly read-only MCP server (`@famfin/mcp/server` has zero native DB deps). |
+| `packages/cli` | Local CLI (`tuck ingest`, `tuck validate`, `tuck schema`, `--reset-session`). Run via `npm run cli -- <args>` or `npx tsx packages/cli/src/cli.ts <args>`. |
+| `packages/mcp` | Strictly read-only MCP server (`@tuck/mcp/server` has zero native DB deps). |
 | `apps/desktop` | Electron main/preload + React + Vite + TanStack Router/Query + shadcn (Base UI, Hebrew RTL). |
 | `apps/mcp-relay` | Stateless Hono + OAuth 2.1 PKCE + AES-256-GCM KV read-only mobile MCP relay (Cloudflare Workers). |
 
@@ -96,7 +94,7 @@ npm -w @famfin/desktop run build   # Verify production renderer + Electron bundl
    - If you're adding a connector or CSV/XLSX preset, validate it with `npx tsx packages/cli/src/cli.ts validate <file>` (or `npm run cli -- validate <file>`).
 3. **Run all local verification checks**:
    ```bash
-   npm run typecheck && npm test && npm -w @famfin/desktop run build
+   npm run typecheck && npm test && npm -w @tuck/desktop run build
    ```
 4. **Run a privacy check on your diff**:
    ```bash
@@ -104,7 +102,7 @@ npm -w @famfin/desktop run build   # Verify production renderer + Electron bundl
    ```
    Confirm no `.db` files, `.env` files, real financial exports, tokens, or personal screenshots are staged.
 5. **Push your branch and open a Pull Request** against `main`, filling out the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
-6. **Wait for CI to go green** (`CI` workflow runs `typecheck`, `test`, and `@famfin/desktop` `build` on `ubuntu-latest`).
+6. **Wait for CI to go green** (`CI` workflow runs `typecheck`, `test`, and `@tuck/desktop` `build` on `ubuntu-latest`).
 
 ---
 
@@ -114,7 +112,7 @@ Before opening a PR, please verify:
 
 - [ ] `npm run typecheck` passes across all 7 workspaces
 - [ ] `npm test` passes (and new behavior is covered by tests with fictional fixtures)
-- [ ] `npm -w @famfin/desktop run build` succeeds (if desktop or shared/backend exports changed)
+- [ ] `npm -w @tuck/desktop run build` succeeds (if desktop or shared/backend exports changed)
 - [ ] No real financial records, tokens, credentials, or personal PDFs/XMLs are included anywhere in the diff
 - [ ] If adding a connector or preset, it validates cleanly with `npm run cli -- validate <file>`
 - [ ] I have read and agree to the [Contributor License Agreement](CLA.md)

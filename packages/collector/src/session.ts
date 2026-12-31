@@ -1,8 +1,8 @@
 import { chmod, mkdir, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { RAW_INGESTION_PROVIDERS } from '@famfin/shared'
-import type { RawIngestionPayload } from '@famfin/shared'
+import { RAW_INGESTION_PROVIDERS } from '@tuck/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 
 type RawIngestionProvider = RawIngestionPayload['source']['provider']
 
@@ -40,9 +40,9 @@ export function getDefaultProfileBaseDir(
   homeDir: string = os.homedir(),
 ) {
   if (platform === 'darwin') {
-    return path.join(homeDir, 'Library', 'Application Support', 'FamFin', 'profiles')
+    return path.join(homeDir, 'Library', 'Application Support', 'Tuck', 'profiles')
   }
-  return path.join(homeDir, '.config', 'famfin', 'profiles')
+  return path.join(homeDir, '.config', 'tuck', 'profiles')
 }
 
 export function getProfileDir(

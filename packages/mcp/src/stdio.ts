@@ -1,22 +1,22 @@
 #!/usr/bin/env node
 import path from 'node:path'
-import { createReadOnlyBackend, resolveFamFinDbPath } from '@famfin/backend'
+import { createReadOnlyBackend, resolveTuckDbPath } from '@tuck/backend'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   createBackendProposalAdapter,
   createBackendReadAdapter,
 } from './adapter.ts'
-import { createFamFinMcpServer } from './server.ts'
+import { createTuckMcpServer } from './server.ts'
 
 function resolveDbPath(argv: Array<string>) {
   const dbFlagIndex = argv.indexOf('--db')
   if (dbFlagIndex !== -1 && argv[dbFlagIndex + 1]) {
     return path.resolve(argv[dbFlagIndex + 1])
   }
-  if (process.env.FAMFIN_DB_PATH) {
-    return path.resolve(process.env.FAMFIN_DB_PATH)
+  if (process.env.TUCK_DB_PATH) {
+    return path.resolve(process.env.TUCK_DB_PATH)
   }
-  return resolveFamFinDbPath()
+  return resolveTuckDbPath()
 }
 
 async function main() {
@@ -29,7 +29,7 @@ async function main() {
   const proposalAdapter = readOnlyOnly
     ? undefined
     : createBackendProposalAdapter(readOnly.runQuery)
-  const server = createFamFinMcpServer(readAdapter, proposalAdapter)
+  const server = createTuckMcpServer(readAdapter, proposalAdapter)
   const transport = new StdioServerTransport()
 
   const shutdown = async () => {
@@ -50,6 +50,6 @@ async function main() {
 
 main().catch((err: unknown) => {
   const message = err instanceof Error ? err.message : String(err)
-  process.stderr.write(`[famfin-mcp] Fatal error: ${message}\n`)
+  process.stderr.write(`[tuck-mcp] Fatal error: ${message}\n`)
   process.exit(1)
 })

@@ -14,7 +14,7 @@ describe('crashLog', () => {
   })
 
   it('writes timestamped error entries with 0600 permissions and redacts secrets', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-crashlog-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-crashlog-'))
     tempDirs.push(dir)
     const logsDir = path.join(dir, 'logs')
     const logger = createCrashLogger(logsDir)
@@ -39,7 +39,7 @@ describe('crashLog', () => {
   })
 
   it('rotates main.log to main.prev.log when exceeding maxBytes', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-crashlog-rot-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-crashlog-rot-'))
     tempDirs.push(dir)
     const logsDir = path.join(dir, 'logs')
     const logger = createCrashLogger(logsDir, { maxBytes: 120 })

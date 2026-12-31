@@ -69,7 +69,7 @@ Tuck checks GitHub Releases automatically and shows a clean update button in the
 
 ## Privacy & Security
 
-- **Local-only storage**: All financial data stays in a local SQLite database (`~/Library/Application Support/FamFin/famfin.db` — *FamFin* is Tuck's original internal/legacy data folder name). Backups are written with `0600` permissions.
+- **Local-only storage**: All financial data stays in a local SQLite database (`~/Library/Application Support/Tuck/tuck.db`). Backups are written with `0600` permissions.
 - **OS Keychain**: Bank logins, IBKR Flex tokens, and relay tokens are stored in **macOS Keychain** — never in SQLite or plaintext files.
 - **Read-only AI boundary**: The AI assistant has zero write tools, zero bank credentials, and zero raw account/policy/grant numbers.
 - **In-memory payslip parsing**: Payslip PDFs are parsed locally in memory and never saved to disk or the database.
@@ -88,9 +88,9 @@ Tuck is built with Electron, React, TypeScript, Drizzle ORM (`better-sqlite3`), 
 | `apps/desktop` | Electron + React + Vite + TanStack Router/Query + shadcn (Base UI, Hebrew RTL) |
 | `apps/mcp-relay` | Stateless Hono + OAuth 2.1 + AES-256-GCM KV read-only MCP relay (Cloudflare Workers / Node) |
 | `packages/backend` | Electron-free Drizzle ORM (`better-sqlite3`) + stateless `defineQuery`/`defineMutation`/`defineAction` + tRPC v11 router |
-| `packages/mcp` | Privacy-hardened read-only MCP server (`@famfin/mcp/server` has zero native/Node DB deps) |
+| `packages/mcp` | Privacy-hardened read-only MCP server (`@tuck/mcp/server` has zero native/Node DB deps) |
 | `packages/collector` | Local Israeli bank/card scraper wrapper (`israeli-bank-scrapers`), Keychain store, and browser session manager |
-| `packages/shared` | Shared Zod v4 contracts (`famfin.batch/v1`, `famfin.preset/v1`, `famfin.snapshot/v1`, `famfin.proposal/v1`), Israeli tax tables/engine, categories, and heuristics |
+| `packages/shared` | Shared Zod v4 contracts (`tuck.batch/v1`, `tuck.preset/v1`, `tuck.snapshot/v1`, `tuck.proposal/v1`), Israeli tax tables/engine, categories, and heuristics |
 | `packages/cli` | Local CLI (`npm run cli -- ingest / validate / schema`) |
 
 ### Local Development
@@ -102,7 +102,7 @@ npm install
 npm run dev                        # Launch Tuck desktop in dev mode
 npm test                           # Run full Vitest suite across all workspaces
 npm run typecheck                  # Typecheck all 7 workspaces
-npm -w @famfin/desktop run build   # Production renderer + Electron bundles
+npm -w @tuck/desktop run build   # Production renderer + Electron bundles
 npm run package:mac                # Build unsigned arm64 .dmg + .zip in apps/desktop/release/
 ```
 
@@ -110,10 +110,10 @@ See [docs/PACKAGING.md](docs/PACKAGING.md) for production builds, macOS release 
 
 ### Contributing & Building Connectors
 
-Contributions are welcome — especially **new connectors** (CSV/XLSX presets, external `famfin.batch/v1` scripts, Israeli bank/card scrapers, and payslip PDF vendors).
+Contributions are welcome — especially **new connectors** (CSV/XLSX presets, external `tuck.batch/v1` scripts, Israeli bank/card scrapers, and payslip PDF vendors).
 
 - **[Contributing Guide](CONTRIBUTING.md)** — dev setup, workspace map, engineering rules, and step-by-step PR workflow.
-- **[Connector Author's Guide](docs/CONNECTORS.md)** — 4 tiers from zero-code CSV/XLSX presets (`famfin.preset/v1`) and standalone scripts in any language (`famfin.batch/v1` + `npm run cli -- validate` / `ingest`) to built-in scrapers and payslip parsers.
+- **[Connector Author's Guide](docs/CONNECTORS.md)** — 4 tiers from zero-code CSV/XLSX presets (`tuck.preset/v1`) and standalone scripts in any language (`tuck.batch/v1` + `npm run cli -- validate` / `ingest`) to built-in scrapers and payslip parsers.
 - **[Runnable Starter Examples](examples/connectors/)** — CI-validated JSON examples and Node/Python connector starters.
 - **[Security Policy](SECURITY.md)** — privacy invariants and private vulnerability reporting.
 - **[Contributor License Agreement](CLA.md)** — required for external Pull Requests.

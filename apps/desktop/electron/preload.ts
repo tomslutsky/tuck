@@ -10,14 +10,14 @@ import type {
 import type {
   RawIngestionProvider,
   SyncProgressEvent,
-} from '@famfin/collector'
+} from '@tuck/collector'
 import type {
   AgentProvider,
   AppUpdateProgress,
   AssistantSendInput,
   AssistantStatusOptions,
   AssistantStreamEvent,
-  FamFinBridge,
+  TuckBridge,
   NativeThemeMode,
   RelayDeployInput,
   RelayDeployStep,
@@ -27,7 +27,7 @@ import type {
   ScheduleStatus,
 } from './ipc.ts'
 
-const famfinBridge: FamFinBridge = {
+const tuckBridge: TuckBridge = {
   listProviders: () => ipcRenderer.invoke(IPC_CHANNELS.listProviders),
   getConfigStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getConfigStatus),
   saveProviderCredentials: (
@@ -204,8 +204,8 @@ const famfinBridge: FamFinBridge = {
   },
 }
 
-contextBridge.exposeInMainWorld('famfin', famfinBridge)
-contextBridge.exposeInMainWorld('famfinTrpc', {
+contextBridge.exposeInMainWorld('tuck', tuckBridge)
+contextBridge.exposeInMainWorld('tuckTrpc', {
   request: (payload: TrpcRequestPayload) =>
     ipcRenderer.invoke(TRPC_IPC_CHANNELS.request, payload),
   subscribe: (payload: TrpcSubscribePayload) => {

@@ -53,7 +53,7 @@ describe('parseDelimitedTable', () => {
     ])
 
     const batch = applyImportPreset(table.rows, {
-      schema: 'famfin.preset/v1',
+      schema: 'tuck.preset/v1',
       name: 'Card Export With Banner',
       target: 'bank/v1',
       provider: 'north_card',
@@ -87,7 +87,7 @@ describe('applyImportPreset', () => {
 
     const { rows } = parseDelimitedTable(csv)
     const preset = importPresetSchema.parse({
-      schema: 'famfin.preset/v1',
+      schema: 'tuck.preset/v1',
       name: 'Fictional Israeli Bank CSV',
       target: 'bank/v1',
       provider: 'fictional_bank',
@@ -112,7 +112,7 @@ describe('applyImportPreset', () => {
       scrapedAt: '2026-03-21T08:00:00Z',
     })
 
-    expect(batch.schema).toBe('famfin.batch/v1')
+    expect(batch.schema).toBe('tuck.batch/v1')
     expect(batch.kind).toBe('bank/v1')
     if (batch.kind === 'bank/v1') {
       expect(batch.payload.batchId).toBe('preset-test-bank-01')
@@ -155,7 +155,7 @@ describe('applyImportPreset', () => {
     const batch = applyImportPreset(
       rows,
       {
-        schema: 'famfin.preset/v1',
+        schema: 'tuck.preset/v1',
         name: 'Debit/Credit Bank Export',
         target: 'bank/v1',
         provider: 'north_bank',
@@ -197,7 +197,7 @@ describe('applyImportPreset', () => {
 
     const { rows } = parseDelimitedTable(csv)
     const batch = applyImportPreset(rows, {
-      schema: 'famfin.preset/v1',
+      schema: 'tuck.preset/v1',
       name: 'Fictional Broker CSV',
       target: 'brokerage/v1',
       provider: 'northstar_broker',
@@ -247,7 +247,7 @@ describe('applyImportPreset', () => {
     ].join('\n')
     const { rows } = parseDelimitedTable(csv)
     const preset = {
-      schema: 'famfin.preset/v1' as const,
+      schema: 'tuck.preset/v1' as const,
       name: 'Deterministic Preset',
       target: 'bank/v1' as const,
       provider: 'revolut',

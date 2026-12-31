@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { CANONICAL_CATEGORIES } from '@famfin/shared'
+import { CANONICAL_CATEGORIES } from '@tuck/shared'
 import { useForm } from '@tanstack/react-form'
 import { cn } from 'cn'
 import { z } from 'zod'
@@ -37,7 +37,7 @@ import {
   formatSignedCurrency,
 } from '~/lib/format'
 import { useCashflowEarmarks, useUpdateTransactionHousehold } from '~/lib/trpc'
-import type { AutoCategorySource } from '@famfin/shared'
+import type { AutoCategorySource } from '@tuck/shared'
 
 export interface LedgerTransaction {
   id: string

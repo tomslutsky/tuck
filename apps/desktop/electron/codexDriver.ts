@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
-import { parseAssistantProposal } from '@famfin/shared'
+import { parseAssistantProposal } from '@tuck/shared'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type {
   AgentProviderStatus,
@@ -20,10 +20,10 @@ export type { LocalAgentDriver }
 
 const execFileAsync = promisify(execFile)
 
-export const FAMFIN_DEVELOPER_INSTRUCTIONS = [
+export const TUCK_DEVELOPER_INSTRUCTIONS = [
   'You are Tuck Assistant, a personal household finance analyst embedded inside the Tuck desktop app.',
   'Rules:',
-  '- Always query real household data via the `famfin` MCP tools before answering financial questions; never fabricate numbers.',
+  '- Always query real household data via the `tuck` MCP tools before answering financial questions; never fabricate numbers.',
   '- Use `get_net_wealth` for after-tax wealth & liquidity questions and `compare_scenarios` for deterministic projections (90-day cash floor, 5-year liquid wealth, stress tests, and max-rent guidance). Never do mental math when a deterministic tool exists.',
   '- Reply in concise, well-structured Hebrew (using clean Markdown headings, bullet lists, and tables when comparing numbers) unless the user writes in English.',
   '- Keep ILS/USD amounts, dates, and signs unambiguous.',
@@ -166,7 +166,7 @@ export function mapAppServerNotification(
 
     if (itemType === 'mcpToolCall') {
       const server =
-        typeof item.server === 'string' ? item.server : 'famfin'
+        typeof item.server === 'string' ? item.server : 'tuck'
       const toolName =
         typeof item.tool === 'string' ? item.tool : 'tool'
       const rawStatus = typeof item.status === 'string' ? item.status : ''
@@ -268,7 +268,7 @@ export function findCodexBinary(
     return customOverride
   }
 
-  const envOverride = env.FAMFIN_CODEX_PATH?.trim()
+  const envOverride = env.TUCK_CODEX_PATH?.trim()
   if (envOverride && exists(envOverride)) {
     return envOverride
   }
@@ -355,13 +355,13 @@ export interface IsolatedCodexHome {
 /**
  * Creates an ephemeral isolated CODEX_HOME containing ONLY auth credentials
  * (copied from the user's Codex home if present) and a minimal config.toml
- * enabling exclusively the read-only `famfin` MCP server.
+ * enabling exclusively the read-only `tuck` MCP server.
  */
 export function createIsolatedCodexHome(
   options: CreateIsolatedCodexHomeOptions,
 ): IsolatedCodexHome {
   const baseTmpDir = options.baseTmpDir ?? os.tmpdir()
-  const dir = fs.mkdtempSync(path.join(baseTmpDir, 'famfin-codex-home-'))
+  const dir = fs.mkdtempSync(path.join(baseTmpDir, 'tuck-codex-home-'))
   try {
     fs.chmodSync(dir, 0o700)
   } catch {
@@ -393,12 +393,12 @@ export function createIsolatedCodexHome(
     'approval_policy = "never"',
     'sandbox_mode = "read-only"',
     '',
-    '[mcp_servers.famfin]',
+    '[mcp_servers.tuck]',
     `command = ${tomlString(mcpCommand)}`,
     `args = ${mcpArgsToml}`,
   ]
   if (options.useElectronAsNode) {
-    configLines.push('', '[mcp_servers.famfin.env]', 'ELECTRON_RUN_AS_NODE = "1"')
+    configLines.push('', '[mcp_servers.tuck.env]', 'ELECTRON_RUN_AS_NODE = "1"')
   }
 
   const configPath = path.join(dir, 'config.toml')
@@ -433,7 +433,7 @@ export interface CreateCodexCliDriverOptions {
 export function createCodexCliDriver(
   options: CreateCodexCliDriverOptions,
 ): LocalAgentDriver {
-  const sandboxDir = path.join(os.tmpdir(), 'famfin-agent-sandbox')
+  const sandboxDir = path.join(os.tmpdir(), 'tuck-agent-sandbox')
 
   let child: ChildProcessWithoutNullStreams | null = null
   let rl: readline.Interface | null = null
@@ -686,7 +686,7 @@ export function createCodexCliDriver(
 
       await sendRequest('initialize', {
         clientInfo: {
-          name: 'famfin',
+          name: 'tuck',
           title: 'Tuck Desktop',
           version: '0.1.0',
         },
@@ -856,7 +856,7 @@ export function createCodexCliDriver(
               approvalPolicy: 'never',
               sandbox: 'read-only',
               model: input.model ?? null,
-              developerInstructions: FAMFIN_DEVELOPER_INSTRUCTIONS,
+              developerInstructions: TUCK_DEVELOPER_INSTRUCTIONS,
             },
           )
           threadId = started.thread.id
@@ -873,7 +873,7 @@ export function createCodexCliDriver(
             approvalPolicy: 'never',
             sandbox: 'read-only',
             model: input.model ?? null,
-            developerInstructions: FAMFIN_DEVELOPER_INSTRUCTIONS,
+            developerInstructions: TUCK_DEVELOPER_INSTRUCTIONS,
           })
           loadedThreadIds.add(threadId)
         }

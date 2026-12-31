@@ -39,7 +39,7 @@ export function getElectronBuildConfigs(rootDir = defaultRootDir) {
       entryPoints: [
         path.resolve(rootDir, '../../packages/mcp/src/stdio.ts'),
       ],
-      outfile: path.join(rootDir, 'dist/electron/famfin-mcp.mjs'),
+      outfile: path.join(rootDir, 'dist/electron/tuck-mcp.mjs'),
       bundle: true,
       platform: 'node',
       format: 'esm',

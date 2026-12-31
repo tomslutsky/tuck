@@ -3,7 +3,7 @@ import {
   CARD_PROVIDERS,
   isCardAccount,
   normalizeProviderCurrency,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { and, desc, eq, gte, isNotNull, lt } from 'drizzle-orm'
 import { z } from 'zod'

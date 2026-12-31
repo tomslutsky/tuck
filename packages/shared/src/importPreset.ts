@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { parseFamfinBatch } from './batchContract.ts'
+import { parseTuckBatch } from './batchContract.ts'
 import { providerSlugSchema } from './provider.ts'
 import type { BrokerageActivityType } from './investments.ts'
 
-export const IMPORT_PRESET_SCHEMA_VERSION = 'famfin.preset/v1' as const
+export const IMPORT_PRESET_SCHEMA_VERSION = 'tuck.preset/v1' as const
 
 export const importPresetColumnsSchema = z.object({
   date: z.string().min(1),
@@ -490,8 +490,8 @@ function sha256HexPure(input: string) {
 }
 
 /**
- * Maps tabular rows using a declarative `famfin.preset/v1` preset into a validated
- * `famfin.batch/v1` (`bank/v1` or `brokerage/v1`) batch object.
+ * Maps tabular rows using a declarative `tuck.preset/v1` preset into a validated
+ * `tuck.batch/v1` (`bank/v1` or `brokerage/v1`) batch object.
  *
  * Note: `preset.skipRows` is applied BEFORE header parsing inside
  * `parseDelimitedTable(text, { skipRows })` and `parseXlsxTable(base64, skipRows)`,
@@ -590,13 +590,13 @@ export function applyImportPreset(
     const batchId =
       options?.batchId ?? `preset-${preset.provider}-${contentDigest.slice(0, 16)}`
 
-    return parseFamfinBatch({
-      schema: 'famfin.batch/v1',
+    return parseTuckBatch({
+      schema: 'tuck.batch/v1',
       kind: 'bank/v1',
       payload: {
         batchId,
         source: {
-          collector: 'famfin-import-preset',
+          collector: 'tuck-import-preset',
           collectorVersion: '1',
           provider: preset.provider,
           mode: 'live',
@@ -662,8 +662,8 @@ export function applyImportPreset(
     })
   }
 
-  return parseFamfinBatch({
-    schema: 'famfin.batch/v1',
+  return parseTuckBatch({
+    schema: 'tuck.batch/v1',
     kind: 'brokerage/v1',
     payload: {
       provider: preset.provider,

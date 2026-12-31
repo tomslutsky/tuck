@@ -1,12 +1,12 @@
-import { parseIbkrFlexXml } from '@famfin/shared'
+import { parseIbkrFlexXml } from '@tuck/shared'
 import { defineAction } from './server.ts'
-import type { BrokerageIngestionPayload } from '@famfin/shared'
+import type { BrokerageIngestionPayload } from '@tuck/shared'
 
 const IBKR_FLEX_SEND_REQUEST_URL =
   'https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest'
 const IBKR_FLEX_GET_STATEMENT_URL =
   'https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement'
-const IBKR_USER_AGENT = 'FamFin/1.0'
+const IBKR_USER_AGENT = 'Tuck/1.0'
 
 function extractXmlTag(xml: string, tagName: string) {
   const match = new RegExp(

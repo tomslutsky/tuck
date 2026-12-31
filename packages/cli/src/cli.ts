@@ -4,15 +4,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { createLocalBackend, resolveFamFinDbPath } from '@famfin/backend'
-import { resetBrowserSession } from '@famfin/collector'
+import { createLocalBackend, resolveTuckDbPath } from '@tuck/backend'
+import { resetBrowserSession } from '@tuck/collector'
 import {
   RAW_INGESTION_PROVIDERS,
-  getFamfinBatchJsonSchema,
+  getTuckBatchJsonSchema,
   importPresetSchema,
-  parseFamfinBatch,
-} from '@famfin/shared'
-import type { RawIngestionProvider } from '@famfin/shared'
+  parseTuckBatch,
+} from '@tuck/shared'
+import type { RawIngestionProvider } from '@tuck/shared'
 
 const VALID_PROVIDER_SET = new Set<string>(RAW_INGESTION_PROVIDERS)
 
@@ -20,22 +20,22 @@ export function getDefaultDbPath(
   platform: NodeJS.Platform = process.platform,
   homeDir: string = os.homedir(),
 ) {
-  return resolveFamFinDbPath({ platform, homeDir })
+  return resolveTuckDbPath({ platform, homeDir })
 }
 
 export function formatHelpText() {
   return [
-    'FamFin local-first financial ingestion CLI',
+    'Tuck local-first financial ingestion CLI',
     '',
     'Usage:',
-    '  famfin ingest <file> [--db <path>]     Ingest a famfin.batch/v1 JSON file into local SQLite',
-    '  famfin validate <file>                 Validate a famfin.batch/v1 or famfin.preset/v1 JSON file',
-    '  famfin schema                          Print the famfin.batch/v1 JSON Schema',
-    '  famfin --reset-session --provider <id> Reset a saved local bank browser session',
-    '  famfin --help                          Show this help message',
+    '  tuck ingest <file> [--db <path>]     Ingest a tuck.batch/v1 JSON file into local SQLite',
+    '  tuck validate <file>                 Validate a tuck.batch/v1 or tuck.preset/v1 JSON file',
+    '  tuck schema                          Print the tuck.batch/v1 JSON Schema',
+    '  tuck --reset-session --provider <id> Reset a saved local bank browser session',
+    '  tuck --help                          Show this help message',
     '',
     'Environment variables:',
-    '  FAMFIN_DB_PATH          Optional default path to famfin.db (overridden by --db)',
+    '  TUCK_DB_PATH          Optional default path to tuck.db (overridden by --db)',
   ].join('\n')
 }
 
@@ -71,7 +71,7 @@ export async function runCli(
       stderr('Error: Invalid arguments. Use --help.')
       return 2
     }
-    stdout(JSON.stringify(getFamfinBatchJsonSchema(), null, 2))
+    stdout(JSON.stringify(getTuckBatchJsonSchema(), null, 2))
     return 0
   }
 
@@ -89,7 +89,7 @@ export async function runCli(
     }
 
     if (parsed.positionals.length !== 1) {
-      stderr('Error: Usage: famfin validate <file>')
+      stderr('Error: Usage: tuck validate <file>')
       return 2
     }
 
@@ -105,7 +105,7 @@ export async function runCli(
           ? (rawJson as { schema: string }).schema
           : undefined
 
-      if (schemaField === 'famfin.preset/v1') {
+      if (schemaField === 'tuck.preset/v1') {
         const preset = importPresetSchema.parse(rawJson)
         stdout(
           JSON.stringify({
@@ -119,7 +119,7 @@ export async function runCli(
         return 0
       }
 
-      const batch = parseFamfinBatch(rawJson)
+      const batch = parseTuckBatch(rawJson)
       stdout(
         JSON.stringify({
           valid: true,
@@ -152,21 +152,21 @@ export async function runCli(
     }
 
     if (parsed.positionals.length !== 1) {
-      stderr('Error: Usage: famfin ingest <file> [--db <path>]')
+      stderr('Error: Usage: tuck ingest <file> [--db <path>]')
       return 2
     }
 
     const filePath = parsed.positionals[0]!
     const dbPath =
       parsed.values.db?.trim() ||
-      (env.FAMFIN_DB_PATH?.trim()
-        ? path.resolve(env.FAMFIN_DB_PATH.trim())
+      (env.TUCK_DB_PATH?.trim()
+        ? path.resolve(env.TUCK_DB_PATH.trim())
         : getDefaultDbPath())
 
     try {
       const rawText = readFileSync(filePath, 'utf8')
       const rawJson: unknown = JSON.parse(rawText)
-      const batch = parseFamfinBatch(rawJson)
+      const batch = parseTuckBatch(rawJson)
       const backend = createLocalBackend({ dbPath })
       try {
         const receipt = await backend.createCaller().sync.ingestBatch(batch)

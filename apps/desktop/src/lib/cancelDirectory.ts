@@ -1,4 +1,4 @@
-import type { RecurringCadence } from '@famfin/backend'
+import type { RecurringCadence } from '@tuck/backend'
 
 export interface CancelGuide {
   serviceName: string

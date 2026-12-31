@@ -6,7 +6,7 @@ import {
   isCardAccount,
   normalizeProviderCurrency,
   simulateMarginalTaxEvent,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { asc, desc, eq } from 'drizzle-orm'
 import { getMonthlyCashFlow, toIsraelDateKey } from './cashflow.ts'
 import { convertCurrency, convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
@@ -30,7 +30,7 @@ import type {
   EquityGrantType,
   PensionProductType,
   PensionWealthBucket,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type { ManualAssetKind, ManualAssetSide } from './manualAssets.ts'
 
 export const DEFAULT_PLANNING_PROFILE = {

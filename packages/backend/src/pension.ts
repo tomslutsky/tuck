@@ -3,7 +3,7 @@ import {
   classifyPensionWealthBucket,
   maslekaIngestionPayloadSchema,
   parseMaslekaXml,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { and, desc, eq } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
@@ -20,7 +20,7 @@ import type {
   PensionProductType,
   PensionTrack,
   PensionWealthBucket,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type { MutationCtx } from './server.ts'
 
 export interface PensionAccountDto {
@@ -128,7 +128,7 @@ function persistPensionPayloadImpl(
         provider,
         sourceJson: JSON.stringify({
           collector:
-            input.rawContent !== undefined ? 'masleka-xml' : 'famfin-batch',
+            input.rawContent !== undefined ? 'masleka-xml' : 'tuck-batch',
           collectorVersion: '1.0.0',
           provider,
           mode: 'live',

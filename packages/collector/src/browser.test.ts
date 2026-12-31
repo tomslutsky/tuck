@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { resolveBrowserExecutablePath } from './browser.ts'
 
 describe('resolveBrowserExecutablePath', () => {
-  it('prefers FAMFIN_CHROME_PATH when set and present', () => {
+  it('prefers TUCK_CHROME_PATH when set and present', () => {
     const found = resolveBrowserExecutablePath({
       platform: 'darwin',
-      env: { FAMFIN_CHROME_PATH: '/custom/chrome' },
+      env: { TUCK_CHROME_PATH: '/custom/chrome' },
       existsSync: (p) => p === '/custom/chrome',
     })
     expect(found).toBe('/custom/chrome')

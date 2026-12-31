@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { buildFamfinSnapshot } from '@famfin/mcp'
-import type { LocalBackend } from '@famfin/backend'
-import type { SecretStore } from '@famfin/collector'
+import { buildTuckSnapshot } from '@tuck/mcp'
+import type { LocalBackend } from '@tuck/backend'
+import type { SecretStore } from '@tuck/collector'
 import type {
   RelayDeployInput,
   RelayDeployResult,
@@ -14,7 +14,7 @@ import type {
   RelayStatus,
 } from './agentTypes.ts'
 
-export const RELAY_PUBLISH_TOKEN_KEY = 'famfin_mcp_relay_publish_token'
+export const RELAY_PUBLISH_TOKEN_KEY = 'tuck_mcp_relay_publish_token'
 
 interface PersistedRelayConfig {
   relayUrl?: string
@@ -135,8 +135,8 @@ export interface CreateRelayPublisherOptions {
   now?: () => number
 }
 
-const STEP_PREFIX = '__FAMFIN_STEP__:'
-const RESULT_PREFIX = '__FAMFIN_RESULT__:'
+const STEP_PREFIX = '__TUCK_STEP__:'
+const RESULT_PREFIX = '__TUCK_RESULT__:'
 
 function buildChildPath(
   platform: NodeJS.Platform = process.platform,
@@ -388,7 +388,7 @@ export function createRelayPublisher(options: CreateRelayPublisherOptions) {
     }
 
     try {
-      const snapshot = buildFamfinSnapshot(options.getLocalBackend(), {
+      const snapshot = buildTuckSnapshot(options.getLocalBackend(), {
         now: new Date(now()),
       })
       const response = await fetchFn(`${normalizedUrl}/api/snapshot`, {
@@ -450,12 +450,12 @@ export function createRelayPublisher(options: CreateRelayPublisherOptions) {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
       PATH: buildChildPath(),
-      FAMFIN_DEPLOY_CONFIG_DIR: cf.configDir,
+      TUCK_DEPLOY_CONFIG_DIR: cf.configDir,
       ...(input.workerName?.trim()
-        ? { FAMFIN_DEPLOY_WORKER_NAME: input.workerName.trim() }
+        ? { TUCK_DEPLOY_WORKER_NAME: input.workerName.trim() }
         : {}),
       ...(input.passphrase?.trim()
-        ? { FAMFIN_DEPLOY_PASSPHRASE: input.passphrase.trim() }
+        ? { TUCK_DEPLOY_PASSPHRASE: input.passphrase.trim() }
         : {}),
     }
 

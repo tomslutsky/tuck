@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 import { CodeBlock, CodeBlockContent } from '~/components/ui/code-block'
 import { cn } from '~/lib/utils'
-import type { AssistantTurnPartDto } from '@famfin/backend'
+import type { AssistantTurnPartDto } from '@tuck/backend'
 
 export type ActivityPart = Extract<
   AssistantTurnPartDto,

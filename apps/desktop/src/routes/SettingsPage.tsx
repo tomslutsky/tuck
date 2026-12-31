@@ -102,7 +102,7 @@ import {
 import { useProviderStates } from '~/lib/hooks'
 import { FEATURED_PROVIDER } from '~/lib/providers'
 import { cn } from '~/lib/utils'
-import type { RawIngestionProvider } from '@famfin/collector'
+import type { RawIngestionProvider } from '@tuck/collector'
 import type {
   AgentProvider,
   AgentProviderPreference,
@@ -116,7 +116,7 @@ import type {
   RelayHealthResult,
   RelayStatus,
 } from '../../electron/ipc.ts'
-import type { ScheduleConfig } from '~/types/famfin.d.ts'
+import type { ScheduleConfig } from '~/types/tuck.d.ts'
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({
   value: String(hour),
@@ -184,7 +184,7 @@ export function SettingsPage() {
   )
 
   useEffect(() => {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     let active = true
     void bridge.assistantGetStatus().then((res) => {
@@ -226,7 +226,7 @@ export function SettingsPage() {
     function handleWindowFocus() {
       if (!awaitingTerminalRef.current) return
       awaitingTerminalRef.current = false
-      const bridge = window.famfin
+      const bridge = window.tuck
       if (!bridge) return
       setIsRecheckingAssistant(true)
       void bridge
@@ -245,7 +245,7 @@ export function SettingsPage() {
   }, [])
 
   async function recheckAssistantStatus() {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isRecheckingAssistant) return
     setIsRecheckingAssistant(true)
     try {
@@ -261,7 +261,7 @@ export function SettingsPage() {
   }
 
   async function handlePickAgentBinary(provider: AgentProvider) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     setBusyAgentProvider(provider)
     try {
@@ -273,7 +273,7 @@ export function SettingsPage() {
   }
 
   async function handleResetAgentBinary(provider: AgentProvider) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     setBusyAgentProvider(provider)
     try {
@@ -285,7 +285,7 @@ export function SettingsPage() {
   }
 
   async function handleRunAgentLogin(provider: AgentProvider) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     setBusyAgentProvider(provider)
     awaitingTerminalRef.current = true
@@ -298,7 +298,7 @@ export function SettingsPage() {
   }
 
   async function handleOpenAgentInstallTerminal(provider: AgentProvider) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     setBusyAgentProvider(provider)
     awaitingTerminalRef.current = true
@@ -310,7 +310,7 @@ export function SettingsPage() {
   }
 
   async function checkRelayHealth() {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isCheckingRelayHealth) return
     setIsCheckingRelayHealth(true)
     try {
@@ -337,7 +337,7 @@ export function SettingsPage() {
   }
 
   async function handleDeployRelayCloudflare(redeploy = false) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isDeployingRelay) return
     setIsDeployingRelay(true)
     setRelayActionError(null)
@@ -374,7 +374,7 @@ export function SettingsPage() {
   }
 
   async function handleToggleRelayAutoPublish(checked: boolean) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     setRelayAutoPublish(checked)
     if (!bridge || !relayStatus?.relayUrl) return
     setIsSavingRelay(true)
@@ -401,7 +401,7 @@ export function SettingsPage() {
 
   async function handleSaveRelayConfig(event: React.FormEvent) {
     event.preventDefault()
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isSavingRelay) return
     setIsSavingRelay(true)
     setRelayActionError(null)
@@ -432,7 +432,7 @@ export function SettingsPage() {
   }
 
   async function handlePublishRelayNow() {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isPublishingRelay) return
     setIsPublishingRelay(true)
     setRelayActionError(null)
@@ -456,7 +456,7 @@ export function SettingsPage() {
   }
 
   async function handleExportBackup() {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isExportingBackup) return
     setIsExportingBackup(true)
     setBackupFeedback(null)
@@ -491,7 +491,7 @@ export function SettingsPage() {
   }
 
   async function handleRestoreBackup() {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isRestoringBackup) return
     setRestoreConfirmOpen(false)
     setIsRestoringBackup(true)
@@ -545,7 +545,7 @@ export function SettingsPage() {
   }
 
   async function handleClearRelayConfig() {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isClearingRelay) return
     setIsClearingRelay(true)
     setRelayActionError(null)
@@ -615,7 +615,7 @@ export function SettingsPage() {
   const [isInstallingUpdate, setIsInstallingUpdate] = useState(false)
 
   useEffect(() => {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     return bridge.onAppUpdateProgress((next) => {
       setUpdateProgress(next)
@@ -630,7 +630,7 @@ export function SettingsPage() {
     (updateProgress !== null && updateProgress.stage !== 'error')
 
   async function handleInstallUpdate() {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isOtaInstalling) return
     setUpdateOpenError(null)
     setIsInstallingUpdate(true)
@@ -653,7 +653,7 @@ export function SettingsPage() {
   }
 
   async function handleOpenUpdateUrl(url: string) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     setUpdateOpenError(null)
     try {
@@ -904,7 +904,7 @@ export function SettingsPage() {
                   variant="outline"
                   size="xs"
                   onClick={() => {
-                    void window.famfin?.pickBrowserExecutable().then((next) => {
+                    void window.tuck?.pickBrowserExecutable().then((next) => {
                       setBrowserStatus(next)
                     })
                   }}
@@ -917,7 +917,7 @@ export function SettingsPage() {
                     variant="ghost"
                     size="xs"
                     onClick={() => {
-                      void window.famfin
+                      void window.tuck
                         ?.resetBrowserExecutable()
                         .then((next) => {
                           setBrowserStatus(next)
@@ -2229,7 +2229,7 @@ export function SettingsPage() {
                       variant="ghost"
                       size="xs"
                       className="text-muted-foreground"
-                      onClick={() => void window.famfin?.openLogsFolder()}
+                      onClick={() => void window.tuck?.openLogsFolder()}
                     >
                       <FolderOpen data-icon="inline-start" />
                       פתיחת תיקיית לוגים

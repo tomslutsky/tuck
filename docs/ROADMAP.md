@@ -1,4 +1,4 @@
-# FamFin · Roadmap
+# Tuck · Roadmap
 
 [Project status](PROJECT.md) · [Decision log](DECISIONS.md) · [Acceptance criteria](PRD.md#7-delivery-milestones-and-user-acceptance)
 
@@ -6,7 +6,7 @@ The sequence describes what each stage should establish. Dates are intentionally
 
 ## Two goals for discovery
 
-Discover what FamFin should let the household do. Use those experiences to derive the technical model and architecture. The [conceptual model](CONCEPTUAL_MODEL.md) gives us financial meanings to test. A proposed design must also explain how it preserves those meanings when evidence, time or intent changes.
+Discover what Tuck should let the household do. Use those experiences to derive the technical model and architecture. The [conceptual model](CONCEPTUAL_MODEL.md) gives us financial meanings to test. A proposed design must also explain how it preserves those meanings when evidence, time or intent changes.
 
 For each example, describe what the person sees and does, identify the distinctions the model must preserve, then state a test that any architecture must pass. If two interpretations would give the family different answers, resolve that product question before choosing a technical approach. Compare alternative designs against the same examples and carry any consequential trade-offs back into product discovery.
 
@@ -28,7 +28,7 @@ Reuse [the return visit](ux/BRIEF.md) and [ways to begin](ux/FIRST_USE.md). Each
 
 1. **An ordinary visit changes an open decision.** [Follow a new card statement](ux/ORDINARY_MONTH.md#when-a-statement-changes-a-saved-decision) through spending, a periodic expense, payment timing and a saved rental trial. Explain what changed and which interpretations need confirmation.
 2. **[A household review with incomplete evidence](ux/PARTNER_REVIEW.md).** Reopen the rental comparison with a salary correction, a new listing, missing card activity and a stock price change. Explain each effect separately. Test what a partner can safely see and vary.
-3. **[A question about freedom to take time off](ux/TIME_OFF.md).** Begin with curiosity about why cash feels tight despite a rising balance. Work backward from a six-month break to what would need to change. Test how FamFin handles unfamiliar goals without a rental scenario.
+3. **[A question about freedom to take time off](ux/TIME_OFF.md).** Begin with curiosity about why cash feels tight despite a rising balance. Work backward from a six-month break to what would need to change. Test how Tuck handles unfamiliar goals without a rental scenario.
 
 Begin testing the domain model with the first case. Carry the same distinctions forward and revise them when another case exposes a gap. Move on from each case once the figures reconcile, unknowns are explicit, the assistant's authority is clear and competing designs could be tested against the same expected results. Use these three cases as an initial basis for comparing architectures. Add another when a consequential uncertainty remains.
 
@@ -47,11 +47,11 @@ The [release tests](PRD.md#how-to-judge-success) are targets for validation. The
 
 ## Connector extensibility (planned, no managed plugin host)
 
-When households or friends need banks, brokers, or sources FamFin does not support out of the box, extend ingestion through open data contracts and declarative mapping rather than a managed stdio plugin host:
+When households or friends need banks, brokers, or sources Tuck does not support out of the box, extend ingestion through open data contracts and declarative mapping rather than a managed stdio plugin host:
 
-1. **Decoupled ingestion contracts & standard `famfin-batch.json` import**
+1. **Decoupled ingestion contracts & standard `tuck-batch.json` import**
    - Relax closed provider enums (`RAW_INGESTION_PROVIDERS`, `INVESTMENT_PROVIDERS`, `z.literal('israeli-bank-scrapers')`, `z.literal('masleka')`) to validated provider slug strings, and move hardcoded provider quirks (`CARD_PROVIDERS`, `overlapDays`, `futureMonths`, and Hapoalim's `movement` dedup rule) into connector/batch metadata.
    - Standardize the 5 versioned ingestion schemas in `packages/shared` (`bank/v1`, `brokerage/v1`, `equity/v1`, `pension/v1`, plus extracting `market/v1` to Zod) and export them as JSON Schemas.
-   - Support importing a validated `famfin-batch.json` (via UI file drop and a `famfin ingest` CLI command) so external scripts or AI-generated parsers can feed unsupported sources without recompiling FamFin.
+   - Support importing a validated `tuck-batch.json` (via UI file drop and a `tuck ingest` CLI command) so external scripts or AI-generated parsers can feed unsupported sources without recompiling Tuck.
 2. **Declarative CSV/XLSX import presets**
    - Add a built-in CSV/XLSX column-mapper backed by shareable JSON presets (mapping date, amount, description, currency, date format, etc. into `bank/v1` or `brokerage/v1`) so non-technical users can import unsupported bank/broker exports with zero code and zero executable risk.

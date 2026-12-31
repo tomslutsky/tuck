@@ -9,7 +9,7 @@ import {
   listAutoBackups,
   validateBackupFile,
 } from './index.ts'
-import type { RawIngestionPayload } from '@famfin/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
 
 function makeBankPayload(
@@ -79,9 +79,9 @@ describe('Local SQLite backup & restore helpers', () => {
   })
 
   function setup() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-backup-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-backup-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const backend = createLocalBackend({ dbPath })
     openBackends.push(backend)
     return { dir, dbPath, backend, caller: backend.createCaller() }
@@ -165,14 +165,14 @@ describe('Local SQLite backup & restore helpers', () => {
 
     const oldMigration = path.join(
       dir,
-      'famfin.db.pre-migration-2026-12-01T08-00-00-000Z.bak',
+      'tuck.db.pre-migration-2026-12-01T08-00-00-000Z.bak',
     )
     const newerRestore = path.join(
       dir,
-      'famfin.db.pre-restore-2026-12-15T12-00-00-000Z.bak',
+      'tuck.db.pre-restore-2026-12-15T12-00-00-000Z.bak',
     )
     const unrelated = path.join(dir, 'other.db.pre-restore-2026-12-20.bak')
-    const nonBak = path.join(dir, 'famfin.db.pre-restore-2026-12-21.tmp')
+    const nonBak = path.join(dir, 'tuck.db.pre-restore-2026-12-21.tmp')
 
     fs.writeFileSync(oldMigration, 'a')
     fs.writeFileSync(newerRestore, 'bb')

@@ -18,7 +18,7 @@ import {
   listTransactions,
   removeDataSource,
 } from './index.ts'
-import type { RawIngestionPayload } from '@famfin/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { BackendSecretStore } from './secretStore.ts'
 
 function makeBankPayload(params: {
@@ -80,7 +80,7 @@ describe('First-class provider_connections & multi-login support', () => {
   })
 
   it('migrates legacy bank batches, normalized accounts, and ibkr_connections in migration 0011', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-mig0011-'))
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-mig0011-'))
     tempDirs.push(tempDir)
     const dbPath = path.join(tempDir, 'legacy.db')
 

@@ -22,7 +22,7 @@ import type {
   UpdateHouseholdSettingsProposal,
   UpsertCategoryRuleProposal,
   UpsertEarmarkProposal,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type { SyncItemRunState } from '~/lib/proposalExecutor'
 
 export function formatAmount(amount: number, currency = 'ILS') {

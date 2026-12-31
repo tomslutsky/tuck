@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { parseIbkrFlexXml, parseSchwabEacExport } from '@famfin/shared'
+import { parseIbkrFlexXml, parseSchwabEacExport } from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { and, asc, desc, eq, isNull, notInArray } from 'drizzle-orm'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
@@ -33,7 +33,7 @@ import type {
   InvestmentProvider,
   PositionRestrictionStatus,
   SchwabCollectionFile,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type { MutationCtx } from './server.ts'
 
 const INVESTMENT_RECONCILER_VERSION = 2

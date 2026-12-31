@@ -1,5 +1,5 @@
 {
-  "schema": "famfin.preset/v1",
+  "schema": "tuck.preset/v1",
   "name": "Example Bank CSV Export",
   "target": "bank/v1",
   "provider": "example-bank",

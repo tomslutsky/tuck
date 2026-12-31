@@ -39,7 +39,7 @@ import {
   todayIso,
 } from '~/lib/format'
 import { useNetWealthBreakdown, usePortfolioOverview } from '~/lib/trpc'
-import type { EquityGrantTaxDto } from '@famfin/backend'
+import type { EquityGrantTaxDto } from '@tuck/backend'
 import type { EditableEquityGrant } from '~/components/EquityGrantSheet'
 import type { OverviewGrant } from '~/components/investments/shared'
 

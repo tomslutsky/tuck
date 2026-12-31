@@ -57,7 +57,7 @@ import {
   getProviderDisplayName,
 } from '~/lib/format'
 import { backendKeys } from '~/lib/trpc'
-import type { ProviderDescriptor } from '@famfin/collector'
+import type { ProviderDescriptor } from '@tuck/collector'
 
 interface CredentialsFormProps {
   provider: ProviderDescriptor

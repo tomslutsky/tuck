@@ -3,9 +3,9 @@ export {
   createBackendReadAdapter,
   redactSensitiveText,
 } from './adapter.ts'
-export { createFamFinMcpServer } from './server.ts'
-export { buildFamfinSnapshot } from './snapshotBuilder.ts'
-export type { BuildFamfinSnapshotOptions } from './snapshotBuilder.ts'
+export { createTuckMcpServer } from './server.ts'
+export { buildTuckSnapshot } from './snapshotBuilder.ts'
+export type { BuildTuckSnapshotOptions } from './snapshotBuilder.ts'
 export type {
   BackendProposalAdapter,
   BackendReadAdapter,
@@ -22,8 +22,8 @@ export type {
 } from './adapter.ts'
 export type {
   DataSyncTargetToken,
-  FamFinProposalAdapter,
-  FamFinReadAdapter,
+  TuckProposalAdapter,
+  TuckReadAdapter,
   MaybePromise,
   NetWealthQueryInput,
   ProposeCashflowTargetsInput,

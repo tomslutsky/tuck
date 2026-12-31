@@ -4,7 +4,7 @@ import {
   DEFAULT_BACKFILL_MONTHS,
   DEFAULT_FUTURE_MONTHS,
   RAW_INGESTION_PROVIDERS,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { CompanyTypes, SCRAPERS, createScraper } from 'israeli-bank-scrapers'
 import { ScraperProgressTypes } from 'israeli-bank-scrapers/lib/definitions.js'
 import { ScraperErrorTypes } from 'israeli-bank-scrapers/lib/scrapers/errors.js'
@@ -37,7 +37,7 @@ import type {
   RawIngestionPayload,
   SyncKind,
   SyncPlanResponse,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type {
   ScraperCredentials,
   ScraperOptions,

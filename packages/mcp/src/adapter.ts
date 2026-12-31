@@ -14,8 +14,8 @@ import {
   listRecurringCharges,
   searchTransactionsWithSummary,
   simulateTax,
-} from '@famfin/backend'
-import { FAMFIN_PROPOSAL_KIND } from '@famfin/shared'
+} from '@tuck/backend'
+import { TUCK_PROPOSAL_KIND } from '@tuck/shared'
 import {
   buildCashflowTargetsProposal,
   buildCategoryRuleProposal,
@@ -25,8 +25,8 @@ import {
   buildSettingsUpdateProposal,
 } from './proposals.ts'
 import type {
-  FamFinProposalAdapter,
-  FamFinReadAdapter,
+  TuckProposalAdapter,
+  TuckReadAdapter,
   ProposeCashflowTargetsInput,
   ProposeCategoryRuleInput,
   ProposeDataSyncInput,
@@ -51,7 +51,7 @@ import type {
   RunQueryFn,
   ScenarioComparisonDto,
   TransactionItemDto,
-} from '@famfin/backend'
+} from '@tuck/backend'
 import type {
   BatchUpdateTransactionsProposal,
   DeleteCategoryRuleProposal,
@@ -68,7 +68,7 @@ import type {
   UpdateHouseholdSettingsProposal,
   UpsertCategoryRuleProposal,
   UpsertEarmarkProposal,
-} from '@famfin/shared'
+} from '@tuck/shared'
 
 /**
  * Redacts potential PII/identifiers from free-text bank descriptions & names:
@@ -115,8 +115,8 @@ export function createAliasMap(
 }
 
 export type {
-  FamFinProposalAdapter,
-  FamFinReadAdapter,
+  TuckProposalAdapter,
+  TuckReadAdapter,
   ProposeTransactionUpdateItemInput,
   ProposeTransactionUpdatesInput,
   SearchTransactionsFilter,
@@ -362,7 +362,7 @@ export interface SanitizedNetWealthDto
   }
 }
 
-export interface BackendReadAdapter extends FamFinReadAdapter {
+export interface BackendReadAdapter extends TuckReadAdapter {
   getHouseholdOverview: () => HouseholdOverviewResult
   getNetWealth: (input?: NetWealthInput) => SanitizedNetWealthDto
   compareScenarios: (input?: CompareScenariosInput) => ScenarioComparisonDto
@@ -378,7 +378,7 @@ export interface BackendReadAdapter extends FamFinReadAdapter {
   ) => SearchTransactionsResult
 }
 
-export interface BackendProposalAdapter extends FamFinProposalAdapter {
+export interface BackendProposalAdapter extends TuckProposalAdapter {
   proposeTransactionUpdates: (
     input: ProposeTransactionUpdatesInput,
   ) => BatchUpdateTransactionsProposal
@@ -1132,7 +1132,7 @@ export function createBackendProposalAdapter(
       }
 
       return {
-        kind: FAMFIN_PROPOSAL_KIND,
+        kind: TUCK_PROPOSAL_KIND,
         action: 'batch_update_transactions',
         proposalId: randomUUID(),
         reason,

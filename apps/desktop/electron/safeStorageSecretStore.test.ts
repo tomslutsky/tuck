@@ -8,7 +8,7 @@ import type { SafeStorageLike } from './safeStorageSecretStore.ts'
 const tempDirs: Array<string> = []
 
 function makeTempFilePath() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-safe-storage-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-safe-storage-'))
   tempDirs.push(dir)
   return path.join(dir, 'secrets.enc.json')
 }

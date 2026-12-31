@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createLocalBackend } from './index.ts'
-import type { RawIngestionPayload } from '@famfin/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
 
 function makeBankPayload(
@@ -80,9 +80,9 @@ describe('Data source & batch removal', () => {
   })
 
   function setup() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-sources-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-sources-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const backend = createLocalBackend({ dbPath })
     openBackends.push(backend)
     return { backend, caller: backend.createCaller() }
@@ -132,9 +132,9 @@ describe('Data source & batch removal', () => {
       ],
     })
 
-    // Ingest Masleka pension via famfin.batch/v1
+    // Ingest Masleka pension via tuck.batch/v1
     await caller.sync.ingestBatch({
-      schema: 'famfin.batch/v1',
+      schema: 'tuck.batch/v1',
       kind: 'pension/v1',
       payload: {
         provider: 'masleka',

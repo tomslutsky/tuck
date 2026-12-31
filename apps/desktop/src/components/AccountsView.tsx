@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { isCardAccount, normalizeProviderCurrency } from '@famfin/shared'
+import { isCardAccount, normalizeProviderCurrency } from '@tuck/shared'
 import { Landmark } from 'lucide-react'
 import { Disclosure } from './Disclosure'
 import { ManualAssetsSection } from './ManualAssetsSection'
@@ -23,7 +23,7 @@ import {
   formatWholeCurrency,
 } from '~/lib/format'
 import { useAccounts } from '~/lib/trpc'
-import type { AccountSummaryDto } from '@famfin/backend'
+import type { AccountSummaryDto } from '@tuck/backend'
 
 export function AccountsView({
   onSelectAccount,

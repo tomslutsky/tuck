@@ -2,7 +2,7 @@ blank_issues_enabled: true
 contact_links:
   - name: Connector Author's Guide
     url: https://github.com/tomslutsky/tuck/blob/main/docs/CONNECTORS.md
-    about: Learn how to add a CSV/XLSX preset, external famfin.batch/v1 connector, or built-in scraper
+    about: Learn how to add a CSV/XLSX preset, external tuck.batch/v1 connector, or built-in scraper
   - name: Report a Security Vulnerability
     url: https://github.com/tomslutsky/tuck/security/advisories/new
     about: Privately report a security or privacy vulnerability (please do not open a public issue)

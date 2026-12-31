@@ -1,5 +1,5 @@
 {
-  "name": "@famfin/shared",
+  "name": "@tuck/shared",
   "private": true,
   "type": "module",
   "exports": {

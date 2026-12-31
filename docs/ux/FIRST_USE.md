@@ -182,6 +182,6 @@ The rental exercise below can start independently. It begins from remembered fig
 
 ### Review notes
 
-The key test is the difference between F4 and F5b. Surface the opportunity in F5b only if the user explored that target. The extra link from F3 represents the earlier trial staying in context. No one should have to remind FamFin of it. Neither case establishes that the family can afford the move.
+The key test is the difference between F4 and F5b. Surface the opportunity in F5b only if the user explored that target. The extra link from F3 represents the earlier trial staying in context. No one should have to remind Tuck of it. Neither case establishes that the family can afford the move.
 
 The draft leaves the spending investigation, moving-day cash and longer goals open. Test whether the reader can identify the next useful record, explain why the rent premium stayed fixed and recover the original estimate without chat.

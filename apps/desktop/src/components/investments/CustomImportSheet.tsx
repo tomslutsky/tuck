@@ -5,8 +5,8 @@ import {
   applyImportPreset,
   importPresetSchema,
   parseDelimitedTable,
-  parseFamfinBatch,
-} from '@famfin/shared'
+  parseTuckBatch,
+} from '@tuck/shared'
 import { cn } from 'cn'
 import {
   AlertCircle,
@@ -43,15 +43,15 @@ import {
   TableRow,
 } from '~/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
-import { useIngestFamfinBatch, useParseXlsxTable } from '~/lib/trpc'
+import { useIngestTuckBatch, useParseXlsxTable } from '~/lib/trpc'
 import { Num } from './shared'
 import type {
-  FamfinBatch,
-  FamfinBatchKind,
+  TuckBatch,
+  TuckBatchKind,
   ImportPreset,
   ImportPresetInput,
   ParsedDelimitedTable,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type { RouterOutputs } from '~/lib/trpc'
 import type * as React from 'react'
 
@@ -63,7 +63,7 @@ interface CustomImportSheetProps {
   onOpenChange: (open: boolean) => void
 }
 
-const BATCH_KIND_LABELS: Record<FamfinBatchKind, string> = {
+const BATCH_KIND_LABELS: Record<TuckBatchKind, string> = {
   'bank/v1': 'בנקים וכרטיסים',
   'brokerage/v1': 'השקעות',
   'equity/v1': 'מניות עובדים',
@@ -157,7 +157,7 @@ function formatValidationError(err: unknown, fallback: string) {
   return fallback
 }
 
-function summarizeBatch(batch: FamfinBatch) {
+function summarizeBatch(batch: TuckBatch) {
   switch (batch.kind) {
     case 'bank/v1': {
       const txCount = batch.payload.accounts.reduce(
@@ -401,7 +401,7 @@ export function CustomImportSheet({
             >
               <ToggleGroupItem value="batch">
                 <FileJson className="size-3.5" />
-                <span dir="ltr">famfin-batch.json</span>
+                <span dir="ltr">tuck-batch.json</span>
               </ToggleGroupItem>
               <ToggleGroupItem value="tabular">
                 <FileSpreadsheet className="size-3.5" />
@@ -423,14 +423,14 @@ export function CustomImportSheet({
 }
 
 function BatchJsonPanel({ onDone }: { onDone: () => void }) {
-  const ingestBatch = useIngestFamfinBatch()
+  const ingestBatch = useIngestTuckBatch()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [fileMeta, setFileMeta] = useState<{
     name: string
     sizeLabel: string
   } | null>(null)
-  const [parsedBatch, setParsedBatch] = useState<FamfinBatch | null>(null)
+  const [parsedBatch, setParsedBatch] = useState<TuckBatch | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [receipt, setReceipt] = useState<IngestReceipt | null>(null)
 
@@ -453,14 +453,14 @@ function BatchJsonPanel({ onDone }: { onDone: () => void }) {
 
     if (!file.name.toLowerCase().endsWith('.json')) {
       clearFile()
-      setError('יש לבחור קובץ JSON תקין בסכימת famfin.batch/v1.')
+      setError('יש לבחור קובץ JSON תקין בסכימת tuck.batch/v1.')
       return
     }
 
     try {
       const text = await file.text()
       const raw: unknown = JSON.parse(text)
-      const batch = parseFamfinBatch(raw)
+      const batch = parseTuckBatch(raw)
       setFileMeta({ name: file.name, sizeLabel: formatFileSize(file.size) })
       setParsedBatch(batch)
     } catch (err) {
@@ -468,7 +468,7 @@ function BatchJsonPanel({ onDone }: { onDone: () => void }) {
       setError(
         formatValidationError(
           err,
-          'הקובץ אינו תואם לסכימת famfin.batch/v1. בדקו את מבנה ה־JSON ונסו שוב.',
+          'הקובץ אינו תואם לסכימת tuck.batch/v1. בדקו את מבנה ה־JSON ונסו שוב.',
         ),
       )
     }
@@ -513,7 +513,7 @@ function BatchJsonPanel({ onDone }: { onDone: () => void }) {
         <div
           role="button"
           tabIndex={0}
-          aria-label="בחירת קובץ famfin-batch.json"
+          aria-label="בחירת קובץ tuck-batch.json"
           onClick={() => fileInputRef.current?.click()}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -589,7 +589,7 @@ function BatchJsonPanel({ onDone }: { onDone: () => void }) {
               </div>
               <div className="flex flex-col gap-0.5">
                 <span className="text-sm font-medium text-foreground">
-                  גררו קובץ <span dir="ltr">famfin-batch.json</span> או לחצו
+                  גררו קובץ <span dir="ltr">tuck-batch.json</span> או לחצו
                   לבחירה
                 </span>
                 <span className="text-xs text-muted-foreground">
@@ -666,7 +666,7 @@ function BatchJsonPanel({ onDone }: { onDone: () => void }) {
 }
 
 function TabularPresetPanel({ onDone }: { onDone: () => void }) {
-  const ingestBatch = useIngestFamfinBatch()
+  const ingestBatch = useIngestTuckBatch()
   const parseXlsx = useParseXlsxTable()
 
   const dataFileInputRef = useRef<HTMLInputElement | null>(null)
@@ -817,7 +817,7 @@ function TabularPresetPanel({ onDone }: { onDone: () => void }) {
       setError(
         formatValidationError(
           err,
-          'קובץ התבנית אינו תואם לסכימת famfin.preset/v1.',
+          'קובץ התבנית אינו תואם לסכימת tuck.preset/v1.',
         ),
       )
     } finally {

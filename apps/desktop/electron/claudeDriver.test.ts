@@ -55,7 +55,7 @@ describe('claudeDriver', () => {
               content_block: {
                 type: 'tool_use',
                 id: 'toolu_1',
-                name: 'mcp__famfin__get_monthly_cashflow',
+                name: 'mcp__tuck__get_monthly_cashflow',
                 input: { month: '2026-11' },
               },
             },
@@ -66,7 +66,7 @@ describe('claudeDriver', () => {
           type: 'tool_call',
           runId: 'run-1',
           itemId: 'toolu_1',
-          server: 'famfin',
+          server: 'tuck',
           toolName: 'get_monthly_cashflow',
           status: 'running',
         },
@@ -95,7 +95,7 @@ describe('claudeDriver', () => {
           type: 'tool_call',
           runId: 'run-1',
           itemId: 'toolu_1',
-          server: 'famfin',
+          server: 'tuck',
           toolName: 'get_monthly_cashflow',
           status: 'completed',
           outputSummary: '{"netOperating":-4200}',
@@ -209,7 +209,7 @@ describe('claudeDriver', () => {
               {
                 type: 'tool_use',
                 id: 'toolu_err',
-                name: 'mcp__famfin__list_accounts',
+                name: 'mcp__tuck__list_accounts',
                 input: {},
               },
             ],
@@ -272,7 +272,7 @@ describe('claudeDriver', () => {
               {
                 type: 'tool_use',
                 id: 'toolu_prop',
-                name: 'mcp__famfin__propose_transaction_updates',
+                name: 'mcp__tuck__propose_transaction_updates',
                 input: { reason: 'יפן', updates: [] },
               },
             ],
@@ -311,7 +311,7 @@ describe('claudeDriver', () => {
       }))
       const rawText = JSON.stringify(
         {
-          kind: 'famfin.proposal/v1',
+          kind: 'tuck.proposal/v1',
           action: 'batch_update_transactions',
           proposalId: 'prop-claude-large',
           reason: 'סימון הוצאות קיוטו כחד-פעמיות',
@@ -356,35 +356,35 @@ describe('claudeDriver', () => {
   })
 
   describe('MCP config generation and cleanup', () => {
-    it('generates read-only famfin MCP config and removes temp file on cleanup', () => {
+    it('generates read-only tuck MCP config and removes temp file on cleanup', () => {
       const config = buildClaudeMcpConfig({
-        dbPath: '/tmp/test-famfin.db',
-        mcpEntrypoint: '/app/famfin-mcp.mjs',
+        dbPath: '/tmp/test-tuck.db',
+        mcpEntrypoint: '/app/tuck-mcp.mjs',
         useElectronAsNode: true,
       })
 
       expect(config).toEqual({
         mcpServers: {
-          famfin: {
+          tuck: {
             command: process.execPath,
-            args: ['/app/famfin-mcp.mjs', '--db', '/tmp/test-famfin.db'],
+            args: ['/app/tuck-mcp.mjs', '--db', '/tmp/test-tuck.db'],
             env: { ELECTRON_RUN_AS_NODE: '1' },
           },
         },
       })
 
-      // Default location is os.tmpdir(), NOT inside famfin-agent-sandbox cwd
+      // Default location is os.tmpdir(), NOT inside tuck-agent-sandbox cwd
       const defaultTemp = writeTempMcpConfig(config)
       try {
         expect(path.dirname(defaultTemp.filePath)).toBe(os.tmpdir())
-        expect(defaultTemp.filePath).not.toContain('famfin-agent-sandbox')
+        expect(defaultTemp.filePath).not.toContain('tuck-agent-sandbox')
         expect(fs.existsSync(defaultTemp.filePath)).toBe(true)
       } finally {
         defaultTemp.cleanup()
         expect(fs.existsSync(defaultTemp.filePath)).toBe(false)
       }
 
-      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-test-'))
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-test-'))
       try {
         const temp = writeTempMcpConfig(config, tempDir)
         expect(fs.existsSync(temp.filePath)).toBe(true)
@@ -405,7 +405,7 @@ describe('claudeDriver', () => {
     it('passes strict read-only tool restrictions and optional resume/model args', () => {
       const args = buildClaudeArgs({
         prompt: 'כמה הוצאנו החודש?',
-        mcpConfigPath: '/tmp/famfin-mcp.json',
+        mcpConfigPath: '/tmp/tuck-mcp.json',
         sessionId: 'sess-123',
         model: 'sonnet',
       })
@@ -416,12 +416,12 @@ describe('claudeDriver', () => {
       expect(args).toContain('stream-json')
       expect(args).toContain('--verbose')
       expect(args).toContain('--mcp-config')
-      expect(args).toContain('/tmp/famfin-mcp.json')
+      expect(args).toContain('/tmp/tuck-mcp.json')
       expect(args).toContain('--strict-mcp-config')
 
       const allowedIdx = args.indexOf('--allowedTools')
       expect(args[allowedIdx + 1]).toBe(CLAUDE_ALLOWED_TOOLS)
-      expect(args[allowedIdx + 1]).toBe('mcp__famfin__*')
+      expect(args[allowedIdx + 1]).toBe('mcp__tuck__*')
 
       const disallowedIdx = args.indexOf('--disallowedTools')
       expect(args[disallowedIdx + 1]).toBe(CLAUDE_DISALLOWED_TOOLS)

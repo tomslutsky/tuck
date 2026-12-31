@@ -1,9 +1,9 @@
 import {
   normalizeProviderCurrency,
   simulateMarginalTaxEvent,
-} from '@famfin/shared'
-import type { FamFinReadAdapter, SearchTransactionsFilter } from '@famfin/mcp/server'
-import type { FamfinSnapshot, SnapshotTransaction } from '@famfin/shared'
+} from '@tuck/shared'
+import type { TuckReadAdapter, SearchTransactionsFilter } from '@tuck/mcp/server'
+import type { TuckSnapshot, SnapshotTransaction } from '@tuck/shared'
 import type { SnapshotStore } from './store.ts'
 
 const NO_SNAPSHOT_MESSAGE =
@@ -94,8 +94,8 @@ function filterTransactions(
 
 export function createSnapshotReadAdapter(
   store: SnapshotStore,
-): FamFinReadAdapter {
-  async function requireSnapshot(): Promise<FamfinSnapshot> {
+): TuckReadAdapter {
+  async function requireSnapshot(): Promise<TuckSnapshot> {
     const snapshot = await store.get()
     if (!snapshot) {
       throw new Error(NO_SNAPSHOT_MESSAGE)

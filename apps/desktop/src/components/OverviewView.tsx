@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { isCardAccount, normalizeProviderCurrency } from '@famfin/shared'
+import { isCardAccount, normalizeProviderCurrency } from '@tuck/shared'
 import {
   ArrowLeft,
   ChevronDown,

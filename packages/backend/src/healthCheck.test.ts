@@ -6,7 +6,7 @@ import {
   storeGlobalBoiRates,
   storeSymbolPrices,
 } from './index.ts'
-import type { MaslekaIngestionPayload, RawIngestionPayload } from '@famfin/shared'
+import type { MaslekaIngestionPayload, RawIngestionPayload } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
 
 describe('Unified Setup & Data Health Check', () => {

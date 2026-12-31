@@ -12,7 +12,7 @@ import { Button } from '~/components/ui/button'
 import { formatRelativeTime } from '~/lib/format'
 import { useTriggerIbkrSync } from '~/lib/trpc'
 import type { PortfolioOverviewData } from '~/lib/trpc'
-import type { IbkrConnectionDto } from '@famfin/backend'
+import type { IbkrConnectionDto } from '@tuck/backend'
 import type { ReactNode } from 'react'
 
 export type PortfolioOverview = PortfolioOverviewData

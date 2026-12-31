@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseIbkrFlexXml, parseSchwabEacExport } from './investments.ts'
 
 const FICTIONAL_IBKR_FLEX_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<FlexQueryResponse queryName="FamFinDaily" type="AF">
+<FlexQueryResponse queryName="TuckDaily" type="AF">
   <FlexStatements count="1">
     <FlexStatement accountId="U0001234" fromDate="20261101" toDate="20261224" whenGenerated="20261224;200000">
       <AccountInformation accountId="U0001234" currency="USD" />

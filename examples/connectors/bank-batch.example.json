@@ -1,5 +1,5 @@
 {
-  "schema": "famfin.batch/v1",
+  "schema": "tuck.batch/v1",
   "kind": "bank/v1",
   "payload": {
     "batchId": "example-wise-2026-12",

@@ -1,4 +1,4 @@
-# FamFin v1 · Household finance and decisions
+# Tuck v1 · Household finance and decisions
 
 **Product requirements for the first personal release**
 
@@ -10,7 +10,7 @@
 
 Today, a question about rent can lead to bank screenshots, a payslip, employee shares and an earlier home purchase analysis. The investigation is useful. The next apartment exposes the problem. Which salary did we use? Did we count the investment transfer as spending? How much did the new apartment change the answer?
 
-FamFin keeps the evidence, the household's interpretation and the work of exploring a decision available across conversations. The family can stop after a factual answer, leave a comparison open or adopt a plan. Each visit should make the next question easier.
+Tuck keeps the evidence, the household's interpretation and the work of exploring a decision available across conversations. The family can stop after a factual answer, leave a comparison open or adopt a plan. Each visit should make the next question easier.
 
 ### Who it serves
 
@@ -24,11 +24,11 @@ One adult maintains the financial picture of a household in Israel. Both adults 
 
 The release supports other questions using the same records and assumptions. A user can ask what groceries cost last month or try a period without salary without creating a rental comparison.
 
-## 2. How the family uses FamFin
+## 2. How the family uses Tuck
 
 ### Ways to begin
 
-Understanding the household is a complete reason to use FamFin. Someone with no particular question can explore income, spending, cash commitments, savings, holdings and progress toward goals. With no records yet, explain what each view can show and let them start with one estimate or record. Leave unknown amounts visibly unknown.
+Understanding the household is a complete reason to use Tuck. Someone with no particular question can explore income, spending, cash commitments, savings, holdings and progress toward goals. With no records yet, explain what each view can show and let them start with one estimate or record. Leave unknown amounts visibly unknown.
 
 Someone with statements in hand can begin by bringing them in. Show which accounts and dates they cover, what can already be explained and where the picture is incomplete. Someone with a question can start there and supply evidence as it becomes useful. People can move between these activities without choosing a mode, repeating information, adopting a goal or starting a chat.
 
@@ -58,7 +58,7 @@ Every route shows the same result for the same evidence, dates and assumptions. 
 
 ### FR-01 · Start rough and improve the evidence
 
-A remembered estimate can support a conditional answer. FamFin must also help establish the figures the user does not know. The household can supply real bank and card activity, a payslip, a brokerage balance or holdings report, and employee grant information. Statements, screenshots, documents, conversation and dated totals are practical examples. The household should never need to calculate its own typical spending before asking for help.
+A remembered estimate can support a conditional answer. Tuck must also help establish the figures the user does not know. The household can supply real bank and card activity, a payslip, a brokerage balance or holdings report, and employee grant information. Statements, screenshots, documents, conversation and dated totals are practical examples. The household should never need to calculate its own typical spending before asking for help.
 
 Show the source, owner where shared, effective date or period, currency and meaning of each material input. Distinguish observed records, user estimates, inferred interpretations, adopted intentions, trial assumptions and unknowns. Show the evidence beside any material interpretation awaiting confirmation. A cropped image can confirm one transfer without proving a whole month's spending.
 

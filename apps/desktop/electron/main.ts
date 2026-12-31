@@ -13,16 +13,16 @@ import {
   listAutoBackups,
   listConnections,
   listIbkrConnectionRecords,
-  resolveFamFinDataDir,
+  resolveTuckDataDir,
   updateConnectionSyncState,
   validateBackupFile,
-} from '@famfin/backend'
+} from '@tuck/backend'
 import {
   MacOsKeychainStore,
   createCollector,
   resetProfileDir,
   resolveBrowserExecutablePath,
-} from '@famfin/collector'
+} from '@tuck/collector'
 import {
   BrowserWindow,
   Menu,
@@ -52,13 +52,13 @@ import {
 } from './updateChecker.ts'
 import { installMacOtaUpdate } from './updateInstaller.ts'
 import type { AppUpdateInfo, LocalAgentDriver } from './agentTypes.ts'
-import type { LocalBackend } from '@famfin/backend'
+import type { LocalBackend } from '@tuck/backend'
 import type {
   CollectorApi,
   RawIngestionProvider,
   SecretStore,
   SyncProgressEvent,
-} from '@famfin/collector'
+} from '@tuck/collector'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import type {
   AgentProvider,
@@ -81,9 +81,8 @@ const isDev = Boolean(RENDERER_DEV_URL)
 
 app.setName('Tuck')
 
-// Keep the existing data directory across Tuck.app, dev mode, CLI, and standalone MCP
-// (with safe legacy fallback to `@famfin/desktop` if an existing DB lives there).
-app.setPath('userData', resolveFamFinDataDir())
+// Keep a single unified data directory across Tuck.app, dev mode, CLI, and standalone MCP.
+app.setPath('userData', resolveTuckDataDir())
 
 const crashLogger = createCrashLogger(path.join(app.getPath('userData'), 'logs'))
 
@@ -316,10 +315,10 @@ function assertAuthorizedSender(event: IpcMainInvokeEvent) {
 }
 
 function getAgentDriver(provider: AgentProvider): LocalAgentDriver {
-  const dbPath = path.join(app.getPath('userData'), 'famfin.db')
+  const dbPath = path.join(app.getPath('userData'), 'tuck.db')
   const mcpEntrypoint = resolveUnpackedElectronAsset(
     __dirname,
-    'famfin-mcp.mjs',
+    'tuck-mcp.mjs',
     app.isPackaged,
   )
 
@@ -459,7 +458,7 @@ function detectBrowserStatus(): BrowserStatus {
 }
 
 function getDbPath() {
-  return path.join(app.getPath('userData'), 'famfin.db')
+  return path.join(app.getPath('userData'), 'tuck.db')
 }
 
 function getLocalBackend() {

@@ -4,12 +4,12 @@ These runnable, fictional examples demonstrate how to feed data into Tuck withou
 
 | File | Schema | Use case |
 | --- | --- | --- |
-| `bank-batch.example.json` | `famfin.batch/v1` (`bank/v1`) | External bank / card / multi-currency account connector |
-| `brokerage-batch.example.json` | `famfin.batch/v1` (`brokerage/v1`) | External brokerage positions, cash balances & trades |
-| `market-batch.example.json` | `famfin.batch/v1` (`market/v1`) | Custom FX rates & symbol price quotes |
-| `csv-preset.example.json` | `famfin.preset/v1` | Zero-code CSV/XLSX column-mapper preset for any bank or broker export |
-| `node-connector-starter.mjs` | `famfin.batch/v1` (`bank/v1`) | Minimal Node.js starter script emitting a valid batch JSON |
-| `python-connector-starter.py` | `famfin.batch/v1` (`bank/v1`) | Minimal zero-dependency Python 3 starter script emitting a valid batch JSON |
+| `bank-batch.example.json` | `tuck.batch/v1` (`bank/v1`) | External bank / card / multi-currency account connector |
+| `brokerage-batch.example.json` | `tuck.batch/v1` (`brokerage/v1`) | External brokerage positions, cash balances & trades |
+| `market-batch.example.json` | `tuck.batch/v1` (`market/v1`) | Custom FX rates & symbol price quotes |
+| `csv-preset.example.json` | `tuck.preset/v1` | Zero-code CSV/XLSX column-mapper preset for any bank or broker export |
+| `node-connector-starter.mjs` | `tuck.batch/v1` (`bank/v1`) | Minimal Node.js starter script emitting a valid batch JSON |
+| `python-connector-starter.py` | `tuck.batch/v1` (`bank/v1`) | Minimal zero-dependency Python 3 starter script emitting a valid batch JSON |
 
 ## Quick Test
 

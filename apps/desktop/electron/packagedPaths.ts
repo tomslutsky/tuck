@@ -5,7 +5,7 @@ const ASAR_SEGMENT_RE = /([/\\])app\.asar([/\\]|$)/
 /**
  * Resolves an asset bundled alongside `dist/electron/main.mjs` that is
  * unpacked via `electron-builder`'s `asarUnpack` (such as Drizzle `.sql`
- * migrations or the `famfin-mcp.mjs` child-process entrypoint).
+ * migrations or the `tuck-mcp.mjs` child-process entrypoint).
  */
 export function resolveUnpackedElectronAsset(
   baseDir: string,

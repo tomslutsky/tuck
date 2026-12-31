@@ -20,7 +20,7 @@ import {
 } from '~/components/ui/empty'
 import { Skeleton } from '~/components/ui/skeleton'
 import { usePensionOverview } from '~/lib/trpc'
-import type { PensionAccountDto } from '@famfin/backend'
+import type { PensionAccountDto } from '@tuck/backend'
 
 const PRODUCT_TYPE_LABELS: Record<PensionAccountDto['productType'], string> = {
   pension: 'קרן פנסיה',

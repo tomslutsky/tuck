@@ -3,7 +3,7 @@ import {
   classifyTransactionHeuristic,
   normalizeMerchantKey,
   proposalUndoSnapshotSchema,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { and, eq, inArray } from 'drizzle-orm'
 import {
@@ -42,7 +42,7 @@ import type {
   ProposalResolution,
   ProposalUndoSnapshot,
   TransactionHouseholdOverlaySnapshot,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type { MutationCtx } from './server.ts'
 
 export interface ApplyProposalInput {

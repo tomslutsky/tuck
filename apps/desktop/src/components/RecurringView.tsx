@@ -51,7 +51,7 @@ import type {
   RecurringCadence,
   RecurringChargeDto,
   RecurringChargeKind,
-} from '@famfin/backend'
+} from '@tuck/backend'
 
 type RecurringFilter = 'subscriptions' | 'fixed_bills' | 'increased' | 'all'
 

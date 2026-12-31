@@ -2,11 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { createLocalBackend } from '@famfin/backend'
+import { createLocalBackend } from '@tuck/backend'
 import {
   ensureProviderProfileDir,
   getBrowserSessionStatus,
-} from '@famfin/collector'
+} from '@tuck/collector'
 import { describe, expect, it } from 'vitest'
 import { formatHelpText, getDefaultDbPath, runCli } from './cli.ts'
 
@@ -23,24 +23,24 @@ describe('CLI local-first commands', () => {
     expect(stderrLines).toEqual([])
     const help = stdoutLines.join('\n')
     expect(help).toBe(formatHelpText())
-    expect(help).toContain('famfin ingest')
-    expect(help).toContain('famfin schema')
+    expect(help).toContain('tuck ingest')
+    expect(help).toContain('tuck schema')
   })
 
-  it('resolves unified macOS FamFin DB path by default', () => {
-    const tmpHome = '/nonexistent-famfin-home-dir'
+  it('resolves unified macOS Tuck DB path by default', () => {
+    const tmpHome = '/nonexistent-tuck-home-dir'
     expect(getDefaultDbPath('darwin', tmpHome)).toBe(
       path.join(
         tmpHome,
         'Library',
         'Application Support',
-        'FamFin',
-        'famfin.db',
+        'Tuck',
+        'tuck.db',
       ),
     )
   })
 
-  it('prints the famfin.batch/v1 JSON schema with `schema` command', async () => {
+  it('prints the tuck.batch/v1 JSON schema with `schema` command', async () => {
     const stdoutLines: Array<string> = []
     const stderrLines: Array<string> = []
     const exit = await runCli(['schema'], {
@@ -52,19 +52,19 @@ describe('CLI local-first commands', () => {
     expect(stderrLines).toEqual([])
     const parsed = JSON.parse(stdoutLines.join('\n')) as Record<string, unknown>
     expect(typeof parsed).toBe('object')
-    expect(JSON.stringify(parsed)).toContain('famfin.batch/v1')
+    expect(JSON.stringify(parsed)).toContain('tuck.batch/v1')
     expect(JSON.stringify(parsed)).toContain('bank/v1')
   })
 
-  it('ingests a famfin-batch.json file into a local SQLite database via `ingest <file> --db <path>`', async () => {
-    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'famfin-cli-ingest-'))
+  it('ingests a tuck-batch.json file into a local SQLite database via `ingest <file> --db <path>`', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'tuck-cli-ingest-'))
     try {
-      const dbPath = path.join(tmpDir, 'test-famfin.db')
-      const batchFile = path.join(tmpDir, 'famfin-batch.json')
+      const dbPath = path.join(tmpDir, 'test-tuck.db')
+      const batchFile = path.join(tmpDir, 'tuck-batch.json')
       await writeFile(
         batchFile,
         JSON.stringify({
-          schema: 'famfin.batch/v1',
+          schema: 'tuck.batch/v1',
           kind: 'bank/v1',
           payload: {
             batchId: 'cli-revolut-001',
@@ -142,7 +142,7 @@ describe('CLI local-first commands', () => {
 
   it('supports --reset-session for local browser profiles and rejects invalid providers', async () => {
     const tmpBase = await mkdtemp(
-      path.join(os.tmpdir(), 'famfin-cli-reset-test-'),
+      path.join(os.tmpdir(), 'tuck-cli-reset-test-'),
     )
     try {
       await ensureProviderProfileDir('hapoalim', tmpBase)
@@ -213,7 +213,7 @@ describe('CLI local-first commands', () => {
       [path.join(examplesDir, 'node-connector-starter.mjs')],
       { encoding: 'utf8' },
     )
-    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'famfin-starter-test-'))
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'tuck-starter-test-'))
     try {
       const starterPath = path.join(tmpDir, 'starter-batch.json')
       await writeFile(starterPath, starterJson, 'utf8')
@@ -227,7 +227,7 @@ describe('CLI local-first commands', () => {
       expect(exit).toBe(0)
       expect(JSON.parse(out[0]!)).toEqual({
         valid: true,
-        schema: 'famfin.batch/v1',
+        schema: 'tuck.batch/v1',
         kind: 'bank/v1',
       })
     } finally {

@@ -1,32 +1,32 @@
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { parseFamfinSnapshot } from '@famfin/shared'
+import { parseTuckSnapshot } from '@tuck/shared'
 import {
   decryptSnapshotPayload,
   deriveAes256Key,
   encryptSnapshotPayload,
 } from './crypto.ts'
-import type { FamfinSnapshot } from '@famfin/shared'
+import type { TuckSnapshot } from '@tuck/shared'
 
 export interface SnapshotStore {
-  get: () => Promise<FamfinSnapshot | null>
-  set: (snapshot: FamfinSnapshot) => Promise<void>
+  get: () => Promise<TuckSnapshot | null>
+  set: (snapshot: TuckSnapshot) => Promise<void>
 }
 
 export class InMemorySnapshotStore implements SnapshotStore {
-  #snapshot: FamfinSnapshot | null
+  #snapshot: TuckSnapshot | null
 
-  constructor(initial: FamfinSnapshot | null = null) {
-    this.#snapshot = initial ? parseFamfinSnapshot(initial) : null
+  constructor(initial: TuckSnapshot | null = null) {
+    this.#snapshot = initial ? parseTuckSnapshot(initial) : null
   }
 
   get() {
     return Promise.resolve(this.#snapshot)
   }
 
-  set(snapshot: FamfinSnapshot) {
-    this.#snapshot = parseFamfinSnapshot(snapshot)
+  set(snapshot: TuckSnapshot) {
+    this.#snapshot = parseTuckSnapshot(snapshot)
     return Promise.resolve()
   }
 }
@@ -60,7 +60,7 @@ export class FileSnapshotStore implements SnapshotStore {
     try {
       const raw = await readFile(this.filePath, 'utf8')
       const jsonText = this.#key ? decryptSnapshotPayload(raw, this.#key) : raw
-      return parseFamfinSnapshot(JSON.parse(jsonText))
+      return parseTuckSnapshot(JSON.parse(jsonText))
     } catch (error) {
       if (
         error &&
@@ -74,8 +74,8 @@ export class FileSnapshotStore implements SnapshotStore {
     }
   }
 
-  async set(snapshot: FamfinSnapshot) {
-    const validated = parseFamfinSnapshot(snapshot)
+  async set(snapshot: TuckSnapshot) {
+    const validated = parseTuckSnapshot(snapshot)
     await mkdir(this.dataDir, { recursive: true, mode: 0o700 })
 
     const tmpPath = path.join(this.dataDir, `snapshot.${randomUUID()}.tmp`)

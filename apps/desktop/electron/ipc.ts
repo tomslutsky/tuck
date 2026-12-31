@@ -8,7 +8,7 @@ import type {
   SyncPlanResponse,
   SyncProgressEvent,
   TestCredentialsResult,
-} from '@famfin/collector'
+} from '@tuck/collector'
 import type {
   AgentProvider,
   AgentProviderPreference,
@@ -135,7 +135,7 @@ export type RendererRunSyncOptions = Omit<
   'onProgress' | 'secretKey' | 'sessionProfileKey'
 >
 
-export interface FamFinBridge {
+export interface TuckBridge {
   listProviders: () => Promise<Array<ProviderDescriptor>>
   getConfigStatus: () => Promise<KeychainConfigStatus>
   saveProviderCredentials: (

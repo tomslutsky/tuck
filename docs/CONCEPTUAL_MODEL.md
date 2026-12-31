@@ -200,11 +200,11 @@ Goals compete for resources already held and for future income. Buying a car can
 The family can ask four different questions about June.
 
 - **Intention** — What did we want to happen?
-- **Original expectations** — When we decided, what did each person expect? What did FamFin independently estimate?
+- **Original expectations** — When we decided, what did each person expect? What did Tuck independently estimate?
 - **Latest outlooks** — For that same date, whose expectation has changed, and why?
 - **Observed result** — What actually happened, and what remains unknown?
 
-Whose expectation it is and when it was formed are separate questions. A calculation using one person's assumptions can coexist with FamFin's independent judgment. If someone has never expressed an expectation, leave it unknown. [Investment example](DOMAIN_MODEL.md#whose-expectation-is-it)
+Whose expectation it is and when it was formed are separate questions. A calculation using one person's assumptions can coexist with Tuck's independent judgment. If someone has never expressed an expectation, leave it unknown. [Investment example](DOMAIN_MODEL.md#whose-expectation-is-it)
 
 An alternative such as “What if we had stayed in the old apartment?” can be explored alongside these. It remains hypothetical even after June has passed. Comparing two choices and comparing one choice with its original forecast answer different questions.
 

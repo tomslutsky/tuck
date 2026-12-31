@@ -4,7 +4,7 @@ import {
   calculateIsraeliIncomeTax,
   getIsraelTaxTable,
   israeliCreditPointsProfileSchema,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { and, asc, desc, eq, ne } from 'drizzle-orm'
 import {
   fromMinorUnits,
@@ -18,7 +18,7 @@ import { DEFAULT_PLANNING_PROFILE } from './wealthTax.ts'
 import type {
   IsraeliIncomeTaxResult,
   NormalizedCreditPointsProfile,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type { BackendDrizzleDb } from './db.ts'
 
 export interface TaxEarnerSummaryDto {

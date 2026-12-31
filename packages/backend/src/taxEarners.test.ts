@@ -117,7 +117,7 @@ describe('taxEarners & migration 0015', () => {
   })
 
   it('migration 0015 backfills primary earner from existing planning_profile salary', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-m15-'))
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-m15-'))
     tempDirs.push(tmpDir)
     const dbPath = path.join(tmpDir, 'test.sqlite')
 

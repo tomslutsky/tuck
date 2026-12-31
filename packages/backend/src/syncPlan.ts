@@ -5,7 +5,7 @@ import {
   DEFAULT_CARD_OVERLAP_DAYS,
   DEFAULT_FUTURE_MONTHS,
   RAW_INGESTION_PROVIDERS,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { and, asc, desc, eq, ne } from 'drizzle-orm'
 import {
   normalizedAccounts,
@@ -13,7 +13,7 @@ import {
   rawIngestionBatches,
 } from './schema.ts'
 import { defineQuery } from './server.ts'
-import type { RawIngestionProvider } from '@famfin/shared'
+import type { RawIngestionProvider } from '@tuck/shared'
 
 function subtractMonthsUtc(nowMs: number, months: number) {
   const date = new Date(nowMs)

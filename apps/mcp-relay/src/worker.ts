@@ -5,11 +5,11 @@ import type { KvNamespaceLike } from './kvStore.ts'
 
 export interface WorkerEnv {
   SNAPSHOT_KV?: KvNamespaceLike
-  FAMFIN_RELAY_BASE_URL?: string
-  FAMFIN_RELAY_PUBLISH_TOKEN?: string
-  FAMFIN_RELAY_PASSPHRASE?: string
-  FAMFIN_RELAY_TOKEN_SECRET?: string
-  FAMFIN_RELAY_ENCRYPTION_KEY?: string
+  TUCK_RELAY_BASE_URL?: string
+  TUCK_RELAY_PUBLISH_TOKEN?: string
+  TUCK_RELAY_PASSPHRASE?: string
+  TUCK_RELAY_TOKEN_SECRET?: string
+  TUCK_RELAY_ENCRYPTION_KEY?: string
 }
 
 let cachedKey = ''
@@ -32,25 +32,25 @@ function resolveWorkerBaseUrl(request: Request, configuredBaseUrl?: string) {
 function getOrCreateWorkerApp(request: Request, env: WorkerEnv) {
   const missing: Array<string> = []
   if (!env.SNAPSHOT_KV) missing.push('SNAPSHOT_KV')
-  if (!env.FAMFIN_RELAY_PUBLISH_TOKEN?.trim()) {
-    missing.push('FAMFIN_RELAY_PUBLISH_TOKEN')
+  if (!env.TUCK_RELAY_PUBLISH_TOKEN?.trim()) {
+    missing.push('TUCK_RELAY_PUBLISH_TOKEN')
   }
-  if (!env.FAMFIN_RELAY_PASSPHRASE?.trim()) {
-    missing.push('FAMFIN_RELAY_PASSPHRASE')
+  if (!env.TUCK_RELAY_PASSPHRASE?.trim()) {
+    missing.push('TUCK_RELAY_PASSPHRASE')
   }
-  if (!env.FAMFIN_RELAY_TOKEN_SECRET?.trim()) {
-    missing.push('FAMFIN_RELAY_TOKEN_SECRET')
+  if (!env.TUCK_RELAY_TOKEN_SECRET?.trim()) {
+    missing.push('TUCK_RELAY_TOKEN_SECRET')
   }
   if (missing.length > 0) {
     return { ok: false as const, missing }
   }
 
-  const baseUrl = resolveWorkerBaseUrl(request, env.FAMFIN_RELAY_BASE_URL)
-  const publishToken = env.FAMFIN_RELAY_PUBLISH_TOKEN!.trim()
-  const passphrase = env.FAMFIN_RELAY_PASSPHRASE!.trim()
-  const tokenSecret = env.FAMFIN_RELAY_TOKEN_SECRET!.trim()
+  const baseUrl = resolveWorkerBaseUrl(request, env.TUCK_RELAY_BASE_URL)
+  const publishToken = env.TUCK_RELAY_PUBLISH_TOKEN!.trim()
+  const passphrase = env.TUCK_RELAY_PASSPHRASE!.trim()
+  const tokenSecret = env.TUCK_RELAY_TOKEN_SECRET!.trim()
   const encryptionSecret =
-    env.FAMFIN_RELAY_ENCRYPTION_KEY?.trim() || tokenSecret
+    env.TUCK_RELAY_ENCRYPTION_KEY?.trim() || tokenSecret
 
   const cacheKey = createHash('sha256')
     .update(

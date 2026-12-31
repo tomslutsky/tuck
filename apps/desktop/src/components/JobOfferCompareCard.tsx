@@ -5,7 +5,7 @@ import {
   calculateIsraeliIncomeTax,
   getIsraelTaxTable,
   simulateMarginalTaxEvent,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { z } from 'zod'
 import { Badge } from '~/components/ui/badge'

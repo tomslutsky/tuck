@@ -81,8 +81,8 @@ import {
   useUpdateProposalResolution,
 } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
-import type { AssistantTurnPartDto } from '@famfin/backend'
-import type { AssistantProposal, ProposalResolution } from '@famfin/shared'
+import type { AssistantTurnPartDto } from '@tuck/backend'
+import type { AssistantProposal, ProposalResolution } from '@tuck/shared'
 import type { SyncItemRunState } from '~/lib/proposalExecutor'
 import type {
   AgentProvider,
@@ -116,7 +116,7 @@ interface LiveOverlay {
   durationMs?: number
 }
 
-const PANEL_WIDTH_STORAGE_KEY = 'famfin.assistant.panelWidth.v1'
+const PANEL_WIDTH_STORAGE_KEY = 'tuck.assistant.panelWidth.v1'
 const DEFAULT_PANEL_WIDTH = 460
 const MIN_PANEL_WIDTH = 360
 const MAX_PANEL_WIDTH = 720
@@ -972,7 +972,7 @@ export function AssistantPanel({
   ])
 
   const refreshAssistantStatus = useCallback(async (forceRefresh = false) => {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     if (forceRefresh) setIsRechecking(true)
     try {
@@ -1010,7 +1010,7 @@ export function AssistantPanel({
   }, [refreshAssistantStatus])
 
   const handleRunLogin = useCallback(async (provider: AgentProvider) => {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     setBusyProvider(provider)
     awaitingTerminalActionRef.current = true
@@ -1024,7 +1024,7 @@ export function AssistantPanel({
 
   const handleOpenInstallTerminal = useCallback(
     async (provider: AgentProvider) => {
-      const bridge = window.famfin
+      const bridge = window.tuck
       if (!bridge) return
       setBusyProvider(provider)
       awaitingTerminalActionRef.current = true
@@ -1184,7 +1184,7 @@ export function AssistantPanel({
   }
 
   useEffect(() => {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     const unsub = bridge.onAssistantEvent((event) => {
       handleAssistantEventRef.current(event)
@@ -1235,7 +1235,7 @@ export function AssistantPanel({
 
   async function sendPrompt(rawText: string) {
     const prompt = rawText.trim()
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!prompt || !bridge || activeRunRef.current) return
 
     const now = Date.now()
@@ -1306,8 +1306,8 @@ export function AssistantPanel({
 
   const handleAbort = useCallback(() => {
     const currentRunId = activeRunRef.current?.runId
-    if (!currentRunId || !window.famfin) return
-    void window.famfin.assistantAbort(currentRunId)
+    if (!currentRunId || !window.tuck) return
+    void window.tuck.assistantAbort(currentRunId)
   }, [])
 
   const handleRecallLastPrompt = useCallback(() => {
@@ -1421,22 +1421,22 @@ export function AssistantPanel({
   }
 
   function handleNewThread() {
-    if (activeRunRef.current && window.famfin) {
-      void window.famfin.assistantAbort(activeRunRef.current.runId)
+    if (activeRunRef.current && window.tuck) {
+      void window.tuck.assistantAbort(activeRunRef.current.runId)
       finalizeRun('aborted')
     }
     setSelectedThreadId(null)
   }
 
   async function handleDeleteThread(id: string) {
-    if (activeRunRef.current?.threadId === id && window.famfin) {
-      void window.famfin.assistantAbort(activeRunRef.current.runId)
+    if (activeRunRef.current?.threadId === id && window.tuck) {
+      void window.tuck.assistantAbort(activeRunRef.current.runId)
       activeRunRef.current = null
       setLiveOverlay(null)
     }
     const res = await deleteThreadMutation.mutateAsync(id)
-    if (res.providerSessionId && window.famfin) {
-      void window.famfin.assistantDeleteSession(res.providerSessionId)
+    if (res.providerSessionId && window.tuck) {
+      void window.tuck.assistantDeleteSession(res.providerSessionId)
     }
     if (resolvedThreadId === id) {
       const remaining = threads.filter((t) => t.id !== id)

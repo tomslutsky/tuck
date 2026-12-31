@@ -19,8 +19,8 @@ import type {
   RawIngestionProvider,
   RunSyncResult,
   SyncProgressEvent,
-} from '@famfin/collector'
-import type { RendererRunSyncOptions } from '~/types/famfin.d.ts'
+} from '@tuck/collector'
+import type { RendererRunSyncOptions } from '~/types/tuck.d.ts'
 
 export type SyncMode = NonNullable<RendererRunSyncOptions['mode']>
 
@@ -64,7 +64,7 @@ export type SyncOutcome =
       finishedAt: number
     }
 
-const MANUAL_LOGIN_STORAGE_KEY = 'famfin.companion.manualLogin'
+const MANUAL_LOGIN_STORAGE_KEY = 'tuck.companion.manualLogin'
 
 function loadManualLoginMap() {
   try {

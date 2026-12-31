@@ -1,4 +1,4 @@
-import { CARD_PROVIDERS, isCardAccount } from '@famfin/shared'
+import { CARD_PROVIDERS, isCardAccount } from '@tuck/shared'
 import { and, eq, gte, lt, or } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
 import { convertToIls, loadFxAndSymbolQuotes } from './fx.ts'

@@ -1,18 +1,18 @@
 {
-  "name": "@famfin/cli",
+  "name": "@tuck/cli",
   "private": true,
   "type": "module",
   "bin": {
-    "famfin-ingest": "./src/cli.ts"
+    "tuck": "./src/cli.ts"
   },
   "scripts": {
     "start": "node ./src/cli.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@famfin/backend": "*",
-    "@famfin/collector": "*",
-    "@famfin/shared": "*"
+    "@tuck/backend": "*",
+    "@tuck/collector": "*",
+    "@tuck/shared": "*"
   },
   "devDependencies": {
     "@types/node": "^22.15.0"

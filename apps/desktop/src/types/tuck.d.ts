@@ -11,7 +11,7 @@ import type {
   BackupRestoreResult,
   BackupRestoreSummary,
   BrowserStatus,
-  FamFinBridge,
+  TuckBridge,
   RelayDeployInput,
   RelayDeployResult,
   RelayDeployStep,
@@ -39,7 +39,7 @@ export type {
   BackupRestoreResult,
   BackupRestoreSummary,
   BrowserStatus,
-  FamFinBridge,
+  TuckBridge,
   RelayDeployInput,
   RelayDeployResult,
   RelayDeployStep,
@@ -56,6 +56,6 @@ export type {
 
 declare global {
   interface Window {
-    famfin?: FamFinBridge
+    tuck?: TuckBridge
   }
 }

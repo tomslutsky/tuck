@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createLocalBackend, listRecurringCharges } from './index.ts'
-import type { RawIngestionPayload } from '@famfin/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
 
 describe('Recurring charges & subscriptions detection', () => {

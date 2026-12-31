@@ -3,13 +3,13 @@ import {
   EQUITY_TRANCHE_STATUSES,
   RAW_INGESTION_PROVIDERS,
   assistantProposalSchema,
-  famfinBatchSchema,
-  getFamfinBatchJsonSchema,
+  tuckBatchSchema,
+  getTuckBatchJsonSchema,
   israeliCreditPointsProfileSchema,
   proposalResolutionSchema,
   rawIngestionPayloadSchema,
   rawIngestionProviderSchema,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 import {
@@ -127,13 +127,13 @@ import {
   simulateTax,
   updatePlanningProfile,
 } from './wealthTax.ts'
-import type { FamfinBatchKind } from '@famfin/shared'
+import type { TuckBatchKind } from '@tuck/shared'
 import type { BackendContext, EndpointContext } from './server.ts'
 
 export type { BackendContext, EndpointContext }
 
 export interface IngestBatchReceipt {
-  kind: FamfinBatchKind
+  kind: TuckBatchKind
   provider: string
   status: 'ingested' | 'duplicate' | 'conflict'
   inserted: number
@@ -878,7 +878,7 @@ export const appRouter = router({
       }),
 
     ingestBatch: endpoint
-      .input(famfinBatchSchema)
+      .input(tuckBatchSchema)
       .mutation(({ ctx, input }) => {
         switch (input.kind) {
           case 'bank/v1': {
@@ -902,7 +902,7 @@ export const appRouter = router({
               batchIdPrefix: `batch-brokerage:${input.payload.provider}`,
               transport: 'batch-import',
               source: {
-                collector: 'famfin-batch',
+                collector: 'tuck-batch',
                 collectorVersion: '1',
                 provider: input.payload.provider,
                 mode: 'live',
@@ -928,7 +928,7 @@ export const appRouter = router({
               payloadHash,
               transport: 'batch-import',
               source: {
-                collector: 'famfin-batch',
+                collector: 'tuck-batch',
                 collectorVersion: '1',
                 provider: input.payload.provider,
                 mode: 'live',
@@ -987,7 +987,7 @@ export const appRouter = router({
         }
       }),
 
-    getBatchJsonSchema: endpoint.query(() => getFamfinBatchJsonSchema()),
+    getBatchJsonSchema: endpoint.query(() => getTuckBatchJsonSchema()),
 
     parseXlsxTable: endpoint
       .input(

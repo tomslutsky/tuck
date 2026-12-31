@@ -45,7 +45,7 @@ function useMacTrafficLightsInset() {
   }))
 
   useEffect(() => {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     let active = true
 

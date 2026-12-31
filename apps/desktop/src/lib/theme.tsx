@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
-const STORAGE_KEY = 'famfin-theme'
+const STORAGE_KEY = 'tuck-theme'
 
 export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('${STORAGE_KEY}')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`
 
@@ -25,7 +25,7 @@ function applyThemeToDocument(mode: ThemeMode) {
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
   const isDark = mode === 'dark' || (mode === 'system' && prefersDark)
   document.documentElement.classList.toggle('dark', isDark)
-  void window.famfin?.setNativeTheme(mode)
+  void window.tuck?.setNativeTheme(mode)
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

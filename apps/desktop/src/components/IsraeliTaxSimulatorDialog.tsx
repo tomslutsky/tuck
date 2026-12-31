@@ -4,7 +4,7 @@ import {
   DEFAULT_ISRAEL_TAX_YEAR,
   SUPPORTED_ISRAEL_TAX_YEARS,
   simulateMarginalTaxEvent,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { Calculator, Sparkles } from 'lucide-react'
 import { z } from 'zod'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
@@ -53,7 +53,7 @@ import {
 } from '~/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
 import { formatWholeCurrency } from '~/lib/format'
-import type { PlanningProfileDto } from '@famfin/backend'
+import type { PlanningProfileDto } from '@tuck/backend'
 
 type EventPreset = 'bonus' | 'rsu102' | 'capgains'
 

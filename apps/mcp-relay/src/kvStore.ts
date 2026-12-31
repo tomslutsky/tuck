@@ -1,10 +1,10 @@
-import { parseFamfinSnapshot } from '@famfin/shared'
+import { parseTuckSnapshot } from '@tuck/shared'
 import {
   decryptSnapshotPayload,
   deriveAes256Key,
   encryptSnapshotPayload,
 } from './crypto.ts'
-import type { FamfinSnapshot } from '@famfin/shared'
+import type { TuckSnapshot } from '@tuck/shared'
 import type { SnapshotStore } from './store.ts'
 
 export interface KvNamespaceLike {
@@ -12,7 +12,7 @@ export interface KvNamespaceLike {
   put: (key: string, value: string) => Promise<void>
 }
 
-const DEFAULT_KV_KEY = 'famfin:snapshot:v1'
+const DEFAULT_KV_KEY = 'tuck:snapshot:v1'
 
 export class KvSnapshotStore implements SnapshotStore {
   readonly #kv: KvNamespaceLike
@@ -38,11 +38,11 @@ export class KvSnapshotStore implements SnapshotStore {
     const raw = await this.#kv.get(this.#kvKey)
     if (!raw) return null
     const plaintext = decryptSnapshotPayload(raw, this.#key)
-    return parseFamfinSnapshot(JSON.parse(plaintext))
+    return parseTuckSnapshot(JSON.parse(plaintext))
   }
 
-  async set(snapshot: FamfinSnapshot) {
-    const validated = parseFamfinSnapshot(snapshot)
+  async set(snapshot: TuckSnapshot) {
+    const validated = parseTuckSnapshot(snapshot)
     const encrypted = encryptSnapshotPayload(
       JSON.stringify(validated),
       this.#key,

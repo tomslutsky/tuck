@@ -64,7 +64,7 @@ import {
   useUpsertManualAsset,
 } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
-import type { ManualAssetItemDto, ManualAssetKind } from '@famfin/backend'
+import type { ManualAssetItemDto, ManualAssetKind } from '@tuck/backend'
 
 const KIND_OPTIONS: Array<{
   value: ManualAssetKind

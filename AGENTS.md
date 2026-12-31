@@ -1,4 +1,4 @@
-# FamFin
+# Tuck
 
 Read [the current project status](docs/PROJECT.md) before resuming project work. It links to the active brief, decisions, roadmap and product requirements.
 

@@ -4,7 +4,7 @@ import type {
   SyncPlanConnectionStatus,
   SyncPlanProviderStatus,
   SyncPlanResponse,
-} from '@famfin/shared'
+} from '@tuck/shared'
 
 export type RawIngestionProvider = RawIngestionPayload['source']['provider']
 

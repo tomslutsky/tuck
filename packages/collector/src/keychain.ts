@@ -1,11 +1,11 @@
 import { execFile, spawn } from 'node:child_process'
-import { RAW_INGESTION_PROVIDERS } from '@famfin/shared'
-import type { RawIngestionPayload } from '@famfin/shared'
+import { RAW_INGESTION_PROVIDERS } from '@tuck/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 
 export type RawIngestionProvider = RawIngestionPayload['source']['provider']
 
-export const DEFAULT_KEYCHAIN_SERVICE = 'com.famfin.collector'
-const MANIFEST_ACCOUNT = '__famfin_accounts__'
+export const DEFAULT_KEYCHAIN_SERVICE = 'com.tuck.collector'
+const MANIFEST_ACCOUNT = '__tuck_accounts__'
 const SAFE_KEYCHAIN_IDENTIFIER_RE = /^[A-Za-z0-9._:-]+$/
 
 const VALID_PROVIDER_SET = new Set<string>(RAW_INGESTION_PROVIDERS)
