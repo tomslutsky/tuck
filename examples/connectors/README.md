@@ -14,6 +14,7 @@ These runnable, fictional examples demonstrate how to feed data into Tuck withou
 ```bash
 # Validate any batch or preset JSON without touching your database
 npx tsx packages/cli/src/cli.ts validate examples/connectors/bank-batch.example.json
+npx tsx packages/cli/src/cli.ts validate examples/connectors/market-batch.example.json
 npx tsx packages/cli/src/cli.ts validate examples/connectors/csv-preset.example.json
 
 # Generate a batch from the Node starter and validate it
@@ -23,5 +24,7 @@ npx tsx packages/cli/src/cli.ts validate /tmp/sample-batch.json
 # Ingest into a throwaway test database
 npx tsx packages/cli/src/cli.ts ingest /tmp/sample-batch.json --db /tmp/tuck-test.db
 ```
+
+*(You can also use `npm run cli -- <command>` from the repository root as a shorthand for `npx tsx packages/cli/src/cli.ts <command>`.)*
 
 See [docs/CONNECTORS.md](../../docs/CONNECTORS.md) for the full Connector Author's Guide.

@@ -74,21 +74,27 @@ Tuck quietly checks GitHub Releases every hour (and on window focus) and shows a
 
 ## Local Development
 
-Requires **Node.js 22+**.
+Requires **Node.js 22+** (see `.nvmrc`; **22.22.2+** is recommended to avoid `EBADENGINE` warnings from `israeli-bank-scrapers`) and **npm**. On macOS, install Xcode Command Line Tools (`xcode-select --install`) if `better-sqlite3` needs to compile natively.
 
 ```bash
 npm install
 npm run dev          # Launch Tuck desktop in dev mode
 npm test             # Run full Vitest suite across all workspaces
 npm run typecheck    # Typecheck all 7 workspaces
+npm run build        # Typecheck + build production renderer & Electron bundles
+npm run format       # Format code with Prettier
 npm run package:mac  # Build unsigned arm64 .dmg + .zip in apps/desktop/release/
 ```
+
+See **[docs/PACKAGING.md](docs/PACKAGING.md)** for full production build, unsigned macOS install (`xattr -cr`), and release (`npm run release:mac`) instructions.
 
 To deploy your own free personal mobile MCP relay to Cloudflare Workers directly from the CLI (or use the 1-click button inside **Settings → חיבור לנייד**):
 
 ```bash
 npm run deploy:relay
 ```
+
+See **[apps/mcp-relay/README.md](apps/mcp-relay/README.md)** for local relay testing and configuration.
 
 ---
 

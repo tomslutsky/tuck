@@ -3,6 +3,9 @@
   "private": true,
   "sideEffects": false,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -17,7 +20,7 @@
     "deploy:relay": "npm -w @famfin/mcp-relay run deploy:cloudflare",
     "start": "npm -w @famfin/desktop run start",
     "test": "vitest run",
-    "cli": "npm -w @famfin/cli run start --",
+    "cli": "node packages/cli/src/cli.ts",
     "format": "prettier --write .",
     "lint": "npm run typecheck && eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },

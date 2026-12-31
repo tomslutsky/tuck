@@ -6,20 +6,44 @@ Thank you for your interest in contributing to **Tuck**! Whether you want to add
 
 ---
 
-## Local Development Setup
+## Prerequisites
 
-Requires **Node.js 22+** and **npm**.
+- **Node.js 22+** and **npm** — the repo includes an [`.nvmrc`](.nvmrc) (`22`). Node **22.22.2+** is recommended to avoid harmless `EBADENGINE` warnings from `israeli-bank-scrapers` on earlier 22.x releases.
+- **macOS Xcode Command Line Tools** (`xcode-select --install`) — required by `node-gyp` if `better-sqlite3` needs to compile natively for your Node/Electron ABI instead of using a prebuilt binary.
+- **Chromium-based browser (Chrome, Brave, or Edge)** — only needed when testing live Israeli bank/card scraping locally (`packages/collector`).
+
+---
+
+## Local Development Setup
 
 ```bash
 git clone https://github.com/tomslutsky/tuck.git
 cd tuck
+nvm use              # Optional: switch to Node 22 via .nvmrc
 npm install
 
-npm run dev          # Launch Tuck desktop in dev mode
+npm run dev          # Launch Tuck desktop in dev mode (Vite + Electron watch)
 npm run typecheck    # Typecheck all 7 workspaces
-npm test             # Run the full Vitest suite
+npm test             # Run the full Vitest suite across all workspaces
 npm -w @famfin/desktop run build   # Verify production renderer + Electron bundles
 ```
+
+> **Troubleshooting `better-sqlite3` ABI mismatch:** Running `npm run package:mac` rebuilds `better-sqlite3` for Electron's Node ABI. If `npm test` later fails with a `NODE_MODULE_VERSION` mismatch in plain Node.js, run `npm rebuild better-sqlite3`.
+
+### Formatting, Linting & CI Expectations
+
+- **CI checks (`.github/workflows/ci.yml`)**: Every push and pull request targeting `main` runs:
+  1. `npm ci`
+  2. `npm run typecheck`
+  3. `npm test`
+  4. `npm -w @famfin/desktop run build`
+- **Formatting**: Run `npm run format` (Prettier, configured in [`.prettierrc`](.prettierrc)) to keep formatting consistent.
+- **ESLint**: `npm run lint` runs `npm run typecheck` plus ESLint (`eslint.config.mjs`). ESLint is not yet enforced in CI while pre-existing rule cleanup is underway, so avoid introducing new lint errors in files you touch.
+
+### Production Builds & Mobile Relay
+
+- **Desktop packaging & releases**: See [docs/PACKAGING.md](docs/PACKAGING.md) for `npm run package:mac`, unsigned `.dmg` / `.zip` output paths, `xattr -cr /Applications/Tuck.app`, and `npm run release:mac`.
+- **Mobile MCP relay (`apps/mcp-relay`)**: Run `npx vitest run apps/mcp-relay/src/relay.test.ts` to test locally, or see [apps/mcp-relay/README.md](apps/mcp-relay/README.md) for running locally and deploying via `npm run deploy:relay`.
 
 ---
 
@@ -30,7 +54,7 @@ npm -w @famfin/desktop run build   # Verify production renderer + Electron bundl
 | `packages/shared` | Pure Zod v4 contracts (`famfin.batch/v1`, `famfin.preset/v1`, `famfin.snapshot/v1`, `famfin.proposal/v1`), canonical categories, Israeli tax tables & engine (`src/tax/`). Zero Node/Electron dependencies. |
 | `packages/backend` | Electron-free Drizzle ORM (`better-sqlite3`), migrations (`drizzle/`), stateless `defineQuery` / `defineMutation` / `defineAction` functions, payslip PDF parser, and tRPC v11 router. |
 | `packages/collector` | Local Israeli bank & credit card scraper wrapper (`israeli-bank-scrapers`), Keychain secret store, and persistent browser session manager. |
-| `packages/cli` | Local CLI (`famfin ingest`, `famfin validate`, `famfin schema`, `--reset-session`). |
+| `packages/cli` | Local CLI (`famfin ingest`, `famfin validate`, `famfin schema`, `--reset-session`). Run via `npm run cli -- <args>` or `npx tsx packages/cli/src/cli.ts <args>`. |
 | `packages/mcp` | Strictly read-only MCP server (`@famfin/mcp/server` has zero native DB deps). |
 | `apps/desktop` | Electron main/preload + React + Vite + TanStack Router/Query + shadcn (Base UI, Hebrew RTL). |
 | `apps/mcp-relay` | Stateless Hono + OAuth 2.1 PKCE + AES-256-GCM KV read-only mobile MCP relay (Cloudflare Workers). |
@@ -54,6 +78,29 @@ npm -w @famfin/desktop run build   # Verify production renderer + Electron bundl
    - Prefer return-type inference; omit redundant explicit return types unless needed for public boundaries, type guards, or recursion.
 6. **Database migrations**:
    - Every schema change in `packages/backend/src/schema.ts` requires a sequential SQL migration in `packages/backend/drizzle/` registered in `packages/backend/drizzle/meta/_journal.json`, plus an integration test.
+
+---
+
+## How to Open a PR
+
+1. **Fork and create a focused branch** from `main`:
+   ```bash
+   git checkout main && git pull
+   git checkout -b feat/your-change
+   ```
+2. **Make your changes and add tests** using strictly fictional fixtures.
+   - If you're adding a connector or CSV/XLSX preset, validate it with `npx tsx packages/cli/src/cli.ts validate <file>` (or `npm run cli -- validate <file>`).
+3. **Run all local verification checks**:
+   ```bash
+   npm run typecheck && npm test && npm -w @famfin/desktop run build
+   ```
+4. **Run a privacy check on your diff**:
+   ```bash
+   git diff main --stat
+   ```
+   Confirm no `.db` files, `.env` files, real financial exports, tokens, or personal screenshots are staged.
+5. **Push your branch and open a Pull Request** against `main`, filling out the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
+6. **Wait for CI to go green** (`CI` workflow runs `typecheck`, `test`, and `@famfin/desktop` `build` on `ubuntu-latest`).
 
 ---
 
