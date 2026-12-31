@@ -31,7 +31,7 @@ Deploy to Cloudflare Workers' free tier (100k requests/day, 1 GB KV, always-on H
 npm run deploy:relay
 ```
 
-The script logs you into Cloudflare, creates the `FAMFIN_SNAPSHOT_KV` namespace, generates strong random secrets (AES-256-GCM encryption at rest in KV), deploys the Worker, uploads all secrets directly to Cloudflare, and prints the exact URL + token to paste into FamFin Desktop and ChatGPT.
+The script logs you into Cloudflare, creates the `FAMFIN_SNAPSHOT_KV` namespace, generates strong random secrets (AES-256-GCM encryption at rest in KV), deploys the Worker, uploads all secrets directly to Cloudflare, and prints the exact URL + token to paste into Tuck Desktop and ChatGPT.
 
 To redeploy after pulling code updates:
 
@@ -39,7 +39,15 @@ To redeploy after pulling code updates:
 npm run deploy:relay -- --redeploy
 ```
 
-## Local Development
+## Local Development & Testing
+
+Run the relay test suite:
+
+```bash
+npx vitest run apps/mcp-relay/src/relay.test.ts
+```
+
+Run the relay server locally:
 
 ```bash
 FAMFIN_RELAY_BASE_URL="http://localhost:8787" \

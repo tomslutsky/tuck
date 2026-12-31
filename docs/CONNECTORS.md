@@ -32,6 +32,8 @@ Validate your preset without touching your database:
 
 ```bash
 npx tsx packages/cli/src/cli.ts validate my-bank.preset.json
+# Or via the root npm script:
+npm run cli -- validate my-bank.preset.json
 ```
 
 ---
@@ -83,8 +85,8 @@ To add a first-class built-in bank or credit card provider (e.g. a newly support
 
 1. **`packages/shared/src/rawIngestion.ts`** — Add the provider ID to `RAW_INGESTION_PROVIDERS` (and update `resolveDedupStrategy` if the bank reuses reference numbers across separate movements).
 2. **`packages/collector/src/collector.ts`** — Map the provider to its scraper company ID, required credential fields, and default account kind (`bank` vs `card`).
-3. **`apps/desktop/src/lib/format.ts`** & **`apps/desktop/src/lib/providers.ts`** (or wherever provider labels/icons are registered) — Add the Hebrew display name, provider category (`bank` vs `card`), and credential form labels.
-4. **Tests (`packages/collector/src/collector.test.ts` + `packages/backend/src/reconciliation.test.ts`)** — Add a fictional fixture verifying ingestion, deduplication, and balance updates. Never commit real scraped output.
+3. **`apps/desktop/src/lib/format.ts`** & **`apps/desktop/src/lib/providers.ts`** — Add the Hebrew display name (`PROVIDER_HEBREW_NAMES`) and any new login field labels (`LOGIN_FIELD_META`) in `format.ts`, and register card/club providers (`CARD_PROVIDERS` / `CLUB_PROVIDERS`) in `providers.ts`.
+4. **Tests (`packages/collector/src/collector.test.ts` + `packages/backend/src/batchIngest.test.ts` / `packages/backend/src/cardReconciliation.test.ts`)** — Add a fictional fixture verifying ingestion, deduplication, and balance updates. Never commit real scraped output.
 
 ---
 
