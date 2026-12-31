@@ -112,4 +112,5 @@ Before opening a PR, please verify:
 - [ ] `npm test` passes (and new behavior is covered by tests with fictional fixtures)
 - [ ] `npm -w @famfin/desktop run build` succeeds (if desktop or shared/backend exports changed)
 - [ ] No real financial records, tokens, credentials, or personal PDFs/XMLs are included anywhere in the diff
-- [ ] If adding a connector or preset, it validates cleanly with `npx tsx packages/cli/src/cli.ts validate <file>`
+- [ ] If adding a connector or preset, it validates cleanly with `npm run cli -- validate <file>`
+- [ ] I have read and agree to the [Contributor License Agreement](CLA.md)

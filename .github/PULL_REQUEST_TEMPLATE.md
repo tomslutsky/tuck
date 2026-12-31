@@ -17,3 +17,4 @@
 - [ ] `npm -w @famfin/desktop run build` succeeds (if desktop UI or shared/backend exports changed)
 - [ ] If adding a connector/preset: validated with `npx tsx packages/cli/src/cli.ts validate <file>`
 - [ ] UI changes use shadcn primitives (`npx shadcn@latest add ...`) with Hebrew RTL support
+- [ ] **CLA**: I have read and agree to the [Tuck Contributor License Agreement](CLA.md)
