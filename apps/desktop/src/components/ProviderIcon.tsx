@@ -2,7 +2,7 @@ import { CreditCard, Gift, Landmark } from 'lucide-react'
 import { ItemMedia } from '~/components/ui/item'
 import { cn } from '~/lib/utils'
 import { getProviderKind } from '~/lib/providers'
-import type { RawIngestionProvider } from '@famfin/collector'
+import type { RawIngestionProvider } from '@tuck/collector'
 
 const KIND_ICONS = {
   bank: Landmark,

@@ -40,7 +40,7 @@ import {
   getProviderKind,
 } from '~/lib/providers'
 import { useCreateConnection } from '~/lib/trpc'
-import type { ProviderDescriptor } from '@famfin/collector'
+import type { ProviderDescriptor } from '@tuck/collector'
 import type { ConnectionState, ProviderKind } from '~/lib/providers'
 
 interface AddProviderDialogProps {

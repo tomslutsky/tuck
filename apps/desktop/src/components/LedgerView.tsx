@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { CANONICAL_CATEGORIES } from '@famfin/shared'
+import { CANONICAL_CATEGORIES } from '@tuck/shared'
 import { ArrowRight, Search, Sparkles, Tags } from 'lucide-react'
 import { TransactionEditSheet } from '~/components/TransactionEditSheet'
 import { TransactionsDataTable } from '~/components/TransactionsDataTable'

@@ -184,9 +184,9 @@ describe('Scenarios & deterministic projection engine (Slice B)', () => {
   })
 
   it('deduplicates upsertScenario by name and allows read-only scenario queries via createReadOnlyBackend', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-proj-test-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-proj-test-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
 
     const mainBackend = createLocalBackend({ dbPath })
     const readOnly = createReadOnlyBackend({ dbPath })

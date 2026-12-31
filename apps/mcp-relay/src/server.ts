@@ -18,14 +18,14 @@ if (!Number.isInteger(port) || port <= 0 || port > 65535) {
 
 const hostname = process.env.HOST?.trim() || '0.0.0.0'
 const baseUrl = (
-  process.env.FAMFIN_RELAY_BASE_URL?.trim() || `http://localhost:${port}`
+  process.env.TUCK_RELAY_BASE_URL?.trim() || `http://localhost:${port}`
 ).replace(/\/+$/, '')
-const publishToken = requireEnv('FAMFIN_RELAY_PUBLISH_TOKEN')
-const passphrase = requireEnv('FAMFIN_RELAY_PASSPHRASE')
-const tokenSecret = requireEnv('FAMFIN_RELAY_TOKEN_SECRET')
+const publishToken = requireEnv('TUCK_RELAY_PUBLISH_TOKEN')
+const passphrase = requireEnv('TUCK_RELAY_PASSPHRASE')
+const tokenSecret = requireEnv('TUCK_RELAY_TOKEN_SECRET')
 const encryptionSecret =
-  process.env.FAMFIN_RELAY_ENCRYPTION_KEY?.trim() || tokenSecret
-const dataDir = path.resolve(process.env.FAMFIN_RELAY_DATA_DIR?.trim() || './data')
+  process.env.TUCK_RELAY_ENCRYPTION_KEY?.trim() || tokenSecret
+const dataDir = path.resolve(process.env.TUCK_RELAY_DATA_DIR?.trim() || './data')
 
 const store = new FileSnapshotStore(dataDir, { encryptionSecret })
 const app = createRelayApp({
@@ -44,7 +44,7 @@ serve(
   },
   (info) => {
     console.log(
-      `FamFin read-only MCP relay listening on http://${info.address}:${info.port} (baseUrl=${baseUrl}, dataDir=${dataDir})`,
+      `Tuck read-only MCP relay listening on http://${info.address}:${info.port} (baseUrl=${baseUrl}, dataDir=${dataDir})`,
     )
   },
 )

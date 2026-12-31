@@ -1,17 +1,17 @@
 import { queryOptions } from '@tanstack/react-query'
-import type { RawIngestionProvider } from '@famfin/collector'
+import type { RawIngestionProvider } from '@tuck/collector'
 
 export function isElectronBridgeAvailable() {
-  return typeof window !== 'undefined' && typeof window.famfin !== 'undefined'
+  return typeof window !== 'undefined' && typeof window.tuck !== 'undefined'
 }
 
 export function getBridge() {
-  if (!isElectronBridgeAvailable() || !window.famfin) {
+  if (!isElectronBridgeAvailable() || !window.tuck) {
     throw new Error(
       'גשר ה־Electron אינו זמין. יש להפעיל את אפליקציית Tuck השולחנית.',
     )
   }
-  return window.famfin
+  return window.tuck
 }
 
 export const LAST_BACKUP_EXPORT_KEY = 'tuck:lastBackupExportAt'

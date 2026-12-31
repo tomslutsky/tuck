@@ -1,7 +1,7 @@
 import {
   rawIngestionProviderSchema,
   scenarioParamsSchema,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type {
@@ -18,7 +18,7 @@ import type {
   UpdateHouseholdSettingsProposal,
   UpsertCategoryRuleProposal,
   UpsertEarmarkProposal,
-} from '@famfin/shared'
+} from '@tuck/shared'
 
 export type MaybePromise<T> = T | Promise<T>
 
@@ -133,7 +133,7 @@ export interface ProposeEquityGrantUpdateInput {
   notes?: string | null
 }
 
-export interface FamFinReadAdapter {
+export interface TuckReadAdapter {
   getHouseholdOverview: () => MaybePromise<unknown>
   getNetWealth: (input?: NetWealthQueryInput) => MaybePromise<unknown>
   compareScenarios: (input?: CompareScenariosInput) => MaybePromise<unknown>
@@ -150,7 +150,7 @@ export interface FamFinReadAdapter {
   ) => MaybePromise<unknown>
 }
 
-export interface FamFinProposalAdapter {
+export interface TuckProposalAdapter {
   proposeTransactionUpdates: (
     input: ProposeTransactionUpdatesInput,
   ) => MaybePromise<BatchUpdateTransactionsProposal>
@@ -207,13 +207,13 @@ function toolError(error: unknown, fallback: string) {
   }
 }
 
-export function createFamFinMcpServer(
-  adapter: FamFinReadAdapter,
-  proposalAdapter?: FamFinProposalAdapter,
+export function createTuckMcpServer(
+  adapter: TuckReadAdapter,
+  proposalAdapter?: TuckProposalAdapter,
 ) {
   const server = new McpServer(
     {
-      name: 'famfin',
+      name: 'tuck',
       version: '0.1.0',
     },
     {

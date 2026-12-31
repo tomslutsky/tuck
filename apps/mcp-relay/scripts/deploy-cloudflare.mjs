@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const relayDir = path.resolve(__dirname, '..')
-const configDir = process.env.FAMFIN_DEPLOY_CONFIG_DIR?.trim()
-  ? path.resolve(process.env.FAMFIN_DEPLOY_CONFIG_DIR.trim())
+const configDir = process.env.TUCK_DEPLOY_CONFIG_DIR?.trim()
+  ? path.resolve(process.env.TUCK_DEPLOY_CONFIG_DIR.trim())
   : relayDir
 const localConfigPath = path.join(configDir, 'wrangler.local.toml')
 const bundledWorkerPath = path.join(relayDir, 'worker.mjs')
@@ -21,7 +21,7 @@ const isNonInteractive = process.argv.includes('--non-interactive')
 
 function emitStep(step, message) {
   if (isNonInteractive) {
-    console.log(`__FAMFIN_STEP__:${JSON.stringify({ step, message })}`)
+    console.log(`__TUCK_STEP__:${JSON.stringify({ step, message })}`)
   } else {
     console.log(`\n${message}`)
   }
@@ -30,7 +30,7 @@ function emitStep(step, message) {
 function buildSanitizedWranglerEnv() {
   const env = {}
   for (const [key, value] of Object.entries(process.env)) {
-    if (key.startsWith('FAMFIN_DEPLOY_')) continue
+    if (key.startsWith('TUCK_DEPLOY_')) continue
     env[key] = value
   }
   return env
@@ -232,7 +232,7 @@ async function main() {
     const url = deployWorker()
     if (isNonInteractive) {
       console.log(
-        `__FAMFIN_RESULT__:${JSON.stringify({
+        `__TUCK_RESULT__:${JSON.stringify({
           relayUrl: url,
           redeployed: true,
         })}`,
@@ -247,15 +247,15 @@ async function main() {
   let passphrase
 
   if (isNonInteractive) {
-    const rawWorkerName = process.env.FAMFIN_DEPLOY_WORKER_NAME?.trim() ?? ''
-    const rawPassphrase = process.env.FAMFIN_DEPLOY_PASSPHRASE?.trim() ?? ''
-    delete process.env.FAMFIN_DEPLOY_WORKER_NAME
-    delete process.env.FAMFIN_DEPLOY_PASSPHRASE
+    const rawWorkerName = process.env.TUCK_DEPLOY_WORKER_NAME?.trim() ?? ''
+    const rawPassphrase = process.env.TUCK_DEPLOY_PASSPHRASE?.trim() ?? ''
+    delete process.env.TUCK_DEPLOY_WORKER_NAME
+    delete process.env.TUCK_DEPLOY_PASSPHRASE
     workerName = sanitizeWorkerName(rawWorkerName)
     passphrase = rawPassphrase || generatePassphrase()
   } else {
-    delete process.env.FAMFIN_DEPLOY_WORKER_NAME
-    delete process.env.FAMFIN_DEPLOY_PASSPHRASE
+    delete process.env.TUCK_DEPLOY_WORKER_NAME
+    delete process.env.TUCK_DEPLOY_PASSPHRASE
     const rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout,
@@ -276,7 +276,7 @@ async function main() {
     }
   }
 
-  const kvId = findOrCreateKvNamespace('FAMFIN_SNAPSHOT_KV')
+  const kvId = findOrCreateKvNamespace('TUCK_SNAPSHOT_KV')
   writeLocalWranglerConfig(workerName, kvId)
 
   const publishToken = generateSecret()
@@ -290,15 +290,15 @@ async function main() {
   }
 
   uploadSecrets({
-    FAMFIN_RELAY_PUBLISH_TOKEN: publishToken,
-    FAMFIN_RELAY_PASSPHRASE: passphrase,
-    FAMFIN_RELAY_TOKEN_SECRET: tokenSecret,
-    FAMFIN_RELAY_ENCRYPTION_KEY: encryptionKey,
+    TUCK_RELAY_PUBLISH_TOKEN: publishToken,
+    TUCK_RELAY_PASSPHRASE: passphrase,
+    TUCK_RELAY_TOKEN_SECRET: tokenSecret,
+    TUCK_RELAY_ENCRYPTION_KEY: encryptionKey,
   })
 
   if (isNonInteractive) {
     console.log(
-      `__FAMFIN_RESULT__:${JSON.stringify({
+      `__TUCK_RESULT__:${JSON.stringify({
         relayUrl: workerUrl,
         publishToken,
         passphrase,

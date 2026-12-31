@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Want to build this connector yourself? Check out **[docs/CONNECTORS.md](https://github.com/tomslutsky/tuck/blob/main/docs/CONNECTORS.md)** and **[examples/connectors/](https://github.com/tomslutsky/tuck/tree/main/examples/connectors)** — many banks and brokers work with a zero-code `famfin.preset/v1` JSON!
+        Want to build this connector yourself? Check out **[docs/CONNECTORS.md](https://github.com/tomslutsky/tuck/blob/main/docs/CONNECTORS.md)** and **[examples/connectors/](https://github.com/tomslutsky/tuck/tree/main/examples/connectors)** — many banks and brokers work with a zero-code `tuck.preset/v1` JSON!
 
         **Privacy reminder:** Never paste real personal financial statements, account numbers, or credentials here. Use fictional/anonymized examples only.
   - type: dropdown
@@ -35,7 +35,7 @@ body:
     attributes:
       label: Available Data Format / Access Method
       options:
-        - CSV / Excel export (great fit for famfin.preset/v1)
+        - CSV / Excel export (great fit for tuck.preset/v1)
         - Supported by israeli-bank-scrapers
         - Official API / Flex Query / Open Banking
         - XML / JSON export

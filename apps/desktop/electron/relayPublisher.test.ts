@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createLocalBackend } from '@famfin/backend'
-import { InMemorySecretStore } from '@famfin/collector'
-import { parseFamfinSnapshot } from '@famfin/shared'
+import { createLocalBackend } from '@tuck/backend'
+import { InMemorySecretStore } from '@tuck/collector'
+import { parseTuckSnapshot } from '@tuck/shared'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   RELAY_PUBLISH_TOKEN_KEY,
@@ -21,8 +21,8 @@ describe('desktop relayPublisher', () => {
   })
 
   it('validates relay URLs strictly', () => {
-    expect(validateRelayUrl('https://relay.famfin.example/')).toBe(
-      'https://relay.famfin.example',
+    expect(validateRelayUrl('https://relay.tuck.example/')).toBe(
+      'https://relay.tuck.example',
     )
     expect(validateRelayUrl('http://127.0.0.1:8787/')).toBe(
       'http://127.0.0.1:8787',
@@ -31,21 +31,21 @@ describe('desktop relayPublisher', () => {
       'http://localhost:8787/sub',
     )
 
-    expect(() => validateRelayUrl('http://relay.famfin.example')).toThrow()
-    expect(() => validateRelayUrl('ftp://relay.famfin.example')).toThrow()
+    expect(() => validateRelayUrl('http://relay.tuck.example')).toThrow()
+    expect(() => validateRelayUrl('ftp://relay.tuck.example')).toThrow()
     expect(() =>
-      validateRelayUrl('https://user:pass@relay.famfin.example'),
+      validateRelayUrl('https://user:pass@relay.tuck.example'),
     ).toThrow()
     expect(() =>
-      validateRelayUrl('https://relay.famfin.example?foo=bar'),
+      validateRelayUrl('https://relay.tuck.example?foo=bar'),
     ).toThrow()
   })
 
   it('persists non-secret config in 0600 JSON, stores token strictly in secretStore, and publishes a validated snapshot', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-relay-pub-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-relay-pub-'))
     tempDirs.push(dir)
     const configPath = path.join(dir, 'relay-config.json')
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const backend = createLocalBackend({ dbPath })
     const secretStore = new InMemorySecretStore()
 
@@ -88,12 +88,12 @@ describe('desktop relayPublisher', () => {
       })
 
       const saved = await publisher.saveConfig({
-        relayUrl: 'https://relay.famfin.example/',
+        relayUrl: 'https://relay.tuck.example/',
         publishToken: 'super-secret-relay-token',
         autoPublish: true,
       })
       expect(saved.configured).toBe(true)
-      expect(saved.relayUrl).toBe('https://relay.famfin.example')
+      expect(saved.relayUrl).toBe('https://relay.tuck.example')
       expect(saved.hasToken).toBe(true)
       expect(saved.autoPublish).toBe(true)
 
@@ -106,7 +106,7 @@ describe('desktop relayPublisher', () => {
 
       // Saving with blank token leaves existing Keychain token intact
       const resaved = await publisher.saveConfig({
-        relayUrl: 'https://relay.famfin.example',
+        relayUrl: 'https://relay.tuck.example',
         publishToken: '',
         autoPublish: false,
       })
@@ -114,17 +114,17 @@ describe('desktop relayPublisher', () => {
       expect(resaved.hasToken).toBe(true)
       expect(resaved.autoPublish).toBe(false)
 
-      // Publish now sends valid famfin.snapshot/v1 with Bearer auth
+      // Publish now sends valid tuck.snapshot/v1 with Bearer auth
       const published = await publisher.publishNow()
       expect(published.lastPublishedAt).toBe(1_767_000_000_000)
       expect(published.lastError).toBeNull()
       expect(captured).toHaveLength(1)
       expect(captured[0]?.url).toBe(
-        'https://relay.famfin.example/api/snapshot',
+        'https://relay.tuck.example/api/snapshot',
       )
       expect(captured[0]?.auth).toBe('Bearer super-secret-relay-token')
-      const parsed = parseFamfinSnapshot(JSON.parse(captured[0]!.body))
-      expect(parsed.schema).toBe('famfin.snapshot/v1')
+      const parsed = parseTuckSnapshot(JSON.parse(captured[0]!.body))
+      expect(parsed.schema).toBe('tuck.snapshot/v1')
 
       // Clear removes both JSON config and Keychain secret
       const cleared = await publisher.clearConfig()
@@ -138,10 +138,10 @@ describe('desktop relayPublisher', () => {
   })
 
   it('checks live relay health and reports snapshot freshness or errors', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-relay-health-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-relay-health-'))
     tempDirs.push(dir)
     const configPath = path.join(dir, 'relay-config.json')
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const backend = createLocalBackend({ dbPath })
     const secretStore = new InMemorySecretStore()
 
@@ -153,7 +153,7 @@ describe('desktop relayPublisher', () => {
       getLocalBackend: () => backend,
       now: () => 1_767_000_000_000,
       fetchFn: async (input) => {
-        expect(String(input)).toBe('https://relay.famfin.example/health')
+        expect(String(input)).toBe('https://relay.tuck.example/health')
         if (mode === 'down') {
           return new Response(JSON.stringify({ error: 'Relay not configured' }), {
             status: 503,
@@ -176,7 +176,7 @@ describe('desktop relayPublisher', () => {
       expect(unconfigured.ok).toBe(false)
 
       await publisher.saveConfig({
-        relayUrl: 'https://relay.famfin.example',
+        relayUrl: 'https://relay.tuck.example',
         publishToken: 'token-123',
         autoPublish: true,
       })

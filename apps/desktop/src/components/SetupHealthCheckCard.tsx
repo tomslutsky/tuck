@@ -40,7 +40,7 @@ import {
 } from '~/lib/collectorClient'
 import { useSetupHealthCheck } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
-import type { HealthCheckItemDto, HealthCheckSeverity } from '@famfin/backend'
+import type { HealthCheckItemDto, HealthCheckSeverity } from '@tuck/backend'
 
 const SEVERITY_ORDER: Record<HealthCheckSeverity, number> = {
   warning: 0,

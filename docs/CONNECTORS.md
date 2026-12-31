@@ -8,16 +8,16 @@ Tuck is designed around **open, versioned data contracts** rather than a heavywe
 
 | Tier | Best for | Code required? | Where it lives |
 | --- | --- | --- | --- |
-| **1. CSV / XLSX Preset** (`famfin.preset/v1`) | Any bank or broker with CSV/Excel export (e.g. Meitav Trade, Excellence, Wise, Revolut) | **None** (declarative JSON) | Load inside Tuck Desktop (`מקורות וסנכרון → ייבוא קובץ → CSV / Excel / JSON`), or share in `examples/connectors/` |
-| **2. External Connector** (`famfin.batch/v1`) | Custom APIs, scrapers, or scripts in **any language** (Node, Python, Go, Rust) | Standalone script | Your own repo or `examples/connectors/`; ingested via `famfin ingest` or drag-and-drop |
+| **1. CSV / XLSX Preset** (`tuck.preset/v1`) | Any bank or broker with CSV/Excel export (e.g. Meitav Trade, Excellence, Wise, Revolut) | **None** (declarative JSON) | Load inside Tuck Desktop (`מקורות וסנכרון → ייבוא קובץ → CSV / Excel / JSON`), or share in `examples/connectors/` |
+| **2. External Connector** (`tuck.batch/v1`) | Custom APIs, scrapers, or scripts in **any language** (Node, Python, Go, Rust) | Standalone script | Your own repo or `examples/connectors/`; ingested via `tuck ingest` or drag-and-drop |
 | **3. Built-in Bank / Card Scraper** | New Israeli bank/card supported by `israeli-bank-scrapers` or custom local browser scraper | TypeScript PR | `packages/shared`, `packages/collector`, `apps/desktop` |
 | **4. Built-in File Importer / Payslip Vendor** | Complex formats (brokerage XLSX/XML, pension XML, Israeli payslip PDF vendor) | TypeScript PR | `packages/backend` (with synthetic unit test fixtures) |
 
 ---
 
-## Tier 1: Zero-Code CSV / XLSX Preset (`famfin.preset/v1`)
+## Tier 1: Zero-Code CSV / XLSX Preset (`tuck.preset/v1`)
 
-If your bank or broker exports CSV or Excel files, you don't need to write a single line of code. Define a `famfin.preset/v1` JSON mapping its columns:
+If your bank or broker exports CSV or Excel files, you don't need to write a single line of code. Define a `tuck.preset/v1` JSON mapping its columns:
 
 - Full schema: [packages/shared/src/importPreset.ts](../packages/shared/src/importPreset.ts)
 - Working example: [examples/connectors/csv-preset.example.json](../examples/connectors/csv-preset.example.json)
@@ -41,9 +41,9 @@ To test a preset in Tuck Desktop:
 
 ---
 
-## Tier 2: External Connector (`famfin.batch/v1`)
+## Tier 2: External Connector (`tuck.batch/v1`)
 
-Any script in any language can emit a `famfin.batch/v1` JSON file and ingest it into Tuck via CLI or drag-and-drop (`מקורות וסנכרון → ייבוא קובץ`).
+Any script in any language can emit a `tuck.batch/v1` JSON file and ingest it into Tuck via CLI or drag-and-drop (`מקורות וסנכרון → ייבוא קובץ`).
 
 ### Supported Batch Kinds
 
@@ -58,7 +58,7 @@ Any script in any language can emit a `famfin.batch/v1` JSON file and ingest it 
 Export the live JSON Schema for IDE autocomplete or Python/Go/Rust codegen:
 
 ```bash
-npm run cli -- schema > famfin-batch.schema.json
+npm run cli -- schema > tuck-batch.schema.json
 ```
 
 ### Idempotency & Data Contract Rules

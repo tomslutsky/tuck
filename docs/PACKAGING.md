@@ -9,7 +9,7 @@ Tuck packages `apps/desktop` into an unsigned Apple Silicon (`arm64`) `.dmg` and
 To build the Vite renderer and Electron bundles without creating a `.dmg`:
 
 ```bash
-npm -w @famfin/desktop run build
+npm -w @tuck/desktop run build
 ```
 
 (Or `npm run build` from the repo root to run `npm run typecheck` across all 7 workspaces followed by the desktop build.)
@@ -18,7 +18,7 @@ This outputs:
 
 - `apps/desktop/dist/renderer/` — Vite production renderer bundle
 - `apps/desktop/dist/electron/main.mjs` & `preload.cjs` — Electron main and preload bundles
-- `apps/desktop/dist/electron/famfin-mcp.mjs` — embedded local read-only MCP server
+- `apps/desktop/dist/electron/tuck-mcp.mjs` — embedded local read-only MCP server
 - `apps/desktop/dist/electron/drizzle/` — SQLite Drizzle migrations
 - `apps/desktop/dist/electron/mcp-relay/` — bundled Cloudflare Worker + deploy script
 
@@ -32,7 +32,7 @@ From the repository root:
 npm run package:mac
 ```
 
-(Equivalent to `npm -w @famfin/desktop run package:mac`.)
+(Equivalent to `npm -w @tuck/desktop run package:mac`.)
 
 This runs `build`, rebuilds native modules (`better-sqlite3`) for Electron's Node ABI, and writes unsigned Apple Silicon (`arm64`) artifacts under `apps/desktop/release/` (gitignored):
 
@@ -47,7 +47,7 @@ This runs `build`, rebuilds native modules (`better-sqlite3`) for Electron's Nod
 Configured in [apps/desktop/electron-builder.yml](../apps/desktop/electron-builder.yml):
 
 - **Drizzle SQL migrations** (`dist/electron/drizzle/**`) are unpacked to `app.asar.unpacked` so Drizzle can read `.sql` files from disk when `app.isPackaged` is true.
-- **Local MCP server** (`dist/electron/famfin-mcp.mjs`) and its external runtime modules (`better-sqlite3`, `zod`) are unpacked to `app.asar.unpacked`. When spawning the MCP server for Codex or Claude Code, Tuck invokes its own Electron binary with `ELECTRON_RUN_AS_NODE=1`, so no separate Node.js installation is required on the target Mac.
+- **Local MCP server** (`dist/electron/tuck-mcp.mjs`) and its external runtime modules (`better-sqlite3`, `zod`) are unpacked to `app.asar.unpacked`. When spawning the MCP server for Codex or Claude Code, Tuck invokes its own Electron binary with `ELECTRON_RUN_AS_NODE=1`, so no separate Node.js installation is required on the target Mac.
 - **Mobile MCP relay bundle** (`dist/electron/mcp-relay/**`) is unpacked to `app.asar.unpacked` so **Settings → חיבור לנייד** can deploy directly to Cloudflare Workers from the packaged app.
 
 ---
@@ -62,7 +62,7 @@ Because local and GitHub Releases builds currently use `identity: null` (unsigne
    xattr -cr /Applications/Tuck.app
    ```
    *(Alternatively: right-click `Tuck.app` in `/Applications` → **Open**, or go to **System Settings → Privacy & Security** and click **Open Anyway**.)*
-3. Launch **Tuck** from Spotlight or Applications. Your local SQLite database (`~/Library/Application Support/FamFin/famfin.db`) and macOS Keychain credentials stay strictly local and are preserved across upgrades.
+3. Launch **Tuck** from Spotlight or Applications. Your local SQLite database (`~/Library/Application Support/Tuck/tuck.db`) and macOS Keychain credentials stay strictly local and are preserved across upgrades.
 
 ---
 
@@ -89,7 +89,7 @@ A manual fallback GitHub Actions workflow also exists at [.github/workflows/rele
 
 ## 5. Testing & Deploying the Mobile MCP Relay (`apps/mcp-relay`)
 
-The optional mobile relay (`apps/mcp-relay`) is a stateless, read-only Hono + OAuth 2.1 PKCE server that serves encrypted `famfin.snapshot/v1` payloads to ChatGPT / Claude mobile.
+The optional mobile relay (`apps/mcp-relay`) is a stateless, read-only Hono + OAuth 2.1 PKCE server that serves encrypted `tuck.snapshot/v1` payloads to ChatGPT / Claude mobile.
 
 ### Run relay unit tests
 
@@ -100,12 +100,12 @@ npx vitest run apps/mcp-relay/src/relay.test.ts
 ### Run the relay locally (Node.js)
 
 ```bash
-FAMFIN_RELAY_BASE_URL="http://localhost:8787" \
-FAMFIN_RELAY_PUBLISH_TOKEN="$(openssl rand -hex 32)" \
-FAMFIN_RELAY_PASSPHRASE="change-me-household-passphrase" \
-FAMFIN_RELAY_TOKEN_SECRET="$(openssl rand -hex 32)" \
-FAMFIN_RELAY_DATA_DIR="./.tmp-relay-data" \
-npm -w @famfin/mcp-relay run start
+TUCK_RELAY_BASE_URL="http://localhost:8787" \
+TUCK_RELAY_PUBLISH_TOKEN="$(openssl rand -hex 32)" \
+TUCK_RELAY_PASSPHRASE="change-me-household-passphrase" \
+TUCK_RELAY_TOKEN_SECRET="$(openssl rand -hex 32)" \
+TUCK_RELAY_DATA_DIR="./.tmp-relay-data" \
+npm -w @tuck/mcp-relay run start
 ```
 
 Verify health:
@@ -120,7 +120,7 @@ curl -s http://localhost:8787/health
 npm run deploy:relay
 ```
 
-The interactive script (`apps/mcp-relay/scripts/deploy-cloudflare.mjs`) authenticates with Cloudflare via Wrangler, creates the `FAMFIN_SNAPSHOT_KV` namespace, writes a gitignored `apps/mcp-relay/wrangler.local.toml`, generates random AES-256-GCM / OAuth secrets, uploads them as Worker secrets, and prints the Relay URL, Publish Token, and Passphrase.
+The interactive script (`apps/mcp-relay/scripts/deploy-cloudflare.mjs`) authenticates with Cloudflare via Wrangler, creates the `TUCK_SNAPSHOT_KV` namespace, writes a gitignored `apps/mcp-relay/wrangler.local.toml`, generates random AES-256-GCM / OAuth secrets, uploads them as Worker secrets, and prints the Relay URL, Publish Token, and Passphrase.
 
 To redeploy after pulling code updates:
 

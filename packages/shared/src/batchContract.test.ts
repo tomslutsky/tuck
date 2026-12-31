@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  getFamfinBatchJsonSchema,
+  getTuckBatchJsonSchema,
   maslekaIngestionPayloadSchema,
-  parseFamfinBatch,
+  parseTuckBatch,
   providerSlugSchema,
   rawIngestionPayloadSchema,
   resolveDedupStrategy,
@@ -107,10 +107,10 @@ describe('providerSlugSchema & relaxed provider enums', () => {
   })
 })
 
-describe('famfinBatchSchema (famfin.batch/v1)', () => {
+describe('tuckBatchSchema (tuck.batch/v1)', () => {
   it('validates bank/v1 batch with a custom provider slug', () => {
-    const batch = parseFamfinBatch({
-      schema: 'famfin.batch/v1',
+    const batch = parseTuckBatch({
+      schema: 'tuck.batch/v1',
       kind: 'bank/v1',
       payload: {
         batchId: 'batch-bank-v1-001',
@@ -156,8 +156,8 @@ describe('famfinBatchSchema (famfin.batch/v1)', () => {
   })
 
   it('validates brokerage/v1 batch with a custom provider slug', () => {
-    const batch = parseFamfinBatch({
-      schema: 'famfin.batch/v1',
+    const batch = parseTuckBatch({
+      schema: 'tuck.batch/v1',
       kind: 'brokerage/v1',
       payload: {
         provider: 'meitav_trade',
@@ -215,8 +215,8 @@ describe('famfinBatchSchema (famfin.batch/v1)', () => {
   })
 
   it('validates equity/v1 batch with a custom provider slug', () => {
-    const batch = parseFamfinBatch({
-      schema: 'famfin.batch/v1',
+    const batch = parseTuckBatch({
+      schema: 'tuck.batch/v1',
       kind: 'equity/v1',
       payload: {
         provider: 'esop_trustee',
@@ -252,8 +252,8 @@ describe('famfinBatchSchema (famfin.batch/v1)', () => {
   })
 
   it('validates pension/v1 batch with default and custom provider slugs', () => {
-    const batch = parseFamfinBatch({
-      schema: 'famfin.batch/v1',
+    const batch = parseTuckBatch({
+      schema: 'tuck.batch/v1',
       kind: 'pension/v1',
       payload: {
         asOfDate: '2026-03-01',
@@ -282,8 +282,8 @@ describe('famfinBatchSchema (famfin.batch/v1)', () => {
   })
 
   it('validates market/v1 batch with defaults for omitted arrays', () => {
-    const batch = parseFamfinBatch({
-      schema: 'famfin.batch/v1',
+    const batch = parseTuckBatch({
+      schema: 'tuck.batch/v1',
       kind: 'market/v1',
       payload: {
         provider: 'boi_fx',
@@ -308,8 +308,8 @@ describe('famfinBatchSchema (famfin.batch/v1)', () => {
 
   it('rejects invalid provider slugs inside batch payloads', () => {
     expect(() =>
-      parseFamfinBatch({
-        schema: 'famfin.batch/v1',
+      parseTuckBatch({
+        schema: 'tuck.batch/v1',
         kind: 'market/v1',
         payload: {
           provider: 'Invalid Provider!',
@@ -320,11 +320,11 @@ describe('famfinBatchSchema (famfin.batch/v1)', () => {
     ).toThrow()
   })
 
-  it('exports a valid JSON Schema via getFamfinBatchJsonSchema()', () => {
-    const jsonSchema = getFamfinBatchJsonSchema()
+  it('exports a valid JSON Schema via getTuckBatchJsonSchema()', () => {
+    const jsonSchema = getTuckBatchJsonSchema()
     expect(jsonSchema).toBeTypeOf('object')
     const serialized = JSON.stringify(jsonSchema)
-    expect(serialized).toContain('famfin.batch/v1')
+    expect(serialized).toContain('tuck.batch/v1')
     expect(serialized).toContain('bank/v1')
     expect(serialized).toContain('brokerage/v1')
     expect(serialized).toContain('equity/v1')

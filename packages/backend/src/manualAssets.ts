@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { normalizeProviderCurrency } from '@famfin/shared'
+import { normalizeProviderCurrency } from '@tuck/shared'
 import { and, asc, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { toIsraelDateKey } from './cashflow.ts'

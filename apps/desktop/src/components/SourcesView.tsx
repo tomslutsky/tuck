@@ -98,7 +98,7 @@ import {
   useRemoveDataSource,
 } from '~/lib/trpc'
 import { DashboardPage as LocalBankSyncSection } from '~/routes/DashboardPage'
-import type { DataSourceSummaryDto } from '@famfin/backend'
+import type { DataSourceSummaryDto } from '@tuck/backend'
 import type { ImportProvider } from '~/components/investments/ImportExportSheet'
 
 type KindFilter = 'all' | 'bank' | 'brokerage' | 'equity' | 'pension'
@@ -153,7 +153,7 @@ export function SourcesView({
   const { data: schedule } = useQuery(scheduleStatusQueryOptions())
   useEffect(
     () =>
-      window.famfin?.onScheduleUpdated((status) => {
+      window.tuck?.onScheduleUpdated((status) => {
         client.setQueryData(companionKeys.scheduleStatus(), status)
         if (!status.state.isRunning)
           void client.invalidateQueries({ queryKey: companionKeys.syncPlan() })

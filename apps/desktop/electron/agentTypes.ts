@@ -1,4 +1,4 @@
-import type { AssistantProposal } from '@famfin/shared'
+import type { AssistantProposal } from '@tuck/shared'
 
 export type AgentProvider = 'codex' | 'claude'
 

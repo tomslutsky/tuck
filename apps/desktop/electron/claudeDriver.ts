@@ -5,9 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
-import { parseAssistantProposal } from '@famfin/shared'
+import { parseAssistantProposal } from '@tuck/shared'
 import {
-  FAMFIN_DEVELOPER_INSTRUCTIONS,
+  TUCK_DEVELOPER_INSTRUCTIONS,
   buildTurnPromptText,
 } from './codexDriver.ts'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
@@ -22,7 +22,7 @@ import type {
 
 const execFileAsync = promisify(execFile)
 
-export const CLAUDE_ALLOWED_TOOLS = 'mcp__famfin__*'
+export const CLAUDE_ALLOWED_TOOLS = 'mcp__tuck__*'
 
 export const CLAUDE_DISALLOWED_TOOLS = [
   'Bash',
@@ -83,7 +83,7 @@ export interface ClaudeMcpServerConfig {
 
 export interface ClaudeMcpConfigFile {
   mcpServers: {
-    famfin: ClaudeMcpServerConfig
+    tuck: ClaudeMcpServerConfig
   }
 }
 
@@ -130,8 +130,8 @@ function extractRawToolResultText(content: unknown): string | undefined {
   return JSON.stringify(content, null, 2)
 }
 
-export function stripFamfinMcpPrefix(toolName: string) {
-  return toolName.replace(/^mcp__famfin__/, '')
+export function stripTuckMcpPrefix(toolName: string) {
+  return toolName.replace(/^mcp__tuck__/, '')
 }
 
 export function buildClaudeSubprocessEnv(
@@ -162,7 +162,7 @@ export function buildClaudeMcpConfig(
   const args = [options.mcpEntrypoint, '--db', options.dbPath]
   return {
     mcpServers: {
-      famfin: {
+      tuck: {
         command,
         args,
         ...(options.useElectronAsNode
@@ -179,7 +179,7 @@ export function writeTempMcpConfig(
 ) {
   fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 })
   const token = crypto.randomBytes(8).toString('hex')
-  const filePath = path.join(baseDir, `famfin-claude-mcp-${token}.json`)
+  const filePath = path.join(baseDir, `tuck-claude-mcp-${token}.json`)
   fs.writeFileSync(filePath, JSON.stringify(config, null, 2), {
     encoding: 'utf8',
     mode: 0o600,
@@ -222,7 +222,7 @@ export function buildClaudeArgs(input: BuildClaudeArgsInput): Array<string> {
     '--disallowedTools',
     CLAUDE_DISALLOWED_TOOLS,
     '--append-system-prompt',
-    FAMFIN_DEVELOPER_INSTRUCTIONS,
+    TUCK_DEVELOPER_INSTRUCTIONS,
   ]
 
   if (input.sessionId) {
@@ -258,7 +258,7 @@ export function findClaudeBinary(
     return customOverride
   }
 
-  const envOverride = env.FAMFIN_CLAUDE_PATH?.trim()
+  const envOverride = env.TUCK_CLAUDE_PATH?.trim()
   if (envOverride && exists(envOverride)) {
     return envOverride
   }
@@ -481,7 +481,7 @@ export function createClaudeStreamParser(runId: string): ClaudeStreamParser {
                 : `${currentMessageId}-tool-${ev.index}`
             const rawName =
               typeof block.name === 'string' ? block.name : 'tool'
-            const toolName = stripFamfinMcpPrefix(rawName)
+            const toolName = stripTuckMcpPrefix(rawName)
             toolNamesById.set(itemId, toolName)
             activeBlocks.set(ev.index, {
               kind: 'tool_use',
@@ -493,7 +493,7 @@ export function createClaudeStreamParser(runId: string): ClaudeStreamParser {
               type: 'tool_call',
               runId,
               itemId,
-              server: 'famfin',
+              server: 'tuck',
               toolName,
               status: 'running',
               argsSummary: summarizeJson(block.input, 400),
@@ -616,13 +616,13 @@ export function createClaudeStreamParser(runId: string): ClaudeStreamParser {
                 : `${baseId}-tool-${index}`
             const rawName =
               typeof block.name === 'string' ? block.name : 'tool'
-            const toolName = stripFamfinMcpPrefix(rawName)
+            const toolName = stripTuckMcpPrefix(rawName)
             toolNamesById.set(itemId, toolName)
             events.push({
               type: 'tool_call',
               runId,
               itemId,
-              server: 'famfin',
+              server: 'tuck',
               toolName,
               status: 'running',
               argsSummary: summarizeJson(block.input, 400),
@@ -654,7 +654,7 @@ export function createClaudeStreamParser(runId: string): ClaudeStreamParser {
             type: 'tool_call',
             runId,
             itemId: toolUseId,
-            server: 'famfin',
+            server: 'tuck',
             toolName,
             status: isError ? 'error' : 'completed',
             outputSummary: isError ? undefined : summary,
@@ -746,7 +746,7 @@ interface ActiveClaudeRun {
 export function createClaudeCliDriver(
   options: CreateClaudeCliDriverOptions,
 ): ClaudeDriver {
-  const sandboxDir = path.join(os.tmpdir(), 'famfin-agent-sandbox')
+  const sandboxDir = path.join(os.tmpdir(), 'tuck-agent-sandbox')
   const activeRuns = new Map<string, ActiveClaudeRun>()
   let cachedStatus: AgentProviderStatus | null = null
   let statusInFlight: Promise<AgentProviderStatus> | null = null

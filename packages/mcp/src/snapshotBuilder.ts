@@ -1,9 +1,9 @@
-import { listAccounts, listTransactionsPage } from '@famfin/backend'
+import { listAccounts, listTransactionsPage } from '@tuck/backend'
 import {
-  FAMFIN_SNAPSHOT_SCHEMA,
+  TUCK_SNAPSHOT_SCHEMA,
   MAX_SNAPSHOT_TRANSACTIONS,
-  parseFamfinSnapshot,
-} from '@famfin/shared'
+  parseTuckSnapshot,
+} from '@tuck/shared'
 import {
   createAliasMap,
   createBackendReadAdapter,
@@ -13,10 +13,10 @@ import type {
   LocalBackend,
   TransactionPageCursor,
   TransactionPageResult,
-} from '@famfin/backend'
+} from '@tuck/backend'
 import type { SanitizedMonthlyCashFlowDto, SanitizedTransactionDto } from './adapter.ts'
 
-export interface BuildFamfinSnapshotOptions {
+export interface BuildTuckSnapshotOptions {
   now?: Date
   cashflowMonths?: number
   transactionMonths?: number
@@ -96,9 +96,9 @@ function collectSanitizedTransactions(
   return transactions
 }
 
-export function buildFamfinSnapshot(
+export function buildTuckSnapshot(
   backend: Pick<LocalBackend, 'runQuery'>,
-  options?: BuildFamfinSnapshotOptions,
+  options?: BuildTuckSnapshotOptions,
 ) {
   const now = options?.now ?? new Date()
   const cashflowMonths = Math.max(1, Math.trunc(options?.cashflowMonths ?? 6))
@@ -136,8 +136,8 @@ export function buildFamfinSnapshot(
     transactionStartDate,
   )
 
-  return parseFamfinSnapshot({
-    schema: FAMFIN_SNAPSHOT_SCHEMA,
+  return parseTuckSnapshot({
+    schema: TUCK_SNAPSHOT_SCHEMA,
     generatedAt: now.toISOString(),
     overview,
     netWealth,

@@ -1,5 +1,5 @@
-import { createFamFinMcpServer } from '@famfin/mcp/server'
-import { safeParseFamfinSnapshot } from '@famfin/shared'
+import { createTuckMcpServer } from '@tuck/mcp/server'
+import { safeParseTuckSnapshot } from '@tuck/shared'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { Hono } from 'hono'
 import {
@@ -44,7 +44,7 @@ export function createRelayApp(options: RelayAppOptions) {
   app.post('/api/snapshot', async (c) => {
     const token = extractBearerToken(c.req.header('authorization'))
     if (!token || !constantTimeEqual(token, options.publishToken)) {
-      c.header('WWW-Authenticate', 'Bearer realm="famfin-snapshot-publish"')
+      c.header('WWW-Authenticate', 'Bearer realm="tuck-snapshot-publish"')
       return c.json({ error: 'Unauthorized' }, 401)
     }
 
@@ -70,7 +70,7 @@ export function createRelayApp(options: RelayAppOptions) {
       return c.json({ error: 'Request body must be valid JSON' }, 400)
     }
 
-    const parsed = safeParseFamfinSnapshot(body)
+    const parsed = safeParseTuckSnapshot(body)
     if (!parsed.success) {
       return c.json(
         {
@@ -143,8 +143,8 @@ export function createRelayApp(options: RelayAppOptions) {
       )
     }
 
-    // Strictly read-only: NO proposalAdapter is ever passed to createFamFinMcpServer.
-    const server = createFamFinMcpServer(snapshotAdapter)
+    // Strictly read-only: NO proposalAdapter is ever passed to createTuckMcpServer.
+    const server = createTuckMcpServer(snapshotAdapter)
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

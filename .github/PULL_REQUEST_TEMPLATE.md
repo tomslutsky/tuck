@@ -14,7 +14,7 @@
 - [ ] **No real financial data** (no personal statements, account numbers, IBKR XMLs, Masleka files, payslips, or tokens) is included in code, tests, fixtures, or screenshots
 - [ ] `npm run typecheck` passes across all workspaces
 - [ ] `npm test` passes (with tests covering new behavior using fictional fixtures)
-- [ ] `npm -w @famfin/desktop run build` succeeds (if desktop UI or shared/backend exports changed)
+- [ ] `npm -w @tuck/desktop run build` succeeds (if desktop UI or shared/backend exports changed)
 - [ ] If adding a connector/preset: validated with `npm run cli -- validate <file>`
 - [ ] UI changes use shadcn primitives (`npx shadcn@latest add ...`) with Hebrew RTL support
 - [ ] **CLA**: I have read and agree to the [Tuck Contributor License Agreement](CLA.md)

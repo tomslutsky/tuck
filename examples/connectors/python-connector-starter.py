@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal zero-dependency Python 3 external connector starter for Tuck (famfin.batch/v1).
+"""Minimal zero-dependency Python 3 external connector starter for Tuck (tuck.batch/v1).
 
 Usage:
   python3 examples/connectors/python-connector-starter.py > /tmp/sample-py-batch.json
@@ -31,7 +31,7 @@ source_rows = [
 ]
 
 batch = {
-    "schema": "famfin.batch/v1",
+    "schema": "tuck.batch/v1",
     "kind": "bank/v1",
     "payload": {
         "batchId": f"python-starter-{now_iso[:10]}",

@@ -1,4 +1,4 @@
-# FamFin · Decision log
+# Tuck · Decision log
 
 [Project status](PROJECT.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
@@ -36,7 +36,7 @@ This log records durable choices and their basis. Household direction comes from
 
 ### D08 · A financial workspace with help in context
 
-**Working direction based on Tom's feedback.** People can inspect the household, change an assumption and resume a comparison without starting a conversation. A question can also start that same work. When evidence changes, FamFin should independently revisit relevant conclusions and bring useful findings to the place the user is already working. Keep temporary goals within their trial. Only the household adopts a plan.
+**Working direction based on Tom's feedback.** People can inspect the household, change an assumption and resume a comparison without starting a conversation. A question can also start that same work. When evidence changes, Tuck should independently revisit relevant conclusions and bring useful findings to the place the user is already working. Keep temporary goals within their trial. Only the household adopts a plan.
 
 Use the household overview as the provisional default for general visits and open a selected comparison directly. This starting screen remains a design hypothesis. [Return visit comparison](ux/BRIEF.md) · [First use](ux/FIRST_USE.md)
 
@@ -58,7 +58,7 @@ This extends [D07](#d07--compare-the-experience-before-choosing-technology). We 
 
 ### D12 · Expectations have a perspective
 
-**Household direction.** A person's expectation and FamFin's independent estimate can differ even when both refer to the same period and plan. Keep them distinguishable from each other and from intentions. [Worked example](DOMAIN_MODEL.md#whose-expectation-is-it)
+**Household direction.** A person's expectation and Tuck's independent estimate can differ even when both refer to the same period and plan. Keep them distinguishable from each other and from intentions. [Worked example](DOMAIN_MODEL.md#whose-expectation-is-it)
 
 ### D13 · Life decisions belong in a financial plan
 
@@ -74,27 +74,27 @@ This extends [D07](#d07--compare-the-experience-before-choosing-technology). We 
 
 ### D15 · Web workspace with a local collection companion
 
-**Project direction.** FamFin stays a web app. A small local CLI uses Israeli Bank Scrapers to collect financial records and sends them through an ingestion API to Convex. Keep the original financial details so FamFin can revisit how it interpreted them. Categorization, reconciliation and projections belong on the FamFin side.
+**Project direction.** Tuck stays a web app. A small local CLI uses Israeli Bank Scrapers to collect financial records and sends them through an ingestion API to Convex. Keep the original financial details so Tuck can revisit how it interpreted them. Categorization, reconciliation and projections belong on the Tuck side.
 
 **First increment.** A user initiates one collection. The companion sends account and transaction data from a successful result. Bank credentials, one-time codes, browser sessions and diagnostic output stay out of the payload. A separate ingestion credential authorizes writes. Use fictional records to verify the path locally. Defer scheduling, a persistent local queue and SQLite until a concrete need emerges.
 
 ### D16 · Monorepo structure, Electron companion and macOS Keychain
 
-**Project direction.** Organize the repository as an npm workspaces monorepo (`apps/web`, `apps/companion`, `packages/shared`, `packages/collector`, `packages/cli`, with `convex/` at root). Build the local companion as an Electron desktop app using React, TanStack Router SPA, TanStack Query and shadcn (Base UI, Hebrew RTL) over a hardened IPC bridge (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`). Store bank credentials and `FAMFIN_INGEST_TOKEN` in macOS Keychain (piped via `security -i` stdin so secrets never appear in argv), and persist Hapoalim's trusted-device browser profile locally under `0700` permissions with explicit reset support.
+**Project direction.** Organize the repository as an npm workspaces monorepo (`apps/web`, `apps/companion`, `packages/shared`, `packages/collector`, `packages/cli`, with `convex/` at root). Build the local companion as an Electron desktop app using React, TanStack Router SPA, TanStack Query and shadcn (Base UI, Hebrew RTL) over a hardened IPC bridge (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`). Store bank credentials and `TUCK_INGEST_TOKEN` in macOS Keychain (piped via `security -i` stdin so secrets never appear in argv), and persist Hapoalim's trusted-device browser profile locally under `0700` permissions with explicit reset support.
 
 ### D17 · Metadata-only sync plan and Stage 2 reconciliation in Convex
 
-**Project direction.** Keep the local companion stateless regarding sync history. Before collecting, it queries `GET /api/v1/sync-plan` (authenticated with `FAMFIN_INGEST_TOKEN`, returning only sync dates and recommended backfill vs. incremental overlap windows—never financial records). Convex remains the operational store: immutable `rawIngestionBatches` trigger asynchronous Stage 2 reconciliation (`reconcileBatch`) into `normalizedAccounts` and `normalizedTransactions`, deduplicating overlapping batches, upgrading `pending` to `completed` in place, tracking coverage dates, and keeping household annotations separate from bank-sourced facts.
+**Project direction.** Keep the local companion stateless regarding sync history. Before collecting, it queries `GET /api/v1/sync-plan` (authenticated with `TUCK_INGEST_TOKEN`, returning only sync dates and recommended backfill vs. incremental overlap windows—never financial records). Convex remains the operational store: immutable `rawIngestionBatches` trigger asynchronous Stage 2 reconciliation (`reconcileBatch`) into `normalizedAccounts` and `normalizedTransactions`, deduplicating overlapping batches, upgrading `pending` to `completed` in place, tracking coverage dates, and keeping household annotations separate from bank-sourced facts.
 
 ## 27 December 2026
 
 ### D18 · Standalone local-first Electron app with SQLite and tRPC over IPC
 
-**Project direction.** Supersedes [D14](#d14--development-foundation), [D15](#d15--web-workspace-with-a-local-collection-companion), [D16](#d16--monorepo-structure-electron-companion-and-macos-keychain), and [D17](#d17--metadata-only-sync-plan-and-stage-2-reconciliation-in-convex). Consolidate FamFin into a single standalone local-first Electron desktop app (`apps/desktop`) backed by a local SQLite database (`better-sqlite3` + Drizzle ORM in `packages/backend`, free of Electron imports) rather than a hosted web app + Convex + separate companion.
+**Project direction.** Supersedes [D14](#d14--development-foundation), [D15](#d15--web-workspace-with-a-local-collection-companion), [D16](#d16--monorepo-structure-electron-companion-and-macos-keychain), and [D17](#d17--metadata-only-sync-plan-and-stage-2-reconciliation-in-convex). Consolidate Tuck into a single standalone local-first Electron desktop app (`apps/desktop`) backed by a local SQLite database (`better-sqlite3` + Drizzle ORM in `packages/backend`, free of Electron imports) rather than a hosted web app + Convex + separate companion.
 
 - **Transport & reactivity:** Expose the backend to the React renderer via tRPC v11 over sandboxed Electron IPC (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`) paired with TanStack Query and live-query subscriptions for immediate UI updates after local writes and syncs.
 - **Storage & privacy:** Keep all financial records, normalized accounts/transactions, investments, equity grants, FX rates, and household annotations in a local SQLite file under Electron `userData`, with bank and IBKR credentials stored in macOS Keychain—no remote backend server or cloud ingestion API key required.
-- **Collection & scheduling:** Run `@famfin/collector` (Israeli bank scrapers) directly against the local backend (`localSyncTarget`), alongside scheduled BOI FX, Yahoo quote, and IBKR Flex refreshes and local Schwab EAC export imports. Retain the React, TanStack Router/Form, Zod, and shadcn on Base UI (Hebrew RTL, Nova preset) UI foundation.
+- **Collection & scheduling:** Run `@tuck/collector` (Israeli bank scrapers) directly against the local backend (`localSyncTarget`), alongside scheduled BOI FX, Yahoo quote, and IBKR Flex refreshes and local Schwab EAC export imports. Retain the React, TanStack Router/Form, Zod, and shadcn on Base UI (Hebrew RTL, Nova preset) UI foundation.
 
 ---
 
@@ -112,15 +112,15 @@ This extends [D07](#d07--compare-the-experience-before-choosing-technology). We 
 
 ### D20 · Embedded local-agent assistant over a shared read-only MCP tool layer
 
-**Household direction.** Make FamFin's desktop app the primary way to ask financial questions while reusing Tom's existing ChatGPT subscription (via local **Codex CLI**), keeping all tool definitions natively MCP-first so they work inside FamFin, in external desktop clients, and in a future 24/7 ChatGPT mobile relay.
+**Household direction.** Make Tuck's desktop app the primary way to ask financial questions while reusing Tom's existing ChatGPT subscription (via local **Codex CLI**), keeping all tool definitions natively MCP-first so they work inside Tuck, in external desktop clients, and in a future 24/7 ChatGPT mobile relay.
 
 - **Shared read-only MCP layer (`packages/mcp`):** Built with `@modelcontextprotocol/sdk` + Zod v4 over `packages/backend`'s `defineQuery` primitives (`get_household_overview`, `get_monthly_cashflow`, `list_accounts`, `list_earmarks`, `get_investments_and_equity`, `get_pension_overview`, `search_transactions`), with explicit currency, valuation dates, sync-freshness metadata, and `readOnlyHint: true`. Local SQLite is opened `{ readonly: true }`.
-- **Phase 1 — Embedded desktop assistant + local MCP (`packages/mcp` + `apps/desktop`):** Add a Hebrew RTL assistant drawer in `apps/desktop` that passes active view context (route, selected month, filters) over sandboxed tRPC IPC to Electron main. Electron main runs a `LocalAgentDriver` (starting with **Codex CLI**, strictly sandboxed to an empty working directory with only `famfin` MCP tools enabled) and streams text + tool-call progress back to the UI. `packages/mcp` is also directly usable as a standalone local stdio MCP server.
-- **Phase 2 — Durable cloud read-only snapshot relay (`apps/mcp-relay`, host deferred):** For 24/7 ChatGPT mobile access when the Mac is asleep, local FamFin remains the sole source of truth and publishes a scoped, read-only snapshot (masked account summaries, precomputed cashflow/overview/investment/pension payloads, and normalized transactions) over HTTPS to a Hono + `StreamableHTTPServerTransport` MCP server with OAuth 2.1. Credentials, raw bank payloads/blobs, full account numbers, and excluded/private records never leave the Mac. Cloud host selection is deferred until Phase 2.
+- **Phase 1 — Embedded desktop assistant + local MCP (`packages/mcp` + `apps/desktop`):** Add a Hebrew RTL assistant drawer in `apps/desktop` that passes active view context (route, selected month, filters) over sandboxed tRPC IPC to Electron main. Electron main runs a `LocalAgentDriver` (starting with **Codex CLI**, strictly sandboxed to an empty working directory with only `tuck` MCP tools enabled) and streams text + tool-call progress back to the UI. `packages/mcp` is also directly usable as a standalone local stdio MCP server.
+- **Phase 2 — Durable cloud read-only snapshot relay (`apps/mcp-relay`, host deferred):** For 24/7 ChatGPT mobile access when the Mac is asleep, local Tuck remains the sole source of truth and publishes a scoped, read-only snapshot (masked account summaries, precomputed cashflow/overview/investment/pension payloads, and normalized transactions) over HTTPS to a Hono + `StreamableHTTPServerTransport` MCP server with OAuth 2.1. Credentials, raw bank payloads/blobs, full account numbers, and excluded/private records never leave the Mac. Cloud host selection is deferred until Phase 2.
 
 ## 29 December 2026
 
-### D21 · Human-confirmed agent actions (`famfin.proposal/v1`) over read-only MCP
+### D21 · Human-confirmed agent actions (`tuck.proposal/v1`) over read-only MCP
 
-- **MCP remains strictly `{ readonly: true }`:** The LLM never mutates SQLite directly. Instead, `packages/mcp` exposes 7 read-only `propose_*` tools (`propose_transaction_updates`, `propose_category_rule`, `propose_cashflow_targets`, `propose_earmark_change`, `propose_settings_update`, `propose_data_sync`, `propose_equity_grant_update`) that validate targets against SQLite and emit a typed `famfin.proposal/v1` payload.
+- **MCP remains strictly `{ readonly: true }`:** The LLM never mutates SQLite directly. Instead, `packages/mcp` exposes 7 read-only `propose_*` tools (`propose_transaction_updates`, `propose_category_rule`, `propose_cashflow_targets`, `propose_earmark_change`, `propose_settings_update`, `propose_data_sync`, `propose_equity_grant_update`) that validate targets against SQLite and emit a typed `tuck.proposal/v1` payload.
 - **Explicit human confirmation & atomic Undo:** `AssistantPanel` renders an inline Confirmation Card (`AssistantProposalCard`) with checkable items and impact previews. Clicking **אישור** runs `proposals.execute` in `packages/backend` (atomic write + undo snapshot capture + persisted resolution in `assistant_messages.parts_json` with double-apply idempotency), and `proposals.undo` cleanly reverts the overlay. Works identically across both Codex and Claude Code.

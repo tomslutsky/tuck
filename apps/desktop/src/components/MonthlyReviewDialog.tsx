@@ -14,7 +14,7 @@ import { Progress } from '~/components/ui/progress'
 import { openAssistantWithPrompt } from '~/lib/assistantEvents'
 import { formatWholeCurrency } from '~/lib/format'
 import { cn } from '~/lib/utils'
-import type { MonthlyCashFlowDto } from '@famfin/backend'
+import type { MonthlyCashFlowDto } from '@tuck/backend'
 
 function buildMonthlyReviewPrompt(cf: MonthlyCashFlowDto) {
   const income = cf.isPastMonth ? cf.income.actual : cf.income.expected

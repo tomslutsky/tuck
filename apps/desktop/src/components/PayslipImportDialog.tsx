@@ -42,7 +42,7 @@ import type {
   ParsedPayslipResult,
   PayslipConfidence,
   PayslipVendor,
-} from '@famfin/backend'
+} from '@tuck/backend'
 
 const VENDOR_LABELS: Record<PayslipVendor, string> = {
   hilan: 'חילן (Hilan)',

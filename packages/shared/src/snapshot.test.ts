@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
-  FAMFIN_SNAPSHOT_SCHEMA,
-  parseFamfinSnapshot,
-  safeParseFamfinSnapshot,
+  TUCK_SNAPSHOT_SCHEMA,
+  parseTuckSnapshot,
+  safeParseTuckSnapshot,
 } from './snapshot.ts'
-import type { FamfinSnapshot } from './snapshot.ts'
+import type { TuckSnapshot } from './snapshot.ts'
 
-function createValidSnapshot(): FamfinSnapshot {
+function createValidSnapshot(): TuckSnapshot {
   return {
-    schema: FAMFIN_SNAPSHOT_SCHEMA,
+    schema: TUCK_SNAPSHOT_SCHEMA,
     generatedAt: '2026-12-29T12:00:00.000Z',
     overview: {
       asOfIso: '2026-12-29T12:00:00.000Z',
@@ -405,11 +405,11 @@ function createValidSnapshot(): FamfinSnapshot {
   }
 }
 
-describe('famfin.snapshot/v1 contract', () => {
+describe('tuck.snapshot/v1 contract', () => {
   it('accepts a valid sanitized read-only snapshot', () => {
     const valid = createValidSnapshot()
-    const parsed = parseFamfinSnapshot(valid)
-    expect(parsed.schema).toBe(FAMFIN_SNAPSHOT_SCHEMA)
+    const parsed = parseTuckSnapshot(valid)
+    expect(parsed.schema).toBe(TUCK_SNAPSHOT_SCHEMA)
     expect(parsed.accounts[0]?.accountAlias).toBe('account #1')
     expect(parsed.transactions).toHaveLength(1)
   })
@@ -417,29 +417,29 @@ describe('famfin.snapshot/v1 contract', () => {
   it('rejects unknown schema versions and malformed payloads', () => {
     const invalidVersion = {
       ...createValidSnapshot(),
-      schema: 'famfin.snapshot/v2',
+      schema: 'tuck.snapshot/v2',
     }
-    expect(() => parseFamfinSnapshot(invalidVersion)).toThrow()
+    expect(() => parseTuckSnapshot(invalidVersion)).toThrow()
 
-    expect(safeParseFamfinSnapshot(null).success).toBe(false)
-    expect(safeParseFamfinSnapshot({}).success).toBe(false)
+    expect(safeParseTuckSnapshot(null).success).toBe(false)
+    expect(safeParseTuckSnapshot({}).success).toBe(false)
   })
 
   it('rejects raw account numbers, memos, notes, grantIds, and policyNumbers (privacy hardening)', () => {
     const withRawAccountNumber = createValidSnapshot()
     ;(withRawAccountNumber.accounts[0] as Record<string, unknown>).accountNumber =
       '12-345-678901'
-    expect(safeParseFamfinSnapshot(withRawAccountNumber).success).toBe(false)
+    expect(safeParseTuckSnapshot(withRawAccountNumber).success).toBe(false)
 
     const withTxMemo = createValidSnapshot()
     ;(withTxMemo.transactions[0] as Record<string, unknown>).memo =
       'private memo'
-    expect(safeParseFamfinSnapshot(withTxMemo).success).toBe(false)
+    expect(safeParseTuckSnapshot(withTxMemo).success).toBe(false)
 
     const withEarmarkNotes = createValidSnapshot()
     ;(withEarmarkNotes.earmarks[0] as Record<string, unknown>).notes =
       'private note'
-    expect(safeParseFamfinSnapshot(withEarmarkNotes).success).toBe(false)
+    expect(safeParseTuckSnapshot(withEarmarkNotes).success).toBe(false)
 
     const withGrantId = createValidSnapshot()
     ;(
@@ -448,18 +448,18 @@ describe('famfin.snapshot/v1 contract', () => {
         unknown
       >
     ).grantId = 'RAW-GRANT-123'
-    expect(safeParseFamfinSnapshot(withGrantId).success).toBe(false)
+    expect(safeParseTuckSnapshot(withGrantId).success).toBe(false)
 
     const withPolicyNumber = createValidSnapshot()
     ;(
       withPolicyNumber.pensionOverview.accounts[0] as Record<string, unknown>
     ).policyNumber = 'POL-999888'
-    expect(safeParseFamfinSnapshot(withPolicyNumber).success).toBe(false)
+    expect(safeParseTuckSnapshot(withPolicyNumber).success).toBe(false)
   })
 
   it('rejects invalid YYYY-MM month keys in monthlyCashflows', () => {
     const badMonth = createValidSnapshot()
     badMonth.monthlyCashflows['2026-13'] = {}
-    expect(safeParseFamfinSnapshot(badMonth).success).toBe(false)
+    expect(safeParseTuckSnapshot(badMonth).success).toBe(false)
   })
 })

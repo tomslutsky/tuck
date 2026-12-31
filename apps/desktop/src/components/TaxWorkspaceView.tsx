@@ -4,7 +4,7 @@ import {
   DEFAULT_ISRAEL_TAX_YEAR,
   SUPPORTED_ISRAEL_TAX_YEARS,
   simulateMarginalTaxEvent,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import {
   Award,
   Calculator,
@@ -119,8 +119,8 @@ import {
   useTaxEarners,
   useUpsertTaxEarner,
 } from '~/lib/trpc'
-import type { EquityGrantTaxDto, TaxEarnerDto } from '@famfin/backend'
-import type { NormalizedCreditPointsProfile } from '@famfin/shared'
+import type { EquityGrantTaxDto, TaxEarnerDto } from '@tuck/backend'
+import type { NormalizedCreditPointsProfile } from '@tuck/shared'
 import type { PayslipImportApplyPayload } from '~/components/PayslipImportDialog'
 import type { ChartConfig } from '~/components/ui/chart'
 

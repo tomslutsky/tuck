@@ -7,7 +7,7 @@ import {
 import { rawIngestionProviderSchema } from './rawIngestion.ts'
 import { scenarioParamsSchema } from './scenarios.ts'
 
-export const FAMFIN_SNAPSHOT_SCHEMA = 'famfin.snapshot/v1' as const
+export const TUCK_SNAPSHOT_SCHEMA = 'tuck.snapshot/v1' as const
 export const MAX_SNAPSHOT_TRANSACTIONS = 25_000
 
 const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -539,8 +539,8 @@ export const snapshotRecurringChargesSchema = z.strictObject({
   ),
 })
 
-export const famfinSnapshotSchema = z.strictObject({
-  schema: z.literal(FAMFIN_SNAPSHOT_SCHEMA),
+export const tuckSnapshotSchema = z.strictObject({
+  schema: z.literal(TUCK_SNAPSHOT_SCHEMA),
   generatedAt: z.iso.datetime({ offset: true }),
   overview: snapshotOverviewSchema,
   netWealth: snapshotNetWealthSchema,
@@ -560,7 +560,7 @@ export const famfinSnapshotSchema = z.strictObject({
     .max(MAX_SNAPSHOT_TRANSACTIONS),
 })
 
-export type FamfinSnapshot = z.infer<typeof famfinSnapshotSchema>
+export type TuckSnapshot = z.infer<typeof tuckSnapshotSchema>
 export type SnapshotOverview = z.infer<typeof snapshotOverviewSchema>
 export type SnapshotNetWealth = z.infer<typeof snapshotNetWealthSchema>
 export type SnapshotAccount = z.infer<typeof snapshotAccountSchema>
@@ -578,10 +578,10 @@ export type SnapshotRecurringCharges = z.infer<
 >
 export type SnapshotTransaction = z.infer<typeof snapshotTransactionSchema>
 
-export function parseFamfinSnapshot(input: unknown) {
-  return famfinSnapshotSchema.parse(input)
+export function parseTuckSnapshot(input: unknown) {
+  return tuckSnapshotSchema.parse(input)
 }
 
-export function safeParseFamfinSnapshot(input: unknown) {
-  return famfinSnapshotSchema.safeParse(input)
+export function safeParseTuckSnapshot(input: unknown) {
+  return tuckSnapshotSchema.safeParse(input)
 }

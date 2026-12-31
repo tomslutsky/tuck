@@ -1,11 +1,11 @@
-import { normalizeMerchantKey } from '@famfin/shared'
+import { normalizeMerchantKey } from '@tuck/shared'
 import { and, eq, gte, lt } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
 import { convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
 import { fromMinorUnits } from './money.ts'
 import { normalizedTransactions, recurringOverrides } from './schema.ts'
 import { defineMutation, defineQuery } from './server.ts'
-import type { RawIngestionProvider } from '@famfin/shared'
+import type { RawIngestionProvider } from '@tuck/shared'
 
 export type RecurringCadence = 'monthly' | 'bimonthly' | 'annual'
 export type RecurringChargeStatus = 'active' | 'possibly_cancelled'

@@ -1,4 +1,4 @@
-appId: com.famfin.desktop
+appId: com.tuck.desktop
 productName: Tuck
 directories:
   output: release
@@ -14,11 +14,11 @@ asar: true
 asarUnpack:
   # Drizzle reads .sql migration files from the real filesystem.
   - dist/electron/drizzle/**
-  # famfin-mcp.mjs is spawned by Codex/Claude with ELECTRON_RUN_AS_NODE=1
+  # tuck-mcp.mjs is spawned by Codex/Claude with ELECTRON_RUN_AS_NODE=1
   # (no Electron ASAR hook), so the entrypoint and its external runtime deps
   # must live on disk under app.asar.unpacked.
-  - dist/electron/famfin-mcp.mjs
-  - dist/electron/famfin-mcp.mjs.map
+  - dist/electron/tuck-mcp.mjs
+  - dist/electron/tuck-mcp.mjs.map
   - dist/electron/mcp-relay/**
   - node_modules/better-sqlite3/**
   - node_modules/zod/**

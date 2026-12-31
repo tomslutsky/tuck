@@ -22,7 +22,7 @@ import {
   isElectronBridgeAvailable,
 } from '~/lib/collectorClient'
 import { formatFriendlyError } from '~/lib/format'
-import type { AppUpdateProgress } from '~/types/famfin.d.ts'
+import type { AppUpdateProgress } from '~/types/tuck.d.ts'
 
 const INITIAL_CHECK_DELAY_MS = 5_000
 const BACKGROUND_POLL_INTERVAL_MS = 60 * 60 * 1000
@@ -43,7 +43,7 @@ export function NavbarUpdateIndicator() {
   }, [])
 
   useEffect(() => {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     return bridge.onAppUpdateProgress((next) => {
       setProgress(next)
@@ -74,7 +74,7 @@ export function NavbarUpdateIndicator() {
     actionError ?? (progress?.stage === 'error' ? progress.message : null)
 
   async function handleInstallOta() {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge || isBusy) return
     setActionError(null)
     setIsInstalling(true)
@@ -97,7 +97,7 @@ export function NavbarUpdateIndicator() {
   }
 
   async function handleOpenUrl(url: string) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) return
     setActionError(null)
     try {

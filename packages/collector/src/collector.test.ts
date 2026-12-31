@@ -16,7 +16,7 @@ describe('createCollector', () => {
 
   beforeEach(async () => {
     tempProfileDir = await mkdtemp(
-      path.join(os.tmpdir(), 'famfin-collector-test-'),
+      path.join(os.tmpdir(), 'tuck-collector-test-'),
     )
   })
 
@@ -383,13 +383,13 @@ describe('PersistentHapoalim smart login', () => {
     const scraper = new PersistentHapoalim({
       companyId: 'hapoalim' as PersistentHapoalimOptions['companyId'],
       startDate: new Date('2026-11-24T00:00:00.000Z'),
-      userDataDir: '/tmp/famfin-test-hapoalim-profile',
+      userDataDir: '/tmp/tuck-test-hapoalim-profile',
     })
 
     const opts = (scraper as unknown as { options: { args?: Array<string>; showBrowser?: boolean } }).options
     expect(opts.showBrowser).toBe(true)
     expect(opts.args).toContain(
-      `--user-data-dir=${path.resolve('/tmp/famfin-test-hapoalim-profile')}`,
+      `--user-data-dir=${path.resolve('/tmp/tuck-test-hapoalim-profile')}`,
     )
 
     const evaluate = vi.fn((fn: (allowed: Array<string>) => boolean, allowed: Array<string>) => {

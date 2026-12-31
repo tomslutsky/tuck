@@ -15,7 +15,7 @@ describe('Persistent browser profile session management', () => {
   let tempBaseDir: string
 
   beforeEach(async () => {
-    tempBaseDir = await mkdtemp(path.join(os.tmpdir(), 'famfin-profiles-test-'))
+    tempBaseDir = await mkdtemp(path.join(os.tmpdir(), 'tuck-profiles-test-'))
   })
 
   afterEach(async () => {
@@ -24,10 +24,10 @@ describe('Persistent browser profile session management', () => {
 
   it('computes platform-specific default profile base directories', () => {
     expect(getDefaultProfileBaseDir('darwin', '/Users/alice')).toBe(
-      path.join('/Users/alice', 'Library', 'Application Support', 'FamFin', 'profiles'),
+      path.join('/Users/alice', 'Library', 'Application Support', 'Tuck', 'profiles'),
     )
     expect(getDefaultProfileBaseDir('linux', '/home/alice')).toBe(
-      path.join('/home/alice', '.config', 'famfin', 'profiles'),
+      path.join('/home/alice', '.config', 'tuck', 'profiles'),
     )
   })
 

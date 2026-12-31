@@ -44,9 +44,9 @@ import {
   updateConnectionSyncState,
 } from './connections.ts'
 import {
-  FAMFIN_DB_FILENAME,
-  resolveFamFinDataDir,
-  resolveFamFinDbPath,
+  TUCK_DB_FILENAME,
+  resolveTuckDataDir,
+  resolveTuckDbPath,
 } from './dataDir.ts'
 import { createBackendDb } from './db.ts'
 import {
@@ -227,7 +227,7 @@ import type {
   UpdateConnectionInput,
   UpdateConnectionSyncStateInput,
 } from './connections.ts'
-import type { ResolveFamFinDataDirOptions } from './dataDir.ts'
+import type { ResolveTuckDataDirOptions } from './dataDir.ts'
 import type {
   BackendDatabase,
   BackendDrizzleDb,
@@ -432,7 +432,7 @@ export {
   ensureLegacyKeychainConnections,
   ensureLocalHousehold,
   exportDatabaseBackup,
-  FAMFIN_DB_FILENAME,
+  TUCK_DB_FILENAME,
   fetchBoiRates,
   fetchIbkrFlexXml,
   fetchYahooSymbolPrices,
@@ -497,8 +497,8 @@ export {
   RECONCILER_VERSION,
   removeDataSource,
   renameAssistantThread,
-  resolveFamFinDataDir,
-  resolveFamFinDbPath,
+  resolveTuckDataDir,
+  resolveTuckDbPath,
   restoreDismissedRecurring,
   reverseHebrewPhrases,
   reverseHebrewWords,
@@ -662,7 +662,7 @@ export type {
   RecurringChargesSummaryDto,
   RemoveDataSourceInput,
   RemoveDataSourceResult,
-  ResolveFamFinDataDirOptions,
+  ResolveTuckDataDirOptions,
   RunActionFn,
   RunMutationFn,
   RunQueryFn,

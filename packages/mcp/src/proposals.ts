@@ -10,13 +10,13 @@ import {
   listCategoryRules,
   listIbkrConnections,
   listTransactions,
-} from '@famfin/backend'
+} from '@tuck/backend'
 import {
-  FAMFIN_PROPOSAL_KIND,
+  TUCK_PROPOSAL_KIND,
   RAW_INGESTION_PROVIDERS,
   normalizeMerchantKey,
-} from '@famfin/shared'
-import type { RunQueryFn } from '@famfin/backend'
+} from '@tuck/shared'
+import type { RunQueryFn } from '@tuck/backend'
 import type {
   CashflowSettingsPatch,
   DataSyncTargetItem,
@@ -36,7 +36,7 @@ import type {
   UpdateHouseholdSettingsProposal,
   UpsertCategoryRuleProposal,
   UpsertEarmarkProposal,
-} from '@famfin/shared'
+} from '@tuck/shared'
 
 import type {
   DataSyncTargetToken,
@@ -148,7 +148,7 @@ export function buildCategoryRuleProposal(
       targetRule.matchKey,
     )
     return {
-      kind: FAMFIN_PROPOSAL_KIND,
+      kind: TUCK_PROPOSAL_KIND,
       action: 'delete_category_rule',
       proposalId: randomUUID(),
       reason,
@@ -199,7 +199,7 @@ export function buildCategoryRuleProposal(
   const excluded = Boolean(input.excluded)
 
   return {
-    kind: FAMFIN_PROPOSAL_KIND,
+    kind: TUCK_PROPOSAL_KIND,
     action: 'upsert_category_rule',
     proposalId: randomUUID(),
     reason,
@@ -263,7 +263,7 @@ export function buildCashflowTargetsProposal(
   })
 
   return {
-    kind: FAMFIN_PROPOSAL_KIND,
+    kind: TUCK_PROPOSAL_KIND,
     action: 'set_category_targets',
     proposalId: randomUUID(),
     reason,
@@ -300,7 +300,7 @@ export function buildEarmarkChangeProposal(
     ).length
 
     return {
-      kind: FAMFIN_PROPOSAL_KIND,
+      kind: TUCK_PROPOSAL_KIND,
       action: 'delete_earmark',
       proposalId: randomUUID(),
       reason,
@@ -332,7 +332,7 @@ export function buildEarmarkChangeProposal(
         : Math.max(0, round2(input.overrideAmount))
 
     return {
-      kind: FAMFIN_PROPOSAL_KIND,
+      kind: TUCK_PROPOSAL_KIND,
       action: 'set_earmark_override',
       proposalId: randomUUID(),
       reason,
@@ -407,7 +407,7 @@ export function buildEarmarkChangeProposal(
   }
 
   return {
-    kind: FAMFIN_PROPOSAL_KIND,
+    kind: TUCK_PROPOSAL_KIND,
     action: 'upsert_earmark',
     proposalId: randomUUID(),
     reason,
@@ -570,7 +570,7 @@ export function buildSettingsUpdateProposal(
   }
 
   return {
-    kind: FAMFIN_PROPOSAL_KIND,
+    kind: TUCK_PROPOSAL_KIND,
     action: 'update_household_settings',
     proposalId: randomUUID(),
     reason,
@@ -792,7 +792,7 @@ export function buildDataSyncProposal(
   }
 
   return {
-    kind: FAMFIN_PROPOSAL_KIND,
+    kind: TUCK_PROPOSAL_KIND,
     action: 'run_data_sync',
     proposalId: randomUUID(),
     reason,
@@ -914,7 +914,7 @@ export function buildEquityGrantUpdateProposal(
   }
 
   return {
-    kind: FAMFIN_PROPOSAL_KIND,
+    kind: TUCK_PROPOSAL_KIND,
     action: 'update_equity_grant',
     proposalId: randomUUID(),
     reason,

@@ -3,7 +3,7 @@ import {
   TransactionStatuses,
   TransactionTypes,
 } from 'israeli-bank-scrapers/lib/transactions.js'
-import type { RawIngestionPayload } from '@famfin/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { CompanyTypes } from 'israeli-bank-scrapers'
 
 function formatIsoDateOffset(baseDate: Date, offsetDays: number) {

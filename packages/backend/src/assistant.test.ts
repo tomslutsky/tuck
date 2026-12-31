@@ -177,7 +177,7 @@ describe('assistant SQLite thread persistence', () => {
             toolName: 'propose_transaction_updates',
             status: 'completed',
             proposal: {
-              kind: 'famfin.proposal/v1',
+              kind: 'tuck.proposal/v1',
               action: 'batch_update_transactions',
               proposalId: 'prop-japan-1',
               reason: 'סימון הוצאות יפן כחד-פעמיות',

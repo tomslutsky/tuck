@@ -5,8 +5,8 @@ import {
   createBackendDb,
   createLocalBackend,
   createReadOnlyBackend,
-} from '@famfin/backend'
-import { FAMFIN_SNAPSHOT_SCHEMA, parseFamfinSnapshot } from '@famfin/shared'
+} from '@tuck/backend'
+import { TUCK_SNAPSHOT_SCHEMA, parseTuckSnapshot } from '@tuck/shared'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -15,11 +15,11 @@ import {
   createBackendReadAdapter,
   redactSensitiveText,
 } from './adapter.ts'
-import { createFamFinMcpServer } from './server.ts'
-import { buildFamfinSnapshot } from './snapshotBuilder.ts'
-import type { FamFinReadAdapter } from './server.ts'
+import { createTuckMcpServer } from './server.ts'
+import { buildTuckSnapshot } from './snapshotBuilder.ts'
+import type { TuckReadAdapter } from './server.ts'
 
-describe('@famfin/mcp read-only server & privacy boundary', () => {
+describe('@tuck/mcp read-only server & privacy boundary', () => {
   const tempDirs: Array<string> = []
 
   afterEach(() => {
@@ -29,9 +29,9 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
   })
 
   async function createSeededTempDb() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-mcp-test-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-mcp-test-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const backend = createLocalBackend({ dbPath })
     const caller = backend.createCaller()
 
@@ -128,7 +128,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     const readOnly = createReadOnlyBackend({ dbPath })
     const adapter = createBackendReadAdapter(readOnly.runQuery)
     const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
-    const server = createFamFinMcpServer(adapter, proposalAdapter)
+    const server = createTuckMcpServer(adapter, proposalAdapter)
 
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair()
@@ -251,7 +251,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     ]
 
     // Verify pure async read adapter works with zero SQLite/backend dependency
-    const mockAsyncReadAdapter: FamFinReadAdapter = {
+    const mockAsyncReadAdapter: TuckReadAdapter = {
       getHouseholdOverview: async () => ({ ok: true }),
       getNetWealth: async () => ({ ok: true }),
       compareScenarios: async () => ({ ok: true }),
@@ -274,7 +274,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       searchTransactions: async () => ({ transactions: [] }),
     }
 
-    const readOnlyServer = createFamFinMcpServer(mockAsyncReadAdapter)
+    const readOnlyServer = createTuckMcpServer(mockAsyncReadAdapter)
     const [roClientTransport, roServerTransport] =
       InMemoryTransport.createLinkedPair()
     const roClient = new Client({
@@ -308,7 +308,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     const readOnly = createReadOnlyBackend({ dbPath })
     const readAdapter = createBackendReadAdapter(readOnly.runQuery)
     const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
-    const fullServer = createFamFinMcpServer(readAdapter, proposalAdapter)
+    const fullServer = createTuckMcpServer(readAdapter, proposalAdapter)
     const [fullClientTransport, fullServerTransport] =
       InMemoryTransport.createLinkedPair()
     const fullClient = new Client({
@@ -345,7 +345,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     const readOnly = createReadOnlyBackend({ dbPath })
     const adapter = createBackendReadAdapter(readOnly.runQuery)
     const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
-    const server = createFamFinMcpServer(adapter, proposalAdapter)
+    const server = createTuckMcpServer(adapter, proposalAdapter)
 
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair()
@@ -396,7 +396,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       const rawProposal = (proposalRes.content as Array<{ text: string }>)[0].text
       const proposal = JSON.parse(rawProposal)
 
-      expect(proposal.kind).toBe('famfin.proposal/v1')
+      expect(proposal.kind).toBe('tuck.proposal/v1')
       expect(proposal.action).toBe('batch_update_transactions')
       expect(proposal.proposalId).toBeTruthy()
       expect(proposal.itemCount).toBe(1)
@@ -563,7 +563,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     const readOnly = createReadOnlyBackend({ dbPath })
     const adapter = createBackendReadAdapter(readOnly.runQuery)
     const proposalAdapter = createBackendProposalAdapter(readOnly.runQuery)
-    const server = createFamFinMcpServer(adapter, proposalAdapter)
+    const server = createTuckMcpServer(adapter, proposalAdapter)
 
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair()
@@ -631,9 +631,9 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
   })
 
   it('finds transactions older than the newest 500 rows via SQL filtering', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-mcp-sql-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-mcp-sql-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const backend = createLocalBackend({ dbPath })
     const caller = backend.createCaller()
 
@@ -733,14 +733,14 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
       ),
     ).toBe('Card [REDACTED-CARD] IBAN [REDACTED-IBAN]')
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-mcp-alias-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-mcp-alias-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const backend = createLocalBackend({ dbPath })
     const caller = backend.createCaller()
 
     await caller.sync.ingestBatch({
-      schema: 'famfin.batch/v1',
+      schema: 'tuck.batch/v1',
       kind: 'market/v1',
       payload: {
         provider: 'test-market',
@@ -765,7 +765,7 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     })
 
     await caller.sync.ingestBatch({
-      schema: 'famfin.batch/v1',
+      schema: 'tuck.batch/v1',
       kind: 'brokerage/v1',
       payload: {
         provider: 'ibkr',
@@ -880,20 +880,20 @@ describe('@famfin/mcp read-only server & privacy boundary', () => {
     }
   })
 
-  it('builds a validated famfin.snapshot/v1 with zero leaked PII that round-trips for mcp-relay', async () => {
+  it('builds a validated tuck.snapshot/v1 with zero leaked PII that round-trips for mcp-relay', async () => {
     const dbPath = await createSeededTempDb()
     const backend = createLocalBackend({ dbPath })
 
     try {
-      const snapshot = buildFamfinSnapshot(backend, {
+      const snapshot = buildTuckSnapshot(backend, {
         now: new Date('2026-11-15T12:00:00.000Z'),
       })
 
       // Re-validate after JSON serialization (exact path used by POST /api/snapshot in mcp-relay)
       const serialized = JSON.stringify(snapshot)
-      const reparsed = parseFamfinSnapshot(JSON.parse(serialized))
+      const reparsed = parseTuckSnapshot(JSON.parse(serialized))
 
-      expect(reparsed.schema).toBe(FAMFIN_SNAPSHOT_SCHEMA)
+      expect(reparsed.schema).toBe(TUCK_SNAPSHOT_SCHEMA)
       expect(reparsed.generatedAt).toBe('2026-11-15T12:00:00.000Z')
       expect(Object.keys(reparsed.monthlyCashflows)).toEqual([
         '2026-06',

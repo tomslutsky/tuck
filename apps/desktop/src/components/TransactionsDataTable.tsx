@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CANONICAL_CATEGORIES } from '@famfin/shared'
+import { CANONICAL_CATEGORIES } from '@tuck/shared'
 import {
   flexRender,
   getCoreRowModel,

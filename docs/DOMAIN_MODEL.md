@@ -1,4 +1,4 @@
-# FamFin · A candidate domain model
+# Tuck · A candidate domain model
 
 [Project status](PROJECT.md) · [Product requirements](PRD.md) · [Conceptual model](CONCEPTUAL_MODEL.md)
 
@@ -27,7 +27,7 @@ The original projection for A was ₪13,600. The revised projection for the same
 | Person, household and account | People own or share resources. Each account has a holder, currency and dates of coverage. A household view identifies its included accounts and people. | A person can own an asset, keep it private and exclude it from a goal. |
 | Evidence | A dated statement, entry, estimate or user explanation supports one or more claims. Keep source, coverage, effective date, date learned and any conflict. | Two records may describe one event. One statement can support many events. |
 | Interpretation | A specific claim about evidence, with author, scope, status and reason. Revisions retain the earlier interpretation and affected period. | A posted insurance charge is known before the family confirms which renewal it covers. |
-| Expectation | A person's stated outlook or FamFin's own estimate of a future outcome. Keep whose view it is, when it was formed, the period and circumstances it concerns, and its basis and uncertainty where known. | Two people and FamFin may reasonably expect different outcomes under the same plan. Each can revise their view independently. |
+| Expectation | A person's stated outlook or Tuck's own estimate of a future outcome. Keep whose view it is, when it was formed, the period and circumstances it concerns, and its basis and uncertainty where known. | Two people and Tuck may reasonably expect different outcomes under the same plan. Each can revise their view independently. |
 | Financial event | A purchase, transfer, receipt or settlement with dated effects on accounts, expenses, income or obligations. Preserve original amounts and currencies. | A transfer can have two account effects and no expense. A purchase can create an expense without reducing checking that day. |
 | Obligation and installment | An amount owed with one or more due amounts. A settlement can cover parts of several obligations. Record how much was applied to each. | A single bank debit can cover both a repair and one installment of a premium. |
 | Resource and allocation | A dated balance or holding has an owner, value, accessibility and restrictions. An allocation identifies which portion covers a purpose during a period. | Reserving cash reduces the amount still available to allocate. It leaves bank cash unchanged. A shortfall stays visible. |
@@ -52,11 +52,11 @@ Starting work in September adds ₪6,000 by month-end, but the family first need
 
 ### Whose expectation is it?
 
-Suppose someone intends to invest ₪5,000 next month, expects to manage ₪4,500 and asks FamFin to try ₪3,000. FamFin estimates ₪3,500 given the upcoming bills. The trial, the intention and the two expectations coexist. A historical average can inform a forecast but says little about whether the same circumstances will recur.
+Suppose someone intends to invest ₪5,000 next month, expects to manage ₪4,500 and asks Tuck to try ₪3,000. Tuck estimates ₪3,500 given the upcoming bills. The trial, the intention and the two expectations coexist. A historical average can inform a forecast but says little about whether the same circumstances will recur.
 
-If the person points out that a recurring bill has ended, FamFin should reconsider its estimate. If the person simply asks for a calculation using ₪4,500, the result is conditional on their assumption. Running that calculation says nothing about whether FamFin agrees. Preserve the basis used for each saved answer.
+If the person points out that a recurring bill has ended, Tuck should reconsider its estimate. If the person simply asks for a calculation using ₪4,500, the result is conditional on their assumption. Running that calculation says nothing about whether Tuck agrees. Preserve the basis used for each saved answer.
 
-**Check.** Next month, a verified ₪4,000 transfer is ₪1,000 below the intention, ₪500 below the person's expectation and ₪500 above FamFin's estimate. Compare against the forecasts as they stood at the time. The unchosen trial stays hypothetical.
+**Check.** Next month, a verified ₪4,000 transfer is ₪1,000 below the intention, ₪500 below the person's expectation and ₪500 above Tuck's estimate. Compare against the forecasts as they stood at the time. The unchosen trial stays hypothetical.
 
 ## 3. Follow the insurance through time
 

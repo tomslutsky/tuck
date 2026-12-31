@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { normalizeProviderCurrency } from '@famfin/shared'
+import { normalizeProviderCurrency } from '@tuck/shared'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { equityGrants, fxRateSnapshots } from './schema.ts'

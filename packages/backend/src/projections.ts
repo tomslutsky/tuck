@@ -4,7 +4,7 @@ import {
   scenarioMonthlyAdjustmentSchema,
   scenarioOneOffEventSchema,
   scenarioParamsSchema,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { and, desc, eq } from 'drizzle-orm'
 import { getMonthlyCashFlow, toIsraelDateKey } from './cashflow.ts'
@@ -22,7 +22,7 @@ import type {
   CompareScenariosInput,
   ScenarioParams,
   ScenarioParamsInput,
-} from '@famfin/shared'
+} from '@tuck/shared'
 
 export {
   scenarioMonthlyAdjustmentSchema,

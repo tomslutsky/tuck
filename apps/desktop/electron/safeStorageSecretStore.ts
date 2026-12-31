@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { SecretStore } from '@famfin/collector'
+import type { SecretStore } from '@tuck/collector'
 
 const SAFE_ACCOUNT_IDENTIFIER_RE = /^[A-Za-z0-9._:-]+$/
 

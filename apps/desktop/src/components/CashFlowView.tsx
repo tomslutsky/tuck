@@ -6,7 +6,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { cn } from 'cn'
 import { useForm } from '@tanstack/react-form'
-import { isCardAccount } from '@famfin/shared'
+import { isCardAccount } from '@tuck/shared'
 import { Link } from '@tanstack/react-router'
 import {
   ChevronLeft,
@@ -91,7 +91,7 @@ import type {
   CashflowCategoryBreakdownDto,
   CashflowEarmarkDto,
   CashflowSettingsDto,
-} from '@famfin/backend'
+} from '@tuck/backend'
 
 function currentMonthKey() {
   return new Intl.DateTimeFormat('en-CA', {

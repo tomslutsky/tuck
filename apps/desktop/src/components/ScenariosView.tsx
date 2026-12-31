@@ -5,7 +5,7 @@ import {
   DEFAULT_ISRAEL_TAX_YEAR,
   SUPPORTED_ISRAEL_TAX_YEARS,
   calculateIsraeliIncomeTax,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import {
   AlertCircle,
   AlertTriangle,
@@ -88,7 +88,7 @@ import { cn } from '~/lib/utils'
 import type {
   PlanningProfileDto,
   ScenarioProjectionResultDto,
-} from '@famfin/backend'
+} from '@tuck/backend'
 
 const LINE_COLORS = [
   'oklch(0.6 0.118 184.704)', // baseline (teal)

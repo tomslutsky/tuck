@@ -11,7 +11,7 @@ import type {
   CollectorApi,
   RawIngestionProvider,
   SyncProgressEvent,
-} from '@famfin/collector'
+} from '@tuck/collector'
 import type {
   ScheduleConfig,
   ScheduleRunError,

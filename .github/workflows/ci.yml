@@ -35,4 +35,4 @@ jobs:
         run: npm test
 
       - name: Build desktop application
-        run: npm -w @famfin/desktop run build
+        run: npm -w @tuck/desktop run build

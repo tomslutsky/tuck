@@ -17,8 +17,8 @@ export interface AssistantPreferences {
 
 export const SYSTEM_SUGGESTED_EFFORT: AssistantEffort = 'low'
 
-const PREFS_STORAGE_KEY = 'famfin.assistant.prefs.v1'
-const PREFS_EVENT_NAME = 'famfin:assistant-prefs-changed'
+const PREFS_STORAGE_KEY = 'tuck.assistant.prefs.v1'
+const PREFS_EVENT_NAME = 'tuck:assistant-prefs-changed'
 
 export function getProviderLabel(provider: AgentProvider): string {
   return provider === 'claude' ? 'Claude Code' : 'Codex'

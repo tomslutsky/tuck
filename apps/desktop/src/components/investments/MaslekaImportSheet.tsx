@@ -14,7 +14,7 @@ import {
 } from '~/components/ui/sheet'
 import { Spinner } from '~/components/ui/spinner'
 import { useUploadMasleka } from '~/lib/trpc'
-import type { UploadMaslekaResult } from '@famfin/backend'
+import type { UploadMaslekaResult } from '@tuck/backend'
 
 interface SelectedXml {
   name: string

@@ -1,10 +1,10 @@
-import { CARD_PROVIDERS } from '@famfin/shared'
+import { CARD_PROVIDERS } from '@tuck/shared'
 import type {
   RawIngestionProvider,
   RunSyncResult,
   SyncKind,
   SyncProgressEvent,
-} from '@famfin/collector'
+} from '@tuck/collector'
 
 const PROVIDER_HEBREW_NAMES: Record<RawIngestionProvider, string> = {
   hapoalim: 'בנק הפועלים',

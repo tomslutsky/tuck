@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { rawIngestionProviderSchema } from './rawIngestion.ts'
 
-export const FAMFIN_PROPOSAL_KIND = 'famfin.proposal/v1' as const
+export const TUCK_PROPOSAL_KIND = 'tuck.proposal/v1' as const
 
 const proposalBaseSchema = z.object({
-  kind: z.literal(FAMFIN_PROPOSAL_KIND),
+  kind: z.literal(TUCK_PROPOSAL_KIND),
   proposalId: z.string().min(1),
   reason: z.string().min(1),
   summary: z.string(),
@@ -451,7 +451,7 @@ export type ProposalResolution = z.infer<typeof proposalResolutionSchema>
 
 /**
  * Parses a raw MCP tool text output into a validated `AssistantProposal` if it
- * conforms to `famfin.proposal/v1`. Returns `undefined` for non-proposal outputs.
+ * conforms to `tuck.proposal/v1`. Returns `undefined` for non-proposal outputs.
  */
 export function parseAssistantProposal(
   rawText: string | undefined,
@@ -459,7 +459,7 @@ export function parseAssistantProposal(
   if (!rawText) return undefined
   const trimmed = rawText.trim()
   if (!trimmed.startsWith('{')) return undefined
-  if (!trimmed.includes(FAMFIN_PROPOSAL_KIND)) return undefined
+  if (!trimmed.includes(TUCK_PROPOSAL_KIND)) return undefined
   try {
     const parsed = JSON.parse(trimmed) as unknown
     const result = assistantProposalSchema.safeParse(parsed)

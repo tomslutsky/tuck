@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FAMFIN_PROPOSAL_KIND } from '@famfin/shared'
+import { TUCK_PROPOSAL_KIND } from '@tuck/shared'
 import { createLocalBackend } from './index.ts'
 
 describe('atomic proposals.apply & proposals.undo', () => {
@@ -73,7 +73,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
     try {
       const applyRes = await caller.proposals.execute({
         proposal: {
-          kind: FAMFIN_PROPOSAL_KIND,
+          kind: TUCK_PROPOSAL_KIND,
           action: 'upsert_category_rule',
           proposalId: 'prop-rule-1',
           reason: 'סיווג Wolt כמסעדות',
@@ -102,7 +102,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
       // Delete rule via proposal, then undo delete
       const delRes = await caller.proposals.execute({
         proposal: {
-          kind: FAMFIN_PROPOSAL_KIND,
+          kind: TUCK_PROPOSAL_KIND,
           action: 'delete_category_rule',
           proposalId: 'prop-rule-del-1',
           reason: 'מחיקת כלל Wolt',
@@ -147,7 +147,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
 
       const applyRes = await caller.proposals.execute({
         proposal: {
-          kind: FAMFIN_PROPOSAL_KIND,
+          kind: TUCK_PROPOSAL_KIND,
           action: 'set_category_targets',
           proposalId: 'prop-targets-1',
           reason: 'עדכון יעדי חודש',
@@ -197,7 +197,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
       // Create earmark
       const createRes = await caller.proposals.execute({
         proposal: {
-          kind: FAMFIN_PROPOSAL_KIND,
+          kind: TUCK_PROPOSAL_KIND,
           action: 'upsert_earmark',
           proposalId: 'prop-em-create',
           reason: 'מעטפת חופשה',
@@ -230,7 +230,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
       // Month override + undo
       const ovRes = await caller.proposals.execute({
         proposal: {
-          kind: FAMFIN_PROPOSAL_KIND,
+          kind: TUCK_PROPOSAL_KIND,
           action: 'set_earmark_override',
           proposalId: 'prop-em-ov',
           reason: 'הקפאת הפקדה בנובמבר',
@@ -258,7 +258,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
       // Delete earmark + undo restores both earmark AND linked transaction
       const delRes = await caller.proposals.execute({
         proposal: {
-          kind: FAMFIN_PROPOSAL_KIND,
+          kind: TUCK_PROPOSAL_KIND,
           action: 'delete_earmark',
           proposalId: 'prop-em-del',
           reason: 'מחיקת מעטפה',
@@ -302,7 +302,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
     try {
       const settingsRes = await caller.proposals.execute({
         proposal: {
-          kind: FAMFIN_PROPOSAL_KIND,
+          kind: TUCK_PROPOSAL_KIND,
           action: 'update_household_settings',
           proposalId: 'prop-settings-1',
           reason: 'עדכון רצפת מזומן ושכ״ד',
@@ -350,7 +350,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
       const grant = portfolio.equityGrants[0]
       const eqRes = await caller.proposals.execute({
         proposal: {
-          kind: FAMFIN_PROPOSAL_KIND,
+          kind: TUCK_PROPOSAL_KIND,
           action: 'update_equity_grant',
           proposalId: 'prop-eq-1',
           reason: 'עדכון מחיר הענקה',
@@ -403,7 +403,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
       })
 
       const proposal = {
-        kind: FAMFIN_PROPOSAL_KIND,
+        kind: TUCK_PROPOSAL_KIND,
         action: 'batch_update_transactions' as const,
         proposalId: 'prop-idem-1',
         reason: 'חד-פעמי',
@@ -477,7 +477,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
       await expect(
         caller.proposals.execute({
           proposal: {
-            kind: FAMFIN_PROPOSAL_KIND,
+            kind: TUCK_PROPOSAL_KIND,
             action: 'run_data_sync',
             proposalId: 'prop-sync-1',
             reason: 'רענון שערים',
@@ -496,7 +496,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
     try {
       // 1. Server-side normalizeMerchantKey in applyProposal + exact-once apply without threadId/messageId
       const ruleProposal = {
-        kind: FAMFIN_PROPOSAL_KIND,
+        kind: TUCK_PROPOSAL_KIND,
         action: 'upsert_category_rule' as const,
         proposalId: 'prop-streaming-rule-1',
         reason: 'סיווג Wolt כמסעדות',
@@ -532,7 +532,7 @@ describe('atomic proposals.apply & proposals.undo', () => {
 
       // 2. Delete rule, then double-click Undo without threadId/messageId -> never crashes with UNIQUE constraint
       const delProposal = {
-        kind: FAMFIN_PROPOSAL_KIND,
+        kind: TUCK_PROPOSAL_KIND,
         action: 'delete_category_rule' as const,
         proposalId: 'prop-streaming-del-1',
         reason: 'מחיקת כלל Wolt',

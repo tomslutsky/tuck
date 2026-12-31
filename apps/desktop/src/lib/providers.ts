@@ -1,12 +1,12 @@
 import { getProviderDisplayName } from '~/lib/format'
-import type { ProviderConnectionDto } from '@famfin/backend'
+import type { ProviderConnectionDto } from '@tuck/backend'
 import type {
   KeychainConfigStatus,
   ProviderDescriptor,
   RawIngestionProvider,
   SyncPlanConnectionStatus,
   SyncPlanProviderStatus,
-} from '@famfin/collector'
+} from '@tuck/collector'
 
 export type ProviderKind = 'bank' | 'card' | 'club'
 

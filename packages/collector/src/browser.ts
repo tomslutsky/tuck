@@ -64,7 +64,7 @@ export function resolveBrowserExecutablePath(
     if (exists(resolvedCustom)) return resolvedCustom
   }
 
-  const explicit = env.FAMFIN_CHROME_PATH?.trim() || env.PUPPETEER_EXECUTABLE_PATH?.trim()
+  const explicit = env.TUCK_CHROME_PATH?.trim() || env.PUPPETEER_EXECUTABLE_PATH?.trim()
   if (explicit) {
     const resolvedExplicit =
       platform === 'darwin' ? resolveMacAppBundle(explicit, exists) : explicit

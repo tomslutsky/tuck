@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { RAW_INGESTION_PROVIDERS } from '@famfin/shared'
+import { RAW_INGESTION_PROVIDERS } from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 import {

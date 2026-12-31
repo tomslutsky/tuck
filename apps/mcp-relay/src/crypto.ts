@@ -15,7 +15,7 @@ export interface EncryptedSnapshotEnvelope {
 
 export function deriveAes256Key(secret: string) {
   return createHash('sha256')
-    .update('famfin-relay-snapshot-v1:')
+    .update('tuck-relay-snapshot-v1:')
     .update(secret)
     .digest()
 }

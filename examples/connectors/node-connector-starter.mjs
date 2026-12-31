@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Minimal external connector starter for Tuck (famfin.batch/v1).
+ * Minimal external connector starter for Tuck (tuck.batch/v1).
  *
  * Usage:
  *   node examples/connectors/node-connector-starter.mjs > /tmp/sample-batch.json
@@ -29,7 +29,7 @@ const sourceRows = [
 ]
 
 const batch = {
-  schema: 'famfin.batch/v1',
+  schema: 'tuck.batch/v1',
   kind: 'bank/v1',
   payload: {
     batchId: `starter-demo-${nowIso.slice(0, 10)}`,

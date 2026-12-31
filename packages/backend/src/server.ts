@@ -73,7 +73,7 @@ export interface EndpointContext {
   readonly runAction: RunActionFn
 }
 
-const ON_COMMIT = Symbol('famfin.onCommit')
+const ON_COMMIT = Symbol('tuck.onCommit')
 
 export interface BackendContext extends EndpointContext {
   readonly [ON_COMMIT]: (listener: CommitListener) => () => void

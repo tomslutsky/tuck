@@ -6,10 +6,10 @@ describe('resolveUnpackedElectronAsset', () => {
     expect(
       resolveUnpackedElectronAsset(
         '/repo/apps/desktop/dist/electron',
-        'famfin-mcp.mjs',
+        'tuck-mcp.mjs',
         false,
       ),
-    ).toBe('/repo/apps/desktop/dist/electron/famfin-mcp.mjs')
+    ).toBe('/repo/apps/desktop/dist/electron/tuck-mcp.mjs')
 
     expect(
       resolveUnpackedElectronAsset(
@@ -23,32 +23,32 @@ describe('resolveUnpackedElectronAsset', () => {
   it('rewrites app.asar to app.asar.unpacked when packaged', () => {
     expect(
       resolveUnpackedElectronAsset(
-        '/Applications/FamFin.app/Contents/Resources/app.asar/dist/electron',
-        'famfin-mcp.mjs',
+        '/Applications/Tuck.app/Contents/Resources/app.asar/dist/electron',
+        'tuck-mcp.mjs',
         true,
       ),
     ).toBe(
-      '/Applications/FamFin.app/Contents/Resources/app.asar.unpacked/dist/electron/famfin-mcp.mjs',
+      '/Applications/Tuck.app/Contents/Resources/app.asar.unpacked/dist/electron/tuck-mcp.mjs',
     )
 
     expect(
       resolveUnpackedElectronAsset(
-        '/Applications/FamFin.app/Contents/Resources/app.asar/dist/electron',
+        '/Applications/Tuck.app/Contents/Resources/app.asar/dist/electron',
         'drizzle',
         true,
       ),
     ).toBe(
-      '/Applications/FamFin.app/Contents/Resources/app.asar.unpacked/dist/electron/drizzle',
+      '/Applications/Tuck.app/Contents/Resources/app.asar.unpacked/dist/electron/drizzle',
     )
   })
 
   it('leaves non-asar packaged directories untouched', () => {
     expect(
       resolveUnpackedElectronAsset(
-        '/Applications/FamFin.app/Contents/Resources/app/dist/electron',
+        '/Applications/Tuck.app/Contents/Resources/app/dist/electron',
         'drizzle',
         true,
       ),
-    ).toBe('/Applications/FamFin.app/Contents/Resources/app/dist/electron/drizzle')
+    ).toBe('/Applications/Tuck.app/Contents/Resources/app/dist/electron/drizzle')
   })
 })

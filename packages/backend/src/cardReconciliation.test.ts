@@ -4,7 +4,7 @@ import {
   getCardSettlementDiscrepancies,
   matchBankCardSettlement,
 } from './index.ts'
-import type { RawIngestionPayload } from '@famfin/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
 
 describe('Credit card settlement discrepancy detection', () => {

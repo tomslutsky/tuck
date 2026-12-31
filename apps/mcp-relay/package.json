@@ -1,5 +1,5 @@
 {
-  "name": "@famfin/mcp-relay",
+  "name": "@tuck/mcp-relay",
   "private": true,
   "type": "module",
   "exports": {
@@ -17,8 +17,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@famfin/mcp": "*",
-    "@famfin/shared": "*",
+    "@tuck/mcp": "*",
+    "@tuck/shared": "*",
     "@hono/node-server": "^2.2.0",
     "@modelcontextprotocol/sdk": "^1.27.1",
     "hono": "^4.13.28",

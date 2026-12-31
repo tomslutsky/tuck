@@ -8,7 +8,7 @@ import {
   createLocalBackend,
   parseXlsxTable,
 } from './index.ts'
-import type { FamfinBatch } from '@famfin/shared'
+import type { TuckBatch } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
 
 /** Builds a minimal uncompressed ZIP archive (store method 0) for XLSX tests. */
@@ -62,7 +62,7 @@ function buildStoredZip(files: Record<string, string>) {
   return Buffer.concat([...localChunks, centralDir, eocd])
 }
 
-describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extraction', () => {
+describe('tuck.batch/v1 ingestion, relaxed provider slugs, and XLSX table extraction', () => {
   const openBackends: Array<LocalBackend> = []
   const tempDirs: Array<string> = []
 
@@ -76,9 +76,9 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
   })
 
   function setup() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-batch-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-batch-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const backend = createLocalBackend({
       dbPath,
       migrationsFolder: DEFAULT_MIGRATIONS_FOLDER,
@@ -92,8 +92,8 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
   it('ingests bank/v1 with custom slug revolut and movement dedup strategy', async () => {
     const { caller } = setup()
 
-    const bankBatch: FamfinBatch = {
-      schema: 'famfin.batch/v1',
+    const bankBatch: TuckBatch = {
+      schema: 'tuck.batch/v1',
       kind: 'bank/v1',
       payload: {
         batchId: 'revolut-batch-001',
@@ -175,8 +175,8 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
     const { caller } = setup()
 
     // 1. brokerage/v1
-    const brokerageBatch: FamfinBatch = {
-      schema: 'famfin.batch/v1',
+    const brokerageBatch: TuckBatch = {
+      schema: 'tuck.batch/v1',
       kind: 'brokerage/v1',
       payload: {
         provider: 'meitav',
@@ -240,8 +240,8 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
     expect(brokerageReceipt.inserted).toBeGreaterThanOrEqual(1)
 
     // 2. equity/v1
-    const equityBatch: FamfinBatch = {
-      schema: 'famfin.batch/v1',
+    const equityBatch: TuckBatch = {
+      schema: 'tuck.batch/v1',
       kind: 'equity/v1',
       payload: {
         provider: 'carta',
@@ -288,8 +288,8 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
     expect(equityReceipt.inserted).toBeGreaterThanOrEqual(2)
 
     // 3. pension/v1
-    const pensionBatch: FamfinBatch = {
-      schema: 'famfin.batch/v1',
+    const pensionBatch: TuckBatch = {
+      schema: 'tuck.batch/v1',
       kind: 'pension/v1',
       payload: {
         provider: 'altshuler',
@@ -335,8 +335,8 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
     expect(pensionOverview.accounts[0].balance).toBe(145000)
 
     // 4. market/v1
-    const marketBatch: FamfinBatch = {
-      schema: 'famfin.batch/v1',
+    const marketBatch: TuckBatch = {
+      schema: 'tuck.batch/v1',
       kind: 'market/v1',
       payload: {
         provider: 'manual-market',
@@ -369,12 +369,12 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
     })
   })
 
-  it('returns the famfin.batch/v1 JSON Schema via sync.getBatchJsonSchema', async () => {
+  it('returns the tuck.batch/v1 JSON Schema via sync.getBatchJsonSchema', async () => {
     const { caller } = setup()
     const schema = await caller.sync.getBatchJsonSchema()
     expect(schema).toBeTruthy()
     expect(typeof schema).toBe('object')
-    expect(JSON.stringify(schema)).toContain('famfin.batch/v1')
+    expect(JSON.stringify(schema)).toContain('tuck.batch/v1')
     expect(JSON.stringify(schema)).toContain('bank/v1')
     expect(JSON.stringify(schema)).toContain('market/v1')
   })
@@ -432,7 +432,7 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
     const { caller } = setup()
 
     await caller.sync.ingestBatch({
-      schema: 'famfin.batch/v1',
+      schema: 'tuck.batch/v1',
       kind: 'bank/v1',
       payload: {
         batchId: 'custom-bank-001',
@@ -462,7 +462,7 @@ describe('famfin.batch/v1 ingestion, relaxed provider slugs, and XLSX table extr
     })
 
     await caller.sync.ingestBatch({
-      schema: 'famfin.batch/v1',
+      schema: 'tuck.batch/v1',
       kind: 'bank/v1',
       payload: {
         batchId: 'custom-card-001',

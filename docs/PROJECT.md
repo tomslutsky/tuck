@@ -1,4 +1,4 @@
-# Tuck (FamFin) · Project status
+# Tuck (Tuck) · Project status
 
 **30 December 2026 · Tuck `v0.2.0` · Local-first Electron architecture (SQLite + Drizzle + stateless query/mutation/action backend + tRPC IPC)**
 
@@ -6,7 +6,7 @@
 
 ## Where we are
 
-FamFin is a standalone, local-first Electron desktop application (`apps/desktop`) backed by an Electron-independent TypeScript backend (`packages/backend`) using native SQLite (`better-sqlite3`), Drizzle ORM with programmatic migrations, integer minor units for monetary amounts, content-addressed local blob storage, macOS Keychain secret storage, stateless `defineQuery` / `defineMutation` / `defineAction` primitives composed by tRPC v11 orchestrator endpoints over sandboxed Electron IPC, and a single global DB revision stream invalidating TanStack Query. All financial data, bank credentials, IBKR Flex tokens, and browser sessions stay strictly on the user's computer.
+Tuck is a standalone, local-first Electron desktop application (`apps/desktop`) backed by an Electron-independent TypeScript backend (`packages/backend`) using native SQLite (`better-sqlite3`), Drizzle ORM with programmatic migrations, integer minor units for monetary amounts, content-addressed local blob storage, macOS Keychain secret storage, stateless `defineQuery` / `defineMutation` / `defineAction` primitives composed by tRPC v11 orchestrator endpoints over sandboxed Electron IPC, and a single global DB revision stream invalidating TanStack Query. All financial data, bank credentials, IBKR Flex tokens, and browser sessions stay strictly on the user's computer.
 
 **Working direction** — [A financial workspace with help in context](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The household can work directly or through conversation. The assistant notices consequential changes and brings them into the relevant comparison. The default opening screen is provisional.
 
@@ -24,8 +24,8 @@ FamFin is a standalone, local-first Electron desktop application (`apps/desktop`
 | Six months off work | Coordinator | [Worked example](ux/TIME_OFF.md) | Verify the limiting date and the minimum recurring income. |
 | Model and architecture | Coordinator | [Options compared](ARCHITECTURE_OPTIONS.md) | Preserve original conclusions, explain corrections and constrain the audience of every result. |
 | Evidence removal | Tom and coordinator | Open | Clarify how removing a source affects derived facts and saved work. |
-| Connector extensibility | Coordinator | Implemented ([Roadmap](ROADMAP.md#connector-extensibility-planned-no-managed-plugin-host)) | Versioned `famfin.batch/v1` contracts (`bank/v1`..`market/v1`), JSON Schema export, `sync.ingestBatch`, `famfin ingest` / `famfin schema` CLI, and desktop `famfin-batch.json` + CSV/Excel preset mapper UI. |
-| Agent & MCP integration | Tom and coordinator | Phase 1 + Human-Confirmed Actions + Phase 2 Relay implemented ([D20](DECISIONS.md#d20--embedded-local-agent-assistant-over-a-shared-read-only-mcp-tool-layer), [D21](DECISIONS.md#d21--human-confirmed-agent-actions-famfinproposalv1-over-read-only-mcp)) | Read-only `packages/mcp` server (10 read tools + 7 `propose_*` tools), **Codex** + **Claude Code** local drivers, inline Confirmation Cards with atomic Execute & Undo, plus Phase 2 `apps/mcp-relay` (Hono + OAuth 2.1 PKCE + `famfin.snapshot/v1`) and desktop Keychain-backed Snapshot Publisher in `/settings`. |
+| Connector extensibility | Coordinator | Implemented ([Roadmap](ROADMAP.md#connector-extensibility-planned-no-managed-plugin-host)) | Versioned `tuck.batch/v1` contracts (`bank/v1`..`market/v1`), JSON Schema export, `sync.ingestBatch`, `tuck ingest` / `tuck schema` CLI, and desktop `tuck-batch.json` + CSV/Excel preset mapper UI. |
+| Agent & MCP integration | Tom and coordinator | Phase 1 + Human-Confirmed Actions + Phase 2 Relay implemented ([D20](DECISIONS.md#d20--embedded-local-agent-assistant-over-a-shared-read-only-mcp-tool-layer), [D21](DECISIONS.md#d21--human-confirmed-agent-actions-tuckproposalv1-over-read-only-mcp)) | Read-only `packages/mcp` server (10 read tools + 7 `propose_*` tools), **Codex** + **Claude Code** local drivers, inline Confirmation Cards with atomic Execute & Undo, plus Phase 2 `apps/mcp-relay` (Hono + OAuth 2.1 PKCE + `tuck.snapshot/v1`) and desktop Keychain-backed Snapshot Publisher in `/settings`. |
 | Scenarios & tax-aware wealth | Tom and coordinator | Implemented (`c17bbf9`, `f6369dc`) | Net-of-tax wealth estimates (`wealthTax.ts`), saved Baseline-vs-Trial scenarios (`projections.ts`, `ScenariosView.tsx`), and MCP scenario comparison tools. |
 | Return-visit diff (`מה השתנה?`) | Coordinator | Implemented | `visit_snapshots` baseline table, deterministic noise-filtered diff engine (`visitDiff.ts`), and calm dismissible heads-up strip on Overview. |
 | Friend-ready, Tuck rebrand & macOS OTA | Coordinator | Shipped (`v0.2.0`) | Rebranded UI to **Tuck**, unsigned macOS `arm64` `.dmg` + 1-click SHA-256-verified in-app OTA updater (`scripts/release-mac.mjs`), first-class multi-login `provider_connections` (migration `0011`), bank-vs-card Setup Health Check dialog, Subscriptions & Fixed Bills (`/recurring`) with SQLite overrides (migration `0012`) & cancel helper, Category Budget pace alerts on Overview & `/cashflow`, Smart Monthly Review dialog, and Cloudflare Workers mobile MCP relay. |
@@ -34,7 +34,7 @@ Earlier work includes the [two opening experiences](ux/BRIEF.md), [ways to begin
 
 ## How coordination works
 
-[FamFin · Project coordinator](t3-thread://v2/3beb2fd9-e7e1-4715-97fb-21d91741fb7b/6532046e-4c1b-4219-aade-471f4108d6f9) is the single place for direction, decisions and consolidated progress. Tom can give feedback here without briefing specialists or tracking their conversations.
+[Tuck · Project coordinator](t3-thread://v2/3beb2fd9-e7e1-4715-97fb-21d91741fb7b/6532046e-4c1b-4219-aade-471f4108d6f9) is the single place for direction, decisions and consolidated progress. Tom can give feedback here without briefing specialists or tracking their conversations.
 
 - **Tom** decides consequential questions about product direction, family priorities, privacy, scope and irreversible trade-offs. The coordinator presents a recommendation, the strongest alternative and the consequence of each.
 - **The coordinator** handles routine, reversible choices, assigns bounded work, reconciles conflicting proposals and checks the result against the PRD. A useful assignment names the question, evidence, constraints, deliverable, owner and acceptance test.

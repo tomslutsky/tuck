@@ -67,7 +67,7 @@ describe('codex app-server notification mapping', () => {
           item: {
             id: 'call-1',
             type: 'mcpToolCall',
-            server: 'famfin',
+            server: 'tuck',
             tool: 'get_monthly_cashflow',
             arguments: { month: '2026-11' },
             status: 'inProgress',
@@ -146,7 +146,7 @@ describe('codex app-server notification mapping', () => {
       patch: { oneOff: true },
     }))
     const proposalPayload = {
-      kind: 'famfin.proposal/v1',
+      kind: 'tuck.proposal/v1',
       action: 'batch_update_transactions',
       proposalId: 'prop-codex-large',
       reason: 'סימון הוצאות יפן כחד-פעמיות',
@@ -167,7 +167,7 @@ describe('codex app-server notification mapping', () => {
         item: {
           id: 'call-prop',
           type: 'mcpToolCall',
-          server: 'famfin',
+          server: 'tuck',
           tool: 'propose_transaction_updates',
           status: 'completed',
           result: { content: [{ type: 'text', text: rawText }] },
@@ -189,12 +189,12 @@ describe('codex app-server notification mapping', () => {
     }
   })
 
-  it('creates an isolated CODEX_HOME with only auth.json and read-only famfin MCP config, and cleans it up', () => {
+  it('creates an isolated CODEX_HOME with only auth.json and read-only tuck MCP config, and cleans it up', () => {
     const fakeUserCodex = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'famfin-fake-codex-src-'),
+      path.join(os.tmpdir(), 'tuck-fake-codex-src-'),
     )
     const tmpBase = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'famfin-codex-isolated-base-'),
+      path.join(os.tmpdir(), 'tuck-codex-isolated-base-'),
     )
     try {
       fs.writeFileSync(
@@ -207,8 +207,8 @@ describe('codex app-server notification mapping', () => {
       )
 
       const isolated = createIsolatedCodexHome({
-        dbPath: '/tmp/famfin.db',
-        mcpEntrypoint: '/app/famfin-mcp.mjs',
+        dbPath: '/tmp/tuck.db',
+        mcpEntrypoint: '/app/tuck-mcp.mjs',
         useElectronAsNode: true,
         execPath: '/app/Electron',
         sourceCodexHome: fakeUserCodex,
@@ -225,7 +225,7 @@ describe('codex app-server notification mapping', () => {
       const toml = fs.readFileSync(isolated.configPath, 'utf8')
       expect(toml).toContain('approval_policy = "never"')
       expect(toml).toContain('sandbox_mode = "read-only"')
-      expect(toml).toContain('[mcp_servers.famfin]')
+      expect(toml).toContain('[mcp_servers.tuck]')
       expect(toml).toContain('command = "/app/Electron"')
       expect(toml).toContain('ELECTRON_RUN_AS_NODE = "1"')
       expect(toml).not.toContain('--allow-scenario-writes')

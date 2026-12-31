@@ -10,10 +10,10 @@ import type {
 } from 'electron'
 
 export const TRPC_IPC_CHANNELS = {
-  request: 'famfin:trpc:request',
-  subscribe: 'famfin:trpc:subscribe',
-  unsubscribe: 'famfin:trpc:unsubscribe',
-  subscriptionEvent: 'famfin:trpc:sub-event',
+  request: 'tuck:trpc:request',
+  subscribe: 'tuck:trpc:subscribe',
+  unsubscribe: 'tuck:trpc:unsubscribe',
+  subscriptionEvent: 'tuck:trpc:sub-event',
 } as const
 
 export interface TrpcRequestPayload {

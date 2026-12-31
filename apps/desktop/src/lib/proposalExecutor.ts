@@ -4,7 +4,7 @@ import type {
   ProposalResolution,
   RawIngestionProvider,
   RunDataSyncProposal,
-} from '@famfin/shared'
+} from '@tuck/shared'
 
 export type SyncItemRunState = 'idle' | 'running' | 'done' | 'error'
 
@@ -91,7 +91,7 @@ async function runDataSyncTargets(
   }
 
   if (bankTargets.length > 0) {
-    const bridge = window.famfin
+    const bridge = window.tuck
     if (!bridge) {
       for (const target of bankTargets) {
         onSyncItemState?.(target.targetId, 'error', 'גשר הסנכרון אינו זמין')

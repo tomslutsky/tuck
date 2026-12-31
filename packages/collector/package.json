@@ -1,5 +1,5 @@
 {
-  "name": "@famfin/collector",
+  "name": "@tuck/collector",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@famfin/shared": "*",
+    "@tuck/shared": "*",
     "israeli-bank-scrapers": "^6.13.3",
     "zod": "^4.6.7"
   },

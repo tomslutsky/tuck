@@ -1,4 +1,4 @@
-# How could FamFin preserve a decision as the household changes?
+# How could Tuck preserve a decision as the household changes?
 
 [Domain model](DOMAIN_MODEL.md) · [Roadmap](ROADMAP.md) · [Requirements for revisiting decisions](PRD.md#fr-14--return-to-an-open-question-or-a-past-decision)
 
@@ -43,7 +43,7 @@ The history strategy makes the largest difference in May. Neither strategy can i
 
 ## A second choice independent of history
 
-How should a changed fact lead FamFin back to affected comparisons?
+How should a changed fact lead Tuck back to affected comparisons?
 
 - **Recalculate relevant open comparisons from their full inputs.** Check a new assessment against the saved one and show consequential differences. This gives a useful reference result. It may repeat substantial work, and the family's old assumptions must remain inspectable.
 - **Track dependencies and update affected results selectively.** Link inputs to affected calculations and explanations. This can narrow the work and clarify causes. A missing link can leave a stale conclusion. A newly arrived card record must affect a forecast even if that record did not exist when the forecast was saved.

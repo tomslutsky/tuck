@@ -5,7 +5,7 @@ import {
   ingestSchwabCollection,
   uploadInvestmentExport,
 } from './index.ts'
-import type { SchwabCollectionFile } from '@famfin/shared'
+import type { SchwabCollectionFile } from '@tuck/shared'
 
 const schedule = (dates: Array<string>) => ({
   kind: 'vesting' as const,

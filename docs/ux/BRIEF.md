@@ -32,13 +32,13 @@ The coordinator checked the arithmetic and paths in both text drafts. In the dec
 
 ## Decision to make
 
-When someone opens FamFin a few weeks after comparing apartments, what should they see first? How should they move between the household picture, a saved decision and a conversation without losing track of which figures they are using?
+When someone opens Tuck a few weeks after comparing apartments, what should they see first? How should they move between the household picture, a saved decision and a conversation without losing track of which figures they are using?
 
 Explore two distinct starting points under the same conditions. Use short, linked Markdown walkthroughs with Hebrew household text. These are paper prototypes with predefined choices. No software, technology decisions or real household records are needed. Keep design rationale separate from what the family reads.
 
 ## Exercise
 
-1. Open FamFin without writing anything. Check what cash is spoken for and which earlier decision deserves attention.
+1. Open Tuck without writing anything. Check what cash is spoken for and which earlier decision deserves attention.
 2. Reopen the apartment comparison. Inspect a proposed salary correction and decide whether to use it. Make it possible to keep the original figures visible.
 3. Compare another listing. Change a term directly. Ask why the answer moved, then return to that exact alternative.
 4. Review the trade-off with a partner without exposing the payslip, private notes or chat. Leave the decision open.

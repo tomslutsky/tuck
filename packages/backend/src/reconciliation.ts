@@ -5,7 +5,7 @@ import {
   normalizeMerchantKey,
   rawIngestionPayloadSchema,
   resolveDedupStrategy,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { and, eq, gte, lt } from 'drizzle-orm'
 import { canonicalSerialize, sha256HexSync } from './blobStore.ts'
 import { toMinorUnits, toOptionalMinorUnits } from './money.ts'
@@ -23,7 +23,7 @@ import type {
   RawIngestionDedupStrategy,
   RawIngestionPayload,
   RawIngestionProvider,
-} from '@famfin/shared'
+} from '@tuck/shared'
 
 export const RECONCILER_VERSION = 3
 

@@ -4,7 +4,7 @@ import {
   classifyTransactionHeuristic,
   normalizeMerchantKey,
   normalizeProviderCurrency,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
 import { and, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm'
 import { toIsraelDateKey } from './cashflow.ts'
@@ -25,7 +25,7 @@ import type {
   NormalizedAccountKind,
   RawIngestionProvider,
   TransactionHouseholdOverlaySnapshot,
-} from '@famfin/shared'
+} from '@tuck/shared'
 import type { SQL } from 'drizzle-orm'
 
 export interface AccountSummaryDto {

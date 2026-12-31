@@ -1,5 +1,5 @@
-import { ingestionSchema } from '@famfin/shared'
-import type { RawIngestionPayload } from '@famfin/shared'
+import { ingestionSchema } from '@tuck/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { CompanyTypes, ScraperScrapingResult } from 'israeli-bank-scrapers'
 
 export type { RawIngestionPayload }

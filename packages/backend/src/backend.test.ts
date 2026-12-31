@@ -15,12 +15,12 @@ import {
   defineMutation,
   defineQuery,
   endpoint,
-  resolveFamFinDataDir,
-  resolveFamFinDbPath,
+  resolveTuckDataDir,
+  resolveTuckDbPath,
   router,
 } from './index.ts'
 import { categoryRules } from './schema.ts'
-import type { RawIngestionPayload } from '@famfin/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
 
 function makeBankPayload(
@@ -98,7 +98,7 @@ const SAMPLE_IBKR_XML = `
 </FlexQueryResponse>
 `
 
-describe('Local-first FamFin Backend', () => {
+describe('Local-first Tuck Backend', () => {
   const openBackends: Array<LocalBackend> = []
   const tempDirs: Array<string> = []
 
@@ -115,9 +115,9 @@ describe('Local-first FamFin Backend', () => {
     secretStore?: InMemoryBackendSecretStore
     fetchFn?: typeof fetch
   } = {}) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-backend-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-backend-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const secretStore = options.secretStore ?? new InMemoryBackendSecretStore()
     const backend = createLocalBackend({
       dbPath,
@@ -1285,9 +1285,9 @@ describe('Local-first FamFin Backend', () => {
   })
 
   it('creates a consistent pre-migration SQLite backup only when pending migrations exist and retains at most 5 backups', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-backup-test-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-backup-test-'))
     tempDirs.push(dir)
-    const dbPath = path.join(dir, 'famfin.db')
+    const dbPath = path.join(dir, 'tuck.db')
     const migrationsDir = path.join(dir, 'migrations')
     const metaDir = path.join(migrationsDir, 'meta')
     fs.mkdirSync(metaDir, { recursive: true })
@@ -1324,7 +1324,7 @@ describe('Local-first FamFin Backend', () => {
         .readdirSync(dir)
         .filter(
           (name) =>
-            name.startsWith('famfin.db.pre-migration-') && name.endsWith('.bak'),
+            name.startsWith('tuck.db.pre-migration-') && name.endsWith('.bak'),
         )
         .sort()
 
@@ -1401,56 +1401,45 @@ describe('Local-first FamFin Backend', () => {
     expect(finalBackups).not.toContain(backupsAfterM1[0])
   })
 
-  it('unifies FamFin data directory resolution with safe fallback to legacy @famfin/desktop', () => {
+  it('resolves canonical Tuck data directory and DB path across platforms', () => {
     const homeDir = '/Users/demo'
-    const canonicalDir = path.join(
-      homeDir,
-      'Library',
-      'Application Support',
-      'FamFin',
+
+    expect(
+      resolveTuckDataDir({
+        platform: 'darwin',
+        homeDir,
+      }),
+    ).toBe(path.join(homeDir, 'Library', 'Application Support', 'Tuck'))
+
+    expect(
+      resolveTuckDbPath({
+        platform: 'darwin',
+        homeDir,
+      }),
+    ).toBe(
+      path.join(homeDir, 'Library', 'Application Support', 'Tuck', 'tuck.db'),
     )
-    const legacyDir = path.join(
-      homeDir,
-      'Library',
-      'Application Support',
-      '@famfin',
-      'desktop',
-    )
 
-    // Fresh user: resolves canonical FamFin directory
     expect(
-      resolveFamFinDataDir({
-        platform: 'darwin',
+      resolveTuckDbPath({
+        platform: 'win32',
         homeDir,
-        existsSync: () => false,
+        appDataDir: 'C:\\Users\\demo\\AppData\\Roaming',
       }),
-    ).toBe(canonicalDir)
+    ).toBe(path.join('C:\\Users\\demo\\AppData\\Roaming', 'Tuck', 'tuck.db'))
 
-    // Existing legacy DB without canonical DB: preserves legacy directory
     expect(
-      resolveFamFinDbPath({
-        platform: 'darwin',
+      resolveTuckDbPath({
+        platform: 'linux',
         homeDir,
-        existsSync: (p) => p === path.join(legacyDir, 'famfin.db'),
       }),
-    ).toBe(path.join(legacyDir, 'famfin.db'))
-
-    // Canonical DB exists: always prefers canonical directory even if legacy also exists
-    expect(
-      resolveFamFinDbPath({
-        platform: 'darwin',
-        homeDir,
-        existsSync: (p) =>
-          p === path.join(canonicalDir, 'famfin.db') ||
-          p === path.join(legacyDir, 'famfin.db'),
-      }),
-    ).toBe(path.join(canonicalDir, 'famfin.db'))
+    ).toBe(path.join(homeDir, '.tuck', 'tuck.db'))
   })
 
   it('throws typed TRPCError codes for domain error conditions', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'famfin-trpc-codes-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuck-trpc-codes-'))
     const backend = createLocalBackend({
-      dbPath: path.join(dir, 'famfin.db'),
+      dbPath: path.join(dir, 'tuck.db'),
       migrationsFolder: DEFAULT_MIGRATIONS_FOLDER,
       secretStore: new InMemoryBackendSecretStore(),
     })

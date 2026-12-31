@@ -37,7 +37,7 @@ A card purchase in May and its bank settlement in June also have related records
 
 ## When a statement changes a saved decision
 
-This fictional exercise rewinds May to the day the family learns something new. It tests what FamFin should notice during an ordinary visit. The household has made no decision to move.
+This fictional exercise rewinds May to the day the family learns something new. It tests what Tuck should notice during an ordinary visit. The household has made no decision to move.
 
 ### What was known and when
 

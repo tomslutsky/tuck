@@ -6,7 +6,7 @@ import {
   serializeEarmarkMonthOverridesJson,
 } from './cashflow.ts'
 import { createLocalBackend, getMonthlyCashFlow } from './index.ts'
-import type { RawIngestionPayload } from '@famfin/shared'
+import type { RawIngestionPayload } from '@tuck/shared'
 import type { LocalBackend } from './index.ts'
 
 describe('Monthly Cash Flow engine', () => {
