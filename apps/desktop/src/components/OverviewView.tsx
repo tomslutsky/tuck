@@ -21,6 +21,7 @@ import { Progress } from './ui/progress'
 import { ChartContainer, ChartStyle } from './ui/chart'
 import type { ChartConfig } from './ui/chart'
 import { Skeleton } from './ui/skeleton'
+import { openAssistantWithPrompt } from '~/lib/assistantEvents'
 import {
   formatAccountShort,
   formatCurrency,
@@ -561,35 +562,59 @@ export function OverviewView() {
             </Button>
           </div>
           <div className="flex flex-col gap-1">
-            {visibleVisitChanges.map((change) => (
-              <Link
-                key={change.id}
-                to={change.linkTo}
-                title={change.detailHe}
-                className="group flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-ring"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  {change.severity === 'warning' ? (
-                    <CircleAlert
-                      aria-hidden
-                      className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
-                    />
-                  ) : (
-                    <span
-                      aria-hidden
-                      className="size-1.5 shrink-0 rounded-full bg-primary/60"
-                    />
-                  )}
-                  <span className="truncate font-medium group-hover:underline">
-                    {change.headlineHe}
+            {visibleVisitChanges.map((change) => {
+              const rowClassName =
+                'group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-start text-sm transition-colors hover:bg-muted/60 focus-visible:outline-ring'
+              const rowContent = (
+                <>
+                  <span className="flex min-w-0 items-center gap-2">
+                    {change.severity === 'warning' ? (
+                      <CircleAlert
+                        aria-hidden
+                        className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden
+                        className="size-1.5 shrink-0 rounded-full bg-primary/60"
+                      />
+                    )}
+                    <span className="truncate font-medium group-hover:underline">
+                      {change.headlineHe}
+                    </span>
                   </span>
-                </span>
-                <ChevronLeft
-                  aria-hidden
-                  className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground"
-                />
-              </Link>
-            ))}
+                  <ChevronLeft
+                    aria-hidden
+                    className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground"
+                  />
+                </>
+              )
+
+              if (change.linkTo === '/scenarios') {
+                return (
+                  <button
+                    key={change.id}
+                    type="button"
+                    title={change.detailHe}
+                    className={rowClassName}
+                    onClick={() => openAssistantWithPrompt(change.headlineHe)}
+                  >
+                    {rowContent}
+                  </button>
+                )
+              }
+
+              return (
+                <Link
+                  key={change.id}
+                  to={change.linkTo}
+                  title={change.detailHe}
+                  className={rowClassName}
+                >
+                  {rowContent}
+                </Link>
+              )
+            })}
           </div>
         </section>
       )}

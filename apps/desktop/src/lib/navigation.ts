@@ -1,13 +1,11 @@
 import {
   ArrowLeftRight,
   Award,
-  Calculator,
   CalendarClock,
   Landmark,
   LayoutDashboard,
   RefreshCw,
   Repeat,
-  Scale,
   Settings,
   Shield,
   Tags,
@@ -25,8 +23,6 @@ export interface NavItem {
     | '/investments'
     | '/equity'
     | '/pension'
-    | '/tax'
-    | '/scenarios'
     | '/sources'
     | '/rules'
     | '/settings'
@@ -73,7 +69,7 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
     ],
   },
   {
-    label: 'הון ותכנון',
+    label: 'הון',
     items: [
       {
         to: '/accounts',
@@ -110,29 +106,6 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         label: 'פנסיה וגמל',
         icon: Shield,
         keywords: ['השתלמות', 'מסלקה', 'קופות', 'pension', 'provident'],
-      },
-      {
-        to: '/tax',
-        label: 'מס ושכר',
-        icon: Calculator,
-        keywords: [
-          'מס',
-          'שכר',
-          'תלוש',
-          'נקודות זיכוי',
-          'ברוטו',
-          'נטו',
-          'מס יסף',
-          'tax',
-          'salary',
-          'payslip',
-        ],
-      },
-      {
-        to: '/scenarios',
-        label: 'השוואות',
-        icon: Scale,
-        keywords: ['תרחישים', 'תחזית', 'סימולציה', 'scenarios', 'planning'],
       },
     ],
   },

@@ -16,9 +16,7 @@ import { OverviewView } from '~/components/OverviewView'
 import { PensionView } from '~/components/PensionView'
 import { PortfolioView } from '~/components/PortfolioView'
 import { RecurringView } from '~/components/RecurringView'
-import { ScenariosView } from '~/components/ScenariosView'
 import { SourcesView } from '~/components/SourcesView'
-import { TaxWorkspaceView } from '~/components/TaxWorkspaceView'
 import { WorkspaceShell } from '~/components/WorkspaceShell'
 import { ConnectionPage } from '~/routes/ConnectionPage'
 import { ProviderPage } from '~/routes/ProviderPage'
@@ -169,18 +167,6 @@ const pensionRoute = createRoute({
   component: PensionView,
 })
 
-const taxRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/tax',
-  component: TaxWorkspaceView,
-})
-
-const scenariosRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/scenarios',
-  component: ScenariosView,
-})
-
 const sourcesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sources',
@@ -228,8 +214,6 @@ const routeTree = rootRoute.addChildren([
   investmentsRoute,
   equityRoute,
   pensionRoute,
-  taxRoute,
-  scenariosRoute,
   sourcesRoute,
   providerRoute,
   connectionRoute,
