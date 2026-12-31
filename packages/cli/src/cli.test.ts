@@ -1,4 +1,5 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createLocalBackend } from '@famfin/backend'
@@ -184,39 +185,53 @@ describe('CLI local-first commands', () => {
     }
   })
 
-  it('validates all example connector batch & preset JSONs via `validate` command', async () => {
+  it('dynamically validates all example connector JSONs and runs node-connector-starter.mjs', async () => {
     const repoRoot = path.resolve(import.meta.dirname, '../../..')
-    const exampleFiles = [
-      {
-        file: 'examples/connectors/bank-batch.example.json',
-        expected: { valid: true, schema: 'famfin.batch/v1', kind: 'bank/v1' },
-      },
-      {
-        file: 'examples/connectors/market-batch.example.json',
-        expected: { valid: true, schema: 'famfin.batch/v1', kind: 'market/v1' },
-      },
-      {
-        file: 'examples/connectors/csv-preset.example.json',
-        expected: {
-          valid: true,
-          schema: 'famfin.preset/v1',
-          target: 'bank/v1',
-          provider: 'example-bank',
-          name: 'Example Bank CSV Export',
-        },
-      },
-    ]
+    const examplesDir = path.join(repoRoot, 'examples/connectors')
+    const jsonFiles = (await readdir(examplesDir))
+      .filter((name) => name.endsWith('.json'))
+      .sort()
 
-    for (const { file, expected } of exampleFiles) {
+    expect(jsonFiles.length).toBeGreaterThanOrEqual(4)
+
+    for (const fileName of jsonFiles) {
       const out: Array<string> = []
       const err: Array<string> = []
-      const exit = await runCli(['validate', path.join(repoRoot, file)], {
+      const exit = await runCli(['validate', path.join(examplesDir, fileName)], {
+        stdout: (line) => out.push(line),
+        stderr: (line) => err.push(line),
+      })
+      expect(err, `Validation failed for ${fileName}`).toEqual([])
+      expect(exit, `Non-zero exit for ${fileName}`).toBe(0)
+      const parsed = JSON.parse(out[0]!) as { valid?: boolean }
+      expect(parsed.valid).toBe(true)
+    }
+
+    // Smoke-test node-connector-starter.mjs output against `validate`
+    const starterJson = execFileSync(
+      process.execPath,
+      [path.join(examplesDir, 'node-connector-starter.mjs')],
+      { encoding: 'utf8' },
+    )
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'famfin-starter-test-'))
+    try {
+      const starterPath = path.join(tmpDir, 'starter-batch.json')
+      await writeFile(starterPath, starterJson, 'utf8')
+      const out: Array<string> = []
+      const err: Array<string> = []
+      const exit = await runCli(['validate', starterPath], {
         stdout: (line) => out.push(line),
         stderr: (line) => err.push(line),
       })
       expect(err).toEqual([])
       expect(exit).toBe(0)
-      expect(JSON.parse(out[0]!)).toEqual(expected)
+      expect(JSON.parse(out[0]!)).toEqual({
+        valid: true,
+        schema: 'famfin.batch/v1',
+        kind: 'bank/v1',
+      })
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true })
     }
   })
 })

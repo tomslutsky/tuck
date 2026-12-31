@@ -1,0 +1,61 @@
+{
+  "schema": "famfin.batch/v1",
+  "kind": "brokerage/v1",
+  "payload": {
+    "provider": "example-broker",
+    "coverageStart": "2026-12-01",
+    "coverageEnd": "2026-12-31",
+    "fxRates": [
+      {
+        "fromCurrency": "USD",
+        "toCurrency": "ILS",
+        "rate": 3.65,
+        "reportDate": "2026-12-31"
+      }
+    ],
+    "accounts": [
+      {
+        "accountNumber": "BRK-0001",
+        "baseCurrency": "USD",
+        "navInBase": 28450,
+        "navDate": "2026-12-31",
+        "cashBalances": [
+          {
+            "currency": "USD",
+            "endingCash": 1450,
+            "settledCash": 1450,
+            "asOfDate": "2026-12-31"
+          }
+        ],
+        "positions": [
+          {
+            "symbol": "VOO",
+            "assetCategory": "STK",
+            "description": "Vanguard S&P 500 ETF",
+            "currency": "USD",
+            "quantity": 50,
+            "markPrice": 540,
+            "marketValue": 27000,
+            "costBasis": 22500,
+            "unrealizedPnl": 4500,
+            "asOfDate": "2026-12-31"
+          }
+        ],
+        "activities": [
+          {
+            "externalId": "brk-act-1001",
+            "activityType": "buy",
+            "date": "2026-12-10",
+            "symbol": "VOO",
+            "quantity": 5,
+            "price": 540,
+            "amount": -2700,
+            "currency": "USD",
+            "fee": -1.5,
+            "description": "Buy 5 VOO @ $540.00"
+          }
+        ]
+      }
+    ]
+  }
+}
