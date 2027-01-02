@@ -185,6 +185,7 @@ describe('checkGitHubReleaseUpdate', () => {
       currentVersion: '0.1.0',
       fetchFn: fetchAnyDmg,
       now: fixedNow,
+      platform: 'darwin',
     })
     expect(withDmg.downloadUrl).toBe(
       'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-universal.dmg',

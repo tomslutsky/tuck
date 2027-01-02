@@ -44,7 +44,9 @@ describe('Persistent browser profile session management', () => {
 
     const dirStat = await stat(createdDir)
     expect(dirStat.isDirectory()).toBe(true)
-    expect(dirStat.mode & 0o777).toBe(0o700)
+    if (process.platform !== 'win32') {
+      expect(dirStat.mode & 0o777).toBe(0o700)
+    }
 
     const after = await getBrowserSessionStatus('hapoalim', tempBaseDir)
     expect(after.exists).toBe(true)

@@ -970,8 +970,10 @@ describe('@tuck/mcp-relay', () => {
     const loaded = await store.get()
     expect(loaded).toEqual(snapshot)
 
-    const stat = fs.statSync(store.filePath)
-    expect(stat.mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') {
+      const stat = fs.statSync(store.filePath)
+      expect(stat.mode & 0o777).toBe(0o600)
+    }
   })
 
   it('encrypts snapshots at rest with AES-256-GCM when encryptionSecret is provided', async () => {
@@ -991,8 +993,10 @@ describe('@tuck/mcp-relay', () => {
 
     // Legacy plaintext file removed; encrypted file has 0600 permissions
     expect(fs.existsSync(legacyPath)).toBe(false)
-    const stat = fs.statSync(store.filePath)
-    expect(stat.mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') {
+      const stat = fs.statSync(store.filePath)
+      expect(stat.mode & 0o777).toBe(0o600)
+    }
 
     // Raw file on disk does not contain plaintext snapshot fields
     const rawOnDisk = fs.readFileSync(store.filePath, 'utf8')
