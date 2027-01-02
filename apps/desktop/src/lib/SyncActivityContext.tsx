@@ -82,6 +82,8 @@ interface SyncActivityContextValue {
   active: ActiveSync | null
   outcome: SyncOutcome | null
   isRunning: boolean
+  isBannerSuppressed: boolean
+  suppressGlobalBanner: () => () => void
   triggerSync: (options: TriggerSyncOptions) => void
   dismissOutcome: () => void
   clearLogs: () => void
@@ -96,6 +98,7 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const [logs, setLogs] = useState<Array<ActivityLogEntry>>([])
   const [active, setActive] = useState<ActiveSync | null>(null)
   const [outcome, setOutcome] = useState<SyncOutcome | null>(null)
+  const [suppressCount, setSuppressCount] = useState(0)
   const [manualLoginMap, setManualLoginMap] = useState<
     Partial<Record<RawIngestionProvider, boolean>>
   >(() => loadManualLoginMap())
@@ -232,6 +235,12 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
 
   const dismissOutcome = useCallback(() => setOutcome(null), [])
   const clearLogs = useCallback(() => setLogs([]), [])
+  const suppressGlobalBanner = useCallback(() => {
+    setSuppressCount((count) => count + 1)
+    return () => {
+      setSuppressCount((count) => Math.max(0, count - 1))
+    }
+  }, [])
 
   const value = useMemo<SyncActivityContextValue>(
     () => ({
@@ -239,6 +248,8 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
       active,
       outcome,
       isRunning: isPending,
+      isBannerSuppressed: suppressCount > 0,
+      suppressGlobalBanner,
       triggerSync,
       dismissOutcome,
       clearLogs,
@@ -254,6 +265,8 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
       logs,
       outcome,
       setManualLogin,
+      suppressCount,
+      suppressGlobalBanner,
       triggerSync,
     ],
   )

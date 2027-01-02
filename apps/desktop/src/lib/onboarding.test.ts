@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   PRIMARY_BANK_IDS,
+  computeOnboardingHeadlineInsight,
   extractCardOnboardingSuggestions,
+  formatCardDetectionWindow,
+  getCredentialVaultText,
   selectOrderedProviders,
 } from './onboarding.ts'
-import type { CardSettlementDiscrepanciesDto } from '@tuck/backend'
+import type {
+  CardSettlementDiscrepanciesDto,
+  MonthlyCashFlowDto,
+  RecurringChargesResultDto,
+} from '@tuck/backend'
 import type { ProviderDescriptor, RawIngestionProvider } from '@tuck/collector'
 
 function makeProvider(id: RawIngestionProvider, name: string): ProviderDescriptor {
@@ -107,5 +114,109 @@ describe('onboarding helpers', () => {
       'isracard',
       'amex',
     ])
+  })
+
+  it('returns OS-aware credential vault copy for macOS, Windows, and fallback', () => {
+    expect(getCredentialVaultText('darwin')).toBe(
+      'הסיסמה נשמרת בכספת המוצפנת של המק (macOS Keychain)',
+    )
+    expect(getCredentialVaultText('win32')).toBe(
+      'הסיסמה נשמרת בכספת המוצפנת של Windows (Credential Manager)',
+    )
+    expect(getCredentialVaultText('linux')).toBe(
+      'הסיסמה נשמרת מוצפנת מקומית במחשב שלך',
+    )
+  })
+
+  it('formats card detection window copy cleanly', () => {
+    expect(formatCardDetectionWindow('60 ימים אחרונים')).toBe(
+      'ב-60 הימים האחרונים',
+    )
+    expect(formatCardDetectionWindow(undefined)).toBe('ב-60 הימים האחרונים')
+    expect(formatCardDetectionWindow('דצמבר 2026')).toBe('ב־דצמבר 2026')
+  })
+
+  it('computes Step 3 headline insight in priority order with honest empty fallback', () => {
+    expect(
+      computeOnboardingHeadlineInsight({
+        accountCount: 0,
+      }),
+    ).toEqual({ kind: 'empty' })
+
+    const recurring = {
+      summary: {
+        activeCount: 2,
+        subscriptionCount: 2,
+        fixedBillCount: 0,
+        monthlyTotalIls: 250,
+        subscriptionsMonthlyIls: 250,
+        fixedBillsMonthlyIls: 0,
+        annualTotalIls: 3000,
+        priceIncreaseCount: 0,
+        dismissedCount: 0,
+      },
+      items: [
+        {
+          id: 'r1',
+          displayName: 'נטפליקס',
+          monthlyEquivalentIls: 70,
+          status: 'active',
+        },
+        {
+          id: 'r2',
+          displayName: 'חדר כושר',
+          monthlyEquivalentIls: 180,
+          status: 'active',
+        },
+      ],
+    } as unknown as RecurringChargesResultDto
+
+    const cashflow = {
+      monthLabel: 'ינואר 2027',
+      income: { actual: 22000 },
+      spending: { total: 14500 },
+    } as unknown as MonthlyCashFlowDto
+
+    // Priority 1: recurring charges
+    const recurringInsight = computeOnboardingHeadlineInsight({
+      accountCount: 2,
+      totalBalanceIls: 42000,
+      cashflow,
+      recurring,
+    })
+    expect(recurringInsight).toEqual({
+      kind: 'recurring',
+      count: 2,
+      monthlyTotalIls: 250,
+      annualTotalIls: 3000,
+      topCharges: [
+        { id: 'r2', displayName: 'חדר כושר', monthlyEquivalentIls: 180 },
+        { id: 'r1', displayName: 'נטפליקס', monthlyEquivalentIls: 70 },
+      ],
+    })
+
+    // Priority 2: cashflow when no recurring charges exist
+    const cashflowInsight = computeOnboardingHeadlineInsight({
+      accountCount: 2,
+      totalBalanceIls: 42000,
+      cashflow,
+    })
+    expect(cashflowInsight).toEqual({
+      kind: 'cashflow',
+      expensesIls: 14500,
+      incomeIls: 22000,
+      monthLabel: 'ינואר 2027',
+    })
+
+    // Priority 3: accounts balance fallback
+    const accountsInsight = computeOnboardingHeadlineInsight({
+      accountCount: 2,
+      totalBalanceIls: 42000,
+    })
+    expect(accountsInsight).toEqual({
+      kind: 'accounts',
+      accountCount: 2,
+      totalBalanceIls: 42000,
+    })
   })
 })

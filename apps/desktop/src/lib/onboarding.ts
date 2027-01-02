@@ -1,4 +1,9 @@
-import type { CardSettlementDiscrepanciesDto } from '@tuck/backend'
+import type {
+  CardSettlementDiscrepanciesDto,
+  MonthlyCashFlowDto,
+  RecurringChargeDto,
+  RecurringChargesResultDto,
+} from '@tuck/backend'
 import type { ProviderDescriptor, RawIngestionProvider } from '@tuck/collector'
 
 export const ONBOARDING_ACTIVE_KEY = 'tuck:onboarding-active'
@@ -180,4 +185,137 @@ export function extractCardOnboardingSuggestions({
   }
 
   return { detected, optional }
+}
+
+export type ClientPlatformKind = 'darwin' | 'win32' | 'other'
+
+export function normalizeClientPlatform(
+  platform?: string | null,
+): ClientPlatformKind {
+  if (!platform) return 'other'
+  if (platform === 'darwin' || /mac/i.test(platform)) return 'darwin'
+  if (platform === 'win32' || /^win/i.test(platform)) return 'win32'
+  return 'other'
+}
+
+export function detectClientPlatform(): ClientPlatformKind {
+  if (typeof window !== 'undefined') {
+    const bridgePlatform = (
+      window.tuck as { platform?: string } | undefined
+    )?.platform
+    if (bridgePlatform) return normalizeClientPlatform(bridgePlatform)
+  }
+  if (typeof navigator !== 'undefined') {
+    const navPlatform = navigator.platform || navigator.userAgent
+    return normalizeClientPlatform(navPlatform)
+  }
+  return 'other'
+}
+
+export function getCredentialVaultText(platform?: string | null) {
+  switch (normalizeClientPlatform(platform)) {
+    case 'win32':
+      return 'הסיסמה נשמרת בכספת המוצפנת של Windows (Credential Manager)'
+    case 'darwin':
+      return 'הסיסמה נשמרת בכספת המוצפנת של המק (macOS Keychain)'
+    default:
+      return 'הסיסמה נשמרת מוצפנת מקומית במחשב שלך'
+  }
+}
+
+export function getCredentialVaultShortLabel(platform?: string | null) {
+  switch (normalizeClientPlatform(platform)) {
+    case 'win32':
+      return 'שמור ב־Windows Credential Manager בלבד'
+    case 'darwin':
+      return 'שמור ב־macOS Keychain בלבד'
+    default:
+      return 'שמור מוצפן מקומית במחשב בלבד'
+  }
+}
+
+export function formatCardDetectionWindow(windowLabel?: string | null) {
+  const trimmed = windowLabel?.trim()
+  if (!trimmed || trimmed === '60 ימים אחרונים') {
+    return 'ב-60 הימים האחרונים'
+  }
+  if (trimmed.startsWith('ב')) return trimmed
+  return `ב־${trimmed}`
+}
+
+export type OnboardingHeadlineInsight =
+  | { kind: 'empty' }
+  | {
+      kind: 'recurring'
+      count: number
+      monthlyTotalIls: number
+      annualTotalIls: number
+      topCharges: Array<Pick<RecurringChargeDto, 'id' | 'displayName' | 'monthlyEquivalentIls'>>
+    }
+  | {
+      kind: 'cashflow'
+      expensesIls: number
+      incomeIls: number
+      monthLabel?: string
+    }
+  | {
+      kind: 'accounts'
+      accountCount: number
+      totalBalanceIls?: number
+    }
+
+export function computeOnboardingHeadlineInsight({
+  accountCount,
+  totalBalanceIls,
+  cashflow,
+  recurring,
+}: {
+  accountCount: number
+  totalBalanceIls?: number
+  cashflow?: MonthlyCashFlowDto
+  recurring?: RecurringChargesResultDto
+}): OnboardingHeadlineInsight {
+  if (accountCount <= 0) {
+    return { kind: 'empty' }
+  }
+
+  if (recurring && recurring.summary.monthlyTotalIls > 0) {
+    const activeItems = recurring.items
+      .filter((item) => item.status === 'active')
+      .sort((a, b) => b.monthlyEquivalentIls - a.monthlyEquivalentIls)
+    const count =
+      recurring.summary.activeCount > 0
+        ? recurring.summary.activeCount
+        : activeItems.length
+    const annualTotalIls =
+      recurring.summary.annualTotalIls > 0
+        ? recurring.summary.annualTotalIls
+        : Math.round(recurring.summary.monthlyTotalIls * 12)
+    return {
+      kind: 'recurring',
+      count,
+      monthlyTotalIls: recurring.summary.monthlyTotalIls,
+      annualTotalIls,
+      topCharges: activeItems.slice(0, 3).map((item) => ({
+        id: item.id,
+        displayName: item.displayName,
+        monthlyEquivalentIls: item.monthlyEquivalentIls,
+      })),
+    }
+  }
+
+  if (cashflow && cashflow.spending.total > 0) {
+    return {
+      kind: 'cashflow',
+      expensesIls: cashflow.spending.total,
+      incomeIls: cashflow.income.actual,
+      monthLabel: cashflow.monthLabel,
+    }
+  }
+
+  return {
+    kind: 'accounts',
+    accountCount,
+    totalBalanceIls,
+  }
 }

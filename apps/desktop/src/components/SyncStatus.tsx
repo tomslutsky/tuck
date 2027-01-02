@@ -46,14 +46,23 @@ import type { SyncOutcome } from '~/lib/SyncActivityContext'
  * Raw collector messages never appear here — only mapped Hebrew stages.
  */
 export function SyncStatus() {
-  const { active, outcome, dismissOutcome, triggerSync, isRunning } =
-    useSyncActivity()
+  const {
+    active,
+    outcome,
+    dismissOutcome,
+    triggerSync,
+    isRunning,
+    isBannerSuppressed,
+  } = useSyncActivity()
 
   useEffect(() => {
     if (!outcome || outcome.kind === 'error') return
     const timer = window.setTimeout(dismissOutcome, 5000)
     return () => window.clearTimeout(timer)
   }, [outcome, dismissOutcome])
+
+  if (isBannerSuppressed) return null
+
   if (active) {
     const fixture = active.mode === 'fixture'
     const name = active.displayLabel || getProviderDisplayName(active.provider)
