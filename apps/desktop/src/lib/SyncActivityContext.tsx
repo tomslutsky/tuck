@@ -83,7 +83,9 @@ interface SyncActivityContextValue {
   outcome: SyncOutcome | null
   isRunning: boolean
   isBannerSuppressed: boolean
+  isOnboardingActive: boolean
   suppressGlobalBanner: () => () => void
+  enterOnboardingFocus: () => () => void
   triggerSync: (options: TriggerSyncOptions) => void
   dismissOutcome: () => void
   clearLogs: () => void
@@ -99,6 +101,7 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState<ActiveSync | null>(null)
   const [outcome, setOutcome] = useState<SyncOutcome | null>(null)
   const [suppressCount, setSuppressCount] = useState(0)
+  const [onboardingFocusCount, setOnboardingFocusCount] = useState(0)
   const [manualLoginMap, setManualLoginMap] = useState<
     Partial<Record<RawIngestionProvider, boolean>>
   >(() => loadManualLoginMap())
@@ -241,6 +244,12 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
       setSuppressCount((count) => Math.max(0, count - 1))
     }
   }, [])
+  const enterOnboardingFocus = useCallback(() => {
+    setOnboardingFocusCount((count) => count + 1)
+    return () => {
+      setOnboardingFocusCount((count) => Math.max(0, count - 1))
+    }
+  }, [])
 
   const value = useMemo<SyncActivityContextValue>(
     () => ({
@@ -248,8 +257,10 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
       active,
       outcome,
       isRunning: isPending,
-      isBannerSuppressed: suppressCount > 0,
+      isBannerSuppressed: suppressCount > 0 || onboardingFocusCount > 0,
+      isOnboardingActive: onboardingFocusCount > 0,
       suppressGlobalBanner,
+      enterOnboardingFocus,
       triggerSync,
       dismissOutcome,
       clearLogs,
@@ -260,9 +271,11 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
       active,
       clearLogs,
       dismissOutcome,
+      enterOnboardingFocus,
       getManualLogin,
       isPending,
       logs,
+      onboardingFocusCount,
       outcome,
       setManualLogin,
       suppressCount,

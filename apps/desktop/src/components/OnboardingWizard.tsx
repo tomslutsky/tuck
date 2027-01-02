@@ -10,14 +10,16 @@ import {
   Check,
   CheckCircle2,
   CircleAlert,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   Home,
   Info,
   Landmark,
+  ReceiptText,
   Repeat,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
 } from 'lucide-react'
 import { z } from 'zod'
@@ -26,20 +28,18 @@ import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '~/components/ui/card'
-import {
   Field,
   FieldError,
   FieldGroup,
   FieldLabel,
 } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '~/components/ui/input-group'
 import { Progress } from '~/components/ui/progress'
 import { Separator } from '~/components/ui/separator'
 import { Skeleton } from '~/components/ui/skeleton'
@@ -47,6 +47,7 @@ import { Spinner } from '~/components/ui/spinner'
 import { useSyncActivity } from '~/lib/SyncActivityContext'
 import { companionKeys, getBridge } from '~/lib/collectorClient'
 import {
+  formatCount,
   formatFriendlyError,
   formatWholeCurrency,
   getLoginFieldMeta,
@@ -58,16 +59,13 @@ import {
 } from '~/lib/format'
 import { useConnectionStates } from '~/lib/hooks'
 import {
-  PRIMARY_BANK_IDS,
   computeOnboardingHeadlineInsight,
   detectClientPlatform,
   extractCardOnboardingSuggestions,
-  formatCardDetectionWindow,
-  getCredentialVaultShortLabel,
-  getCredentialVaultText,
-  getOnboardingProviderHint,
+  getOnboardingLiveSyncHint,
+  getOnboardingTrustLine,
   normalizeClientPlatform,
-  selectOrderedProviders,
+  selectSupportedBanks,
   setOnboardingActiveStep,
 } from '~/lib/onboarding'
 import {
@@ -75,6 +73,7 @@ import {
   useAccounts,
   useCardDiscrepancies,
   useCreateConnection,
+  useDataSources,
   useMonthlyCashFlow,
   usePortfolioOverview,
   useRecurringCharges,
@@ -158,93 +157,77 @@ function convertAmountToIls(
   return amount * rate
 }
 
-function StepperHeader({
-  currentStep,
-  onSkip,
-}: {
-  currentStep: OnboardingStep
-  onSkip: () => void
-}) {
+function StepperHeader({ currentStep }: { currentStep: OnboardingStep }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <nav aria-label="שלבי ההתחלה" className="min-w-0 flex-1">
-        <ol className="flex items-center gap-2 sm:gap-3">
-          {STEPS.map((item, idx) => {
-            const isCompleted = currentStep > item.step
-            const isActive = currentStep === item.step
-            return (
-              <li
-                key={item.step}
-                aria-current={isActive ? 'step' : undefined}
-                className={cn(
-                  'flex items-center gap-2',
-                  idx < STEPS.length - 1 && 'flex-1',
-                )}
-              >
-                <div className="flex shrink-0 items-center gap-2">
-                  <span
-                    className={cn(
-                      'flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors',
-                      isCompleted
-                        ? 'bg-emerald-600 text-white dark:bg-emerald-500'
-                        : isActive
-                          ? 'bg-primary text-primary-foreground'
-                          : 'border bg-muted/50 text-muted-foreground',
-                    )}
-                  >
-                    {isCompleted ? (
-                      <Check className="size-3.5" aria-hidden />
-                    ) : (
-                      item.step
-                    )}
-                  </span>
-                  <span
-                    className={cn(
-                      'text-xs font-medium whitespace-nowrap sm:text-sm',
-                      isActive
-                        ? 'text-foreground'
-                        : isCompleted
-                          ? 'text-foreground/80'
-                          : 'text-muted-foreground',
-                    )}
-                  >
-                    {item.label}
-                  </span>
-                </div>
-                {idx < STEPS.length - 1 && (
-                  <div
-                    aria-hidden
-                    className={cn(
-                      'h-px flex-1 transition-colors',
-                      isCompleted ? 'bg-emerald-500/60' : 'bg-border',
-                    )}
-                  />
-                )}
-              </li>
-            )
-          })}
-        </ol>
-      </nav>
-
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="h-7 shrink-0 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-        onClick={onSkip}
-      >
-        דלג לסקירה
-      </Button>
-    </div>
+    <nav aria-label="שלבי ההתחלה" className="min-w-0">
+      <ol className="flex items-center gap-2 sm:gap-3">
+        {STEPS.map((item, idx) => {
+          const isCompleted = currentStep > item.step
+          const isActive = currentStep === item.step
+          return (
+            <li
+              key={item.step}
+              aria-current={isActive ? 'step' : undefined}
+              className={cn(
+                'flex items-center gap-2',
+                idx < STEPS.length - 1 && 'flex-1',
+              )}
+            >
+              <div className="flex shrink-0 items-center gap-2">
+                <span
+                  className={cn(
+                    'flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors',
+                    isCompleted
+                      ? 'bg-emerald-600 text-white dark:bg-emerald-500'
+                      : isActive
+                        ? 'bg-primary text-primary-foreground'
+                        : 'border bg-muted/50 text-muted-foreground',
+                  )}
+                >
+                  {isCompleted ? (
+                    <Check className="size-3.5" aria-hidden />
+                  ) : (
+                    item.step
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    'text-xs font-medium whitespace-nowrap sm:text-sm',
+                    isActive
+                      ? 'text-foreground'
+                      : isCompleted
+                        ? 'text-foreground/80'
+                        : 'text-muted-foreground',
+                  )}
+                >
+                  {item.label}
+                </span>
+              </div>
+              {idx < STEPS.length - 1 && (
+                <div
+                  aria-hidden
+                  className={cn(
+                    'h-px flex-1 transition-colors',
+                    isCompleted ? 'bg-emerald-500/60' : 'bg-border',
+                  )}
+                />
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </nav>
   )
 }
 
 function LiveSyncProgress({
   displayName,
   stage,
+  smsHint,
 }: {
   displayName: string
   stage: SyncProgressEvent['stage'] | null
+  smsHint: string
 }) {
   const progress = getStageProgress(stage)
   const stageLabel = stage ? getStageLabel(stage) : 'מתחיל סנכרון…'
@@ -253,7 +236,7 @@ function LiveSyncProgress({
   return (
     <div
       aria-live="polite"
-      className="flex flex-col gap-3.5 rounded-lg border bg-background p-4"
+      className="flex flex-col gap-3.5 rounded-lg border bg-muted/20 p-4"
     >
       <div className="flex items-center gap-2.5">
         <Spinner className="size-4 shrink-0 text-primary" aria-hidden />
@@ -309,6 +292,11 @@ function LiveSyncProgress({
           )
         })}
       </ol>
+
+      <div className="flex items-start gap-2 border-t pt-2.5 text-xs text-muted-foreground">
+        <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+        <span>{smsHint}</span>
+      </div>
     </div>
   )
 }
@@ -317,8 +305,6 @@ interface InlineProviderConnectProps {
   provider: ProviderDescriptor
   platform: ClientPlatformKind
   existingConnectionId?: string
-  backLabel: string
-  onBack: () => void
   onSyncStarted: () => void
   onSyncSuccess: (providerId: RawIngestionProvider, connectionId: string) => void
 }
@@ -327,8 +313,6 @@ function InlineProviderConnect({
   provider,
   platform,
   existingConnectionId,
-  backLabel,
-  onBack,
   onSyncStarted,
   onSyncSuccess,
 }: InlineProviderConnectProps) {
@@ -344,19 +328,14 @@ function InlineProviderConnect({
     existingConnectionId ?? null,
   )
   const [syncLaunched, setSyncLaunched] = useState(false)
+  const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>(
+    {},
+  )
   const handledOutcomeRef = useRef<number | null>(null)
 
   const displayName = getProviderDisplayName(provider.id, provider.name)
-  const hint = getOnboardingProviderHint(provider.id)
-  const trustBullets = useMemo(
-    () => [
-      'נכנסים לאתר הבנק מהמחשב שלך בלבד',
-      getCredentialVaultText(platform),
-      'לוקח כדקה; בפעם הראשונה ייתכן קוד SMS מהבנק',
-      'Tuck לא שולחת נתונים לשום שרת חיצוני',
-    ],
-    [platform],
-  )
+  const smsHint = getOnboardingLiveSyncHint(provider.id)
+  const trustLine = getOnboardingTrustLine(platform)
 
   const credentialsSchema = useMemo(() => {
     const shape: Record<string, z.ZodString> = {}
@@ -484,109 +463,95 @@ function InlineProviderConnect({
   const formId = `wizard-connect-form-${provider.id}`
 
   return (
-    <Card className="border-primary/20 bg-muted/15">
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <ProviderIcon provider={provider.id} />
-            <div className="flex flex-col">
-              <CardTitle className="text-base">{displayName}</CardTitle>
-              <CardDescription className="text-xs">
-                הזינו פרטי התחברות לסנכרון מקומי ומאובטח
-              </CardDescription>
-            </div>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={connectAndSyncMutation.isPending || isThisSyncActive}
-            onClick={onBack}
-          >
-            <ArrowRight data-icon="inline-start" />
-            {backLabel}
-          </Button>
-        </div>
-      </CardHeader>
-
-      <CardContent className="flex flex-col gap-4">
-        {!isThisSyncActive && matchingOutcome?.kind !== 'success' && (
-          <div
-            aria-label="פרטיות ואבטחת התחברות"
-            className="flex flex-col gap-2 rounded-lg border bg-background/85 px-3.5 py-3 text-xs"
-          >
-            <div className="flex items-center gap-1.5 font-medium text-foreground">
-              <ShieldCheck
-                className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-                aria-hidden
-              />
-              <span>פרטיות ואבטחה מקומית</span>
-            </div>
-            <ul className="flex flex-col gap-1.5 text-muted-foreground">
-              {trustBullets.map((bullet) => (
-                <li key={bullet} className="flex items-start gap-2">
-                  <Check
-                    className="mt-0.5 size-3 shrink-0 text-emerald-600 dark:text-emerald-400"
-                    aria-hidden
-                  />
-                  <span>{bullet}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {hint && !isThisSyncActive && matchingOutcome?.kind !== 'success' && (
-          <div className="flex items-start gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
-            <Info className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
-            <span>{hint}</span>
-          </div>
-        )}
-
-        {isThisSyncActive && active ? (
-          <LiveSyncProgress displayName={displayName} stage={active.stage} />
-        ) : matchingOutcome?.kind === 'success' ? (
-          <Alert className="border-emerald-500/40 bg-emerald-500/10 text-foreground">
-            <CheckCircle2
-              className="size-4 text-emerald-600 dark:text-emerald-400"
-              aria-hidden
-            />
-            <AlertTitle className="text-sm font-semibold">
-              סונכרן בהצלחה!
-            </AlertTitle>
-            <AlertDescription className="text-xs">
-              {getSyncResultHeadline(matchingOutcome.result)} — הנתונים נשמרו
-              מקומית במחשב.
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <form
-            id={formId}
-            className="flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void form.handleSubmit()
-            }}
-          >
-            <FieldGroup className="grid gap-3 sm:grid-cols-2">
-              {provider.loginFields.map((fieldKey) => {
-                const meta = getLoginFieldMeta(fieldKey)
-                return (
-                  <form.Field key={fieldKey} name={fieldKey}>
-                    {(field) => {
-                      const invalid =
-                        field.state.meta.isTouched && !field.state.meta.isValid
-                      const inputId = `wizard-${provider.id}-${fieldKey}`
-                      const errorId = `${inputId}-error`
-                      return (
-                        <Field data-invalid={invalid || undefined}>
-                          <FieldLabel htmlFor={inputId}>
-                            {meta.label}
-                          </FieldLabel>
+    <div className="flex flex-col gap-4">
+      {isThisSyncActive && active ? (
+        <LiveSyncProgress
+          displayName={displayName}
+          stage={active.stage}
+          smsHint={smsHint}
+        />
+      ) : matchingOutcome?.kind === 'success' ? (
+        <Alert className="border-emerald-500/40 bg-emerald-500/10 text-foreground">
+          <CheckCircle2
+            className="size-4 text-emerald-600 dark:text-emerald-400"
+            aria-hidden
+          />
+          <AlertTitle className="text-sm font-semibold">
+            סונכרן בהצלחה!
+          </AlertTitle>
+          <AlertDescription className="text-xs">
+            {getSyncResultHeadline(matchingOutcome.result)} — הנתונים נשמרו
+            מקומית במחשב.
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <form
+          id={formId}
+          className="flex flex-col gap-5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit()
+          }}
+        >
+          <FieldGroup className="grid gap-3.5 sm:grid-cols-2">
+            {provider.loginFields.map((fieldKey) => {
+              const meta = getLoginFieldMeta(fieldKey)
+              const isVisible = Boolean(visibleSecrets[fieldKey])
+              return (
+                <form.Field key={fieldKey} name={fieldKey}>
+                  {(field) => {
+                    const invalid =
+                      field.state.meta.isTouched && !field.state.meta.isValid
+                    const inputId = `wizard-${provider.id}-${fieldKey}`
+                    const errorId = `${inputId}-error`
+                    return (
+                      <Field data-invalid={invalid || undefined}>
+                        <FieldLabel htmlFor={inputId}>{meta.label}</FieldLabel>
+                        {meta.secret ? (
+                          <InputGroup>
+                            <InputGroupInput
+                              id={inputId}
+                              name={field.name}
+                              type={isVisible ? 'text' : 'password'}
+                              dir="ltr"
+                              autoComplete="off"
+                              placeholder={meta.placeholder}
+                              disabled={isFormBusy}
+                              value={field.state.value ?? ''}
+                              onBlur={field.handleBlur}
+                              onChange={(event) =>
+                                field.handleChange(event.target.value)
+                              }
+                              aria-invalid={invalid || undefined}
+                              aria-describedby={invalid ? errorId : undefined}
+                            />
+                            <InputGroupAddon align="inline-end">
+                              <InputGroupButton
+                                size="icon-xs"
+                                disabled={isFormBusy}
+                                aria-label={
+                                  isVisible ? 'הסתרת סיסמה' : 'הצגת סיסמה'
+                                }
+                                onClick={() =>
+                                  setVisibleSecrets((prev) => ({
+                                    ...prev,
+                                    [fieldKey]: !prev[fieldKey],
+                                  }))
+                                }
+                              >
+                                {isVisible ? (
+                                  <EyeOff className="size-3.5" aria-hidden />
+                                ) : (
+                                  <Eye className="size-3.5" aria-hidden />
+                                )}
+                              </InputGroupButton>
+                            </InputGroupAddon>
+                          </InputGroup>
+                        ) : (
                           <Input
                             id={inputId}
                             name={field.name}
-                            type={meta.secret ? 'password' : 'text'}
+                            type="text"
                             dir="ltr"
                             autoComplete="off"
                             placeholder={meta.placeholder}
@@ -599,93 +564,108 @@ function InlineProviderConnect({
                             aria-invalid={invalid || undefined}
                             aria-describedby={invalid ? errorId : undefined}
                           />
-                          {invalid && (
-                            <FieldError
-                              id={errorId}
-                              errors={field.state.meta.errors}
-                            />
-                          )}
-                        </Field>
-                      )
-                    }}
-                  </form.Field>
-                )
-              })}
-            </FieldGroup>
-          </form>
-        )}
-
-        {errorMessage && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden />
-            <AlertTitle>ההתחברות לא הושלמה</AlertTitle>
-            <AlertDescription>{errorMessage}</AlertDescription>
-          </Alert>
-        )}
-
-        {matchingOutcome?.kind === 'error' && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden />
-            <AlertTitle>הסנכרון של {displayName} לא הושלם</AlertTitle>
-            <AlertDescription className="flex flex-col gap-2">
-              <span>
-                בדקו את פרטי ההתחברות ונסו שוב. אם נפתח חלון של הבנק, ודאו
-                שהשלמתם בו את ההזדהות.
-              </span>
-              {trackedConnectionId && (
-                <div>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    disabled={isRunning}
-                    onClick={() =>
-                      triggerSync({
-                        provider: provider.id,
-                        connectionId: trackedConnectionId,
-                        displayLabel: displayName,
-                        mode: 'auto',
-                      })
-                    }
-                  >
-                    <RotateCcw data-icon="inline-start" />
-                    ניסיון סנכרון נוסף
-                  </Button>
-                </div>
-              )}
-            </AlertDescription>
-          </Alert>
-        )}
-      </CardContent>
-
-      {!isThisSyncActive && matchingOutcome?.kind !== 'success' && (
-        <CardFooter className="justify-between gap-2 pt-0">
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <ShieldCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            {getCredentialVaultShortLabel(platform)}
-          </span>
-          <form.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => {
-              const busy = isSubmitting || connectAndSyncMutation.isPending
-              return (
-                <Button type="submit" form={formId} disabled={busy || isRunning}>
-                  {busy ? (
-                    <Spinner data-icon="inline-start" aria-hidden />
-                  ) : (
-                    <ShieldCheck data-icon="inline-start" />
-                  )}
-                  {submitPhase === 'verifying'
-                    ? 'מאמת התחברות…'
-                    : submitPhase === 'saving'
-                      ? 'שומר ומסנכרן…'
-                      : 'חבר וסנכרן עכשיו'}
-                </Button>
+                        )}
+                        {invalid && (
+                          <FieldError
+                            id={errorId}
+                            errors={field.state.meta.errors}
+                          />
+                        )}
+                      </Field>
+                    )
+                  }}
+                </form.Field>
               )
-            }}
-          </form.Subscribe>
-        </CardFooter>
+            })}
+          </FieldGroup>
+
+          <div className="flex flex-col gap-2.5">
+            <form.Subscribe
+              selector={(state) => ({
+                isSubmitting: state.isSubmitting,
+                values: state.values,
+              })}
+            >
+              {({ isSubmitting, values }) => {
+                const busy = isSubmitting || connectAndSyncMutation.isPending
+                const allFilled = provider.loginFields.every(
+                  (key) => (values[key] ?? '').trim().length > 0,
+                )
+                return (
+                  <div>
+                    <Button
+                      type="submit"
+                      disabled={!allFilled || busy || isRunning}
+                    >
+                      {busy ? (
+                        <Spinner data-icon="inline-start" aria-hidden />
+                      ) : (
+                        <ShieldCheck data-icon="inline-start" />
+                      )}
+                      {submitPhase === 'verifying'
+                        ? 'מאמת התחברות…'
+                        : submitPhase === 'saving'
+                          ? 'שומר ומסנכרן…'
+                          : 'חברו וסנכרנו'}
+                    </Button>
+                  </div>
+                )
+              }}
+            </form.Subscribe>
+
+            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+              <ShieldCheck
+                className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                aria-hidden
+              />
+              <span>{trustLine}</span>
+            </p>
+          </div>
+        </form>
       )}
-    </Card>
+
+      {errorMessage && (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden />
+          <AlertTitle>ההתחברות לא הושלמה</AlertTitle>
+          <AlertDescription>{errorMessage}</AlertDescription>
+        </Alert>
+      )}
+
+      {matchingOutcome?.kind === 'error' && (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden />
+          <AlertTitle>הסנכרון של {displayName} לא הושלם</AlertTitle>
+          <AlertDescription className="flex flex-col gap-2">
+            <span>
+              בדקו את פרטי ההתחברות ונסו שוב. אם נפתח חלון של הבנק, ודאו
+              שהשלמתם בו את ההזדהות.
+            </span>
+            {trackedConnectionId && (
+              <div>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={isRunning}
+                  onClick={() =>
+                    triggerSync({
+                      provider: provider.id,
+                      connectionId: trackedConnectionId,
+                      displayLabel: displayName,
+                      mode: 'auto',
+                    })
+                  }
+                >
+                  <RotateCcw data-icon="inline-start" />
+                  ניסיון סנכרון נוסף
+                </Button>
+              </div>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
   )
 }
 
@@ -713,17 +693,21 @@ export function OnboardingWizard({
   const autoAdvanceTimerRef = useRef<number | null>(null)
 
   const platform = useClientPlatform()
-  const { suppressGlobalBanner, dismissOutcome } = useSyncActivity()
-  const { providers, connections, isLoading: providersLoading } =
-    useConnectionStates()
+  const { enterOnboardingFocus, dismissOutcome, isRunning } = useSyncActivity()
+  const {
+    providers,
+    connections,
+    isLoading: providersLoading,
+  } = useConnectionStates()
   const { data: accounts } = useAccounts()
   const { data: discrepancies, isLoading: discrepanciesLoading } =
     useCardDiscrepancies()
   const { data: cashflow } = useMonthlyCashFlow()
   const { data: recurring } = useRecurringCharges()
   const { data: portfolio } = usePortfolioOverview()
+  const { data: dataSources } = useDataSources()
 
-  useEffect(() => suppressGlobalBanner(), [suppressGlobalBanner])
+  useEffect(() => enterOnboardingFocus(), [enterOnboardingFocus])
 
   useEffect(() => {
     return () => {
@@ -733,8 +717,8 @@ export function OnboardingWizard({
     }
   }, [])
 
-  const primaryBanks = useMemo(
-    () => selectOrderedProviders(providers, PRIMARY_BANK_IDS),
+  const supportedBanks = useMemo(
+    () => selectSupportedBanks(providers),
     [providers],
   )
 
@@ -853,9 +837,6 @@ export function OnboardingWizard({
 
   const hasSyncedBank = Boolean(activeSyncedBankProvider)
   const hasAnyConnectedCard = connectedCardProviders.size > 0
-  const detectionWindowText = formatCardDetectionWindow(
-    discrepancies?.windowLabel,
-  )
 
   // Step 3 live summary figures + deterministic headline insight
   const step3Summary = useMemo(() => {
@@ -881,12 +862,27 @@ export function OnboardingWizard({
       recurring,
     })
 
+    const totalTransactions = (dataSources ?? []).reduce(
+      (sum, source) => sum + source.recordCount,
+      0,
+    )
+
     return {
       accountCount: accList.length,
       totalBalanceIls: totalBalance,
       headlineInsight,
+      fixedBillCount: recurring?.summary.fixedBillCount ?? 0,
+      fixedBillsMonthlyIls: recurring?.summary.fixedBillsMonthlyIls ?? 0,
+      totalTransactions,
     }
-  }, [accounts, cashflow, portfolio?.fxRates, recurring])
+  }, [accounts, cashflow, dataSources, portfolio?.fxRates, recurring])
+
+  const selectedBankDisplayName = selectedBank
+    ? getProviderDisplayName(selectedBank.id, selectedBank.name)
+    : null
+  const selectedCardDisplayName = selectedCard
+    ? getProviderDisplayName(selectedCard.id, selectedCard.name)
+    : null
 
   return (
     <section
@@ -894,98 +890,70 @@ export function OnboardingWizard({
       aria-label="אשף התחלה מהירה"
       className="mx-auto flex w-full max-w-2xl flex-col gap-6 rounded-xl border bg-card p-5 sm:p-7"
     >
-      <StepperHeader currentStep={step} onSkip={handleExitSkip} />
+      <StepperHeader currentStep={step} />
 
       <Separator />
 
       {step === 1 && (
         <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-1.5">
-            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
-              איך נתחיל?
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              אפשר לחבר את הבנק ישירות מהמחשב שלך, או להתחיל מייבוא קבצים בלי
-              להזין סיסמאות.
-            </p>
-          </div>
-
-          {!selectedBank && (
-            <div
-              role="group"
-              aria-label="בחירת דרך התחלה"
-              className="grid gap-3 sm:grid-cols-2"
-            >
-              <div className="flex flex-col justify-between gap-2 rounded-xl border border-primary/40 bg-primary/5 p-4 text-start">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <Landmark className="size-4" aria-hidden />
-                  </span>
-                  <Badge variant="secondary" className="text-[11px]">
-                    מומלץ
-                  </Badge>
+          {selectedBank ? (
+            <>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <ProviderIcon provider={selectedBank.id} />
+                  <div className="flex flex-col gap-0.5">
+                    <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                      התחברות ל{selectedBankDisplayName}
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      הזינו את פרטי ההתחברות שלכם לסנכרון מקומי ומאובטח
+                    </p>
+                  </div>
                 </div>
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-semibold text-foreground">
-                    חיבור אוטומטי לבנק
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    סנכרון שוטף ומאובטח של יתרות ותנועות ישירות מהמחשב שלך
-                  </span>
-                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isRunning}
+                  onClick={() => setSelectedBank(null)}
+                >
+                  <ArrowRight data-icon="inline-start" />
+                  בחירת בנק אחר
+                </Button>
               </div>
 
-              <Link
-                to="/sources"
-                onClick={handleExitSkip}
-                className="group flex flex-col justify-between gap-2 rounded-xl border bg-background/60 p-4 text-start transition-colors hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-ring"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex size-8 items-center justify-center rounded-lg bg-muted text-foreground">
-                    <FileSpreadsheet className="size-4" aria-hidden />
-                  </span>
-                  <ArrowLeft
-                    className="size-4 text-muted-foreground transition-transform group-hover:-translate-x-0.5 group-hover:text-foreground"
-                    aria-hidden
-                  />
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-semibold text-foreground">
-                    ייבוא קובץ (מסלקה / Excel / CSV)
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    התחלה מיידית מקבצים קיימים — בלי להזין פרטי בנק
-                  </span>
-                </div>
-              </Link>
-            </div>
-          )}
-
-          {selectedBank ? (
-            <InlineProviderConnect
-              key={selectedBank.id}
-              provider={selectedBank}
-              platform={platform}
-              existingConnectionId={findReusableConnectionId(selectedBank.id)}
-              backLabel="בחירת בנק אחר"
-              onBack={() => setSelectedBank(null)}
-              onSyncStarted={handleBankSyncStarted}
-              onSyncSuccess={(providerId) => handleBankSyncSuccess(providerId)}
-            />
+              <InlineProviderConnect
+                key={selectedBank.id}
+                provider={selectedBank}
+                platform={platform}
+                existingConnectionId={findReusableConnectionId(selectedBank.id)}
+                onSyncStarted={handleBankSyncStarted}
+                onSyncSuccess={(providerId) =>
+                  handleBankSyncSuccess(providerId)
+                }
+              />
+            </>
           ) : (
-            <div className="flex flex-col gap-2.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                בחרו את הבנק הראשון שלכם
-              </span>
+            <>
+              <div className="flex flex-col gap-1.5">
+                <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                  חברו את הבנק הראשון שלכם
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  בחרו את הבנק שלכם לסנכרון מקומי ומאובטח של יתרות ותנועות
+                  ישירות מהמחשב.
+                </p>
+              </div>
+
               {providersLoading ? (
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {Array.from({ length: 6 }).map((_, idx) => (
-                    <Skeleton key={idx} className="h-14 rounded-xl" />
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {Array.from({ length: 9 }).map((_, idx) => (
+                    <Skeleton key={idx} className="h-12 rounded-lg" />
                   ))}
                 </div>
               ) : (
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {primaryBanks.map((bank) => {
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {supportedBanks.map((bank) => {
                     const displayName = getProviderDisplayName(
                       bank.id,
                       bank.name,
@@ -1007,26 +975,22 @@ export function OnboardingWizard({
                           setSelectedBank(bank)
                         }}
                         className={cn(
-                          'group flex items-center justify-between gap-3 rounded-xl border bg-background/60 p-3.5 text-start transition-colors hover:border-primary/40 hover:bg-muted/50 focus-visible:outline-ring',
+                          'flex items-center gap-2.5 rounded-lg border bg-background/70 px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:bg-muted/50 focus-visible:outline-ring',
                           isAlreadySynced &&
                             'border-emerald-500/40 bg-emerald-500/5',
                         )}
                       >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <ProviderIcon provider={bank.id} />
-                          <span className="truncate text-sm font-medium group-hover:text-foreground">
-                            {displayName}
-                          </span>
-                        </div>
-                        {isAlreadySynced ? (
-                          <Badge variant="teal" className="shrink-0">
-                            <CheckCircle2 aria-hidden />
-                            מסונכרן
-                          </Badge>
-                        ) : (
-                          <ArrowLeft
-                            className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-x-0.5 group-hover:text-foreground"
-                            aria-hidden
+                        <Landmark
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden
+                        />
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                          {displayName}
+                        </span>
+                        {isAlreadySynced && (
+                          <CheckCircle2
+                            className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                            aria-label="מסונכרן"
                           />
                         )}
                       </button>
@@ -1034,209 +998,264 @@ export function OnboardingWizard({
                   })}
                 </div>
               )}
-            </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed bg-muted/20 px-3.5 py-2.5 text-xs text-muted-foreground">
+                <span>מעדיפים לא להזין סיסמה?</span>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="text-foreground"
+                  nativeButton={false}
+                  render={<Link to="/sources" onClick={handleExitSkip} />}
+                >
+                  <FileSpreadsheet data-icon="inline-start" />
+                  ייבוא קובץ Excel / CSV
+                </Button>
+              </div>
+
+              {hasSyncedBank && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/35 bg-emerald-500/8 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2 text-xs font-medium sm:text-sm">
+                    <CheckCircle2
+                      className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                      aria-hidden
+                    />
+                    <span>הבנק סונכרן בהצלחה — אפשר להמשיך לכרטיסי האשראי.</span>
+                  </div>
+                  <Button type="button" size="sm" onClick={() => goToStep(2)}>
+                    המשיכו לשלב הבא
+                    <ArrowLeft data-icon="inline-end" />
+                  </Button>
+                </div>
+              )}
+            </>
           )}
 
-          {hasSyncedBank && !selectedBank && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <CheckCircle2
-                  className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                  aria-hidden
-                />
-                <span>הבנק סונכרן בהצלחה! מוכנים להמשיך לכרטיסי האשראי.</span>
-              </div>
-              <Button type="button" size="sm" onClick={() => goToStep(2)}>
-                המשך לשלב הבא
-                <ArrowLeft data-icon="inline-end" />
-              </Button>
-            </div>
-          )}
+          <div className="flex items-center justify-end border-t pt-3">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-xs text-muted-foreground hover:text-foreground"
+              onClick={handleExitSkip}
+            >
+              דלגו לסקירה
+            </Button>
+          </div>
         </div>
       )}
 
       {step === 2 && (
         <div className="flex flex-col gap-5">
-          {syncedBankReceipt && !selectedCard && (
-            <div
-              role="status"
-              className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/8 px-3.5 py-2 text-xs font-medium text-foreground"
-            >
-              <CheckCircle2
-                className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-                aria-hidden
-              />
-              <span>
-                {syncedBankReceipt.providerName} · מחובר ומסונכרן
-                {syncedBankReceipt.accountCount > 0
-                  ? syncedBankReceipt.accountCount === 1
-                    ? ' · חשבון אחד'
-                    : ` · ${syncedBankReceipt.accountCount} חשבונות`
-                  : ''}
-              </span>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-1.5">
-            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
-              {cardSuggestions.detected.length > 0
-                ? 'זיהינו חיובי אשראי בחשבון הבנק שלך'
-                : 'חיבור כרטיסי אשראי (אופציונלי)'}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {cardSuggestions.detected.length > 0
-                ? 'חבר את הכרטיסים שזיהינו כדי לראות פירוט הוצאות מלא לפי קטגוריות בלי כפילויות.'
-                : 'חבר את כרטיסי האשראי שלך כדי לראות פירוט הוצאות מלא לפי קטגוריות בלי כפילויות, או דלג ישר לסיכום.'}
-            </p>
-          </div>
-
-          {lastSyncedCardName && !selectedCard && (
-            <Alert className="border-emerald-500/40 bg-emerald-500/10 text-foreground">
-              <CheckCircle2
-                className="size-4 text-emerald-600 dark:text-emerald-400"
-                aria-hidden
-              />
-              <AlertDescription className="text-xs">
-                {lastSyncedCardName} חובר וסונכרן בהצלחה! אפשר להוסיף כרטיס
-                נוסף או להמשיך לסיכום.
-              </AlertDescription>
-            </Alert>
-          )}
-
           {selectedCard ? (
-            <InlineProviderConnect
-              key={selectedCard.id}
-              provider={selectedCard}
-              platform={platform}
-              existingConnectionId={findReusableConnectionId(selectedCard.id)}
-              backLabel="חזרה לכרטיסי האשראי"
-              onBack={() => setSelectedCard(null)}
-              onSyncStarted={() => {
-                setOnboardingActiveStep(2)
-                onActivate()
-              }}
-              onSyncSuccess={(providerId) => handleCardSyncSuccess(providerId)}
-            />
-          ) : discrepanciesLoading ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Skeleton className="h-20 rounded-xl" />
-              <Skeleton className="h-20 rounded-xl" />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-5">
-              {cardSuggestions.detected.length > 0 && (
-                <div className="flex flex-col gap-2.5">
-                  {cardSuggestions.detected.map((item) => {
-                    const displayName = getProviderDisplayName(
-                      item.provider.id,
-                      item.provider.name,
-                    )
-                    return (
-                      <div
-                        key={item.provider.id}
-                        className={cn(
-                          'flex items-center justify-between gap-3 rounded-xl border p-4',
-                          item.isConnected
-                            ? 'border-emerald-500/40 bg-emerald-500/8'
-                            : 'border-amber-500/40 bg-amber-500/8 dark:bg-amber-500/10',
-                        )}
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <ProviderIcon provider={item.provider.id} />
-                          <div className="flex min-w-0 flex-col gap-0.5">
-                            <span className="truncate text-sm font-semibold">
-                              {displayName}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                              זיהינו חיובים של{' '}
-                              <bdi
-                                dir="ltr"
-                                className="font-semibold text-foreground tabular-nums"
-                              >
-                                {formatWholeCurrency(item.detectedAmountIls)}
-                              </bdi>{' '}
-                              {detectionWindowText}
-                            </span>
-                          </div>
-                        </div>
-                        {item.isConnected ? (
-                          <Badge variant="teal" className="shrink-0">
-                            <CheckCircle2 aria-hidden />
-                            מחובר ומסונכרן
-                          </Badge>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="shrink-0"
-                            onClick={() => {
-                              setLastSyncedCardName(null)
-                              setSelectedCard(item.provider)
-                            }}
-                          >
-                            חבר עכשיו
-                          </Button>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-
-              {cardSuggestions.optional.length > 0 && (
-                <div className="flex flex-col gap-2.5">
-                  {cardSuggestions.detected.length > 0 && (
-                    <>
-                      <Separator />
-                      <span className="text-xs font-medium text-muted-foreground">
-                        כרטיסי אשראי נוספים (אופציונלי)
-                      </span>
-                    </>
-                  )}
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    {cardSuggestions.optional.map((item) => {
-                      const displayName = getProviderDisplayName(
-                        item.provider.id,
-                        item.provider.name,
-                      )
-                      return (
-                        <button
-                          key={item.provider.id}
-                          type="button"
-                          onClick={() => {
-                            setLastSyncedCardName(null)
-                            setSelectedCard(item.provider)
-                          }}
-                          className={cn(
-                            'group flex items-center justify-between gap-2.5 rounded-xl border bg-background/60 p-3.5 text-start transition-colors hover:border-primary/40 hover:bg-muted/50 focus-visible:outline-ring',
-                            item.isConnected &&
-                              'border-emerald-500/40 bg-emerald-500/5',
-                          )}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <ProviderIcon provider={item.provider.id} />
-                            <span className="truncate text-sm font-medium">
-                              {displayName}
-                            </span>
-                          </div>
-                          {item.isConnected ? (
-                            <Badge variant="teal" className="shrink-0">
-                              <CheckCircle2 aria-hidden />
-                              מחובר ומסונכרן
-                            </Badge>
-                          ) : (
-                            <ArrowLeft
-                              className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-x-0.5 group-hover:text-foreground"
-                              aria-hidden
-                            />
-                          )}
-                        </button>
-                      )
-                    })}
+            <>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <ProviderIcon provider={selectedCard.id} />
+                  <div className="flex flex-col gap-0.5">
+                    <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                      התחברות ל{selectedCardDisplayName}
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      הזינו את פרטי ההתחברות שלכם לסנכרון פירוט ההוצאות
+                    </p>
                   </div>
                 </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isRunning}
+                  onClick={() => setSelectedCard(null)}
+                >
+                  <ArrowRight data-icon="inline-start" />
+                  חזרה לכרטיסי האשראי
+                </Button>
+              </div>
+
+              <InlineProviderConnect
+                key={selectedCard.id}
+                provider={selectedCard}
+                platform={platform}
+                existingConnectionId={findReusableConnectionId(selectedCard.id)}
+                onSyncStarted={() => {
+                  setOnboardingActiveStep(2)
+                  onActivate()
+                }}
+                onSyncSuccess={(providerId) =>
+                  handleCardSyncSuccess(providerId)
+                }
+              />
+            </>
+          ) : (
+            <>
+              {syncedBankReceipt && (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/8 px-3.5 py-2 text-xs font-medium text-foreground"
+                >
+                  <CheckCircle2
+                    className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                    aria-hidden
+                  />
+                  <span>
+                    {syncedBankReceipt.providerName} · מחובר ומסונכרן
+                    {syncedBankReceipt.accountCount > 0
+                      ? syncedBankReceipt.accountCount === 1
+                        ? ' · חשבון אחד'
+                        : ` · ${syncedBankReceipt.accountCount} חשבונות`
+                      : ''}
+                  </span>
+                </div>
               )}
-            </div>
+
+              <div className="flex flex-col gap-1.5">
+                <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                  {cardSuggestions.detected.length > 0
+                    ? 'זיהינו חיובי אשראי בחשבון הבנק שלכם'
+                    : 'חיבור כרטיסי אשראי (אופציונלי)'}
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  {cardSuggestions.detected.length > 0
+                    ? 'חברו את הכרטיסים שזיהינו כדי לראות פירוט הוצאות מלא לפי קטגוריות בלי כפילויות.'
+                    : 'חברו את כרטיסי האשראי שלכם כדי לראות פירוט הוצאות מלא לפי קטגוריות בלי כפילויות, או דלגו ישר לסיכום.'}
+                </p>
+              </div>
+
+              {lastSyncedCardName && (
+                <Alert className="border-emerald-500/40 bg-emerald-500/10 text-foreground">
+                  <CheckCircle2
+                    className="size-4 text-emerald-600 dark:text-emerald-400"
+                    aria-hidden
+                  />
+                  <AlertDescription className="text-xs">
+                    {lastSyncedCardName} חובר וסונכרן בהצלחה! תוכלו להוסיף כרטיס
+                    נוסף או להמשיך לסיכום.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {discrepanciesLoading ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Skeleton className="h-20 rounded-xl" />
+                  <Skeleton className="h-20 rounded-xl" />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-5">
+                  {cardSuggestions.detected.length > 0 && (
+                    <div className="flex flex-col gap-2.5">
+                      {cardSuggestions.detected.map((item) => {
+                        const displayName = getProviderDisplayName(
+                          item.provider.id,
+                          item.provider.name,
+                        )
+                        return (
+                          <div
+                            key={item.provider.id}
+                            className={cn(
+                              'flex items-center justify-between gap-3 rounded-xl border p-4',
+                              item.isConnected
+                                ? 'border-emerald-500/40 bg-emerald-500/8'
+                                : 'border-border bg-muted/25',
+                            )}
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <ProviderIcon provider={item.provider.id} />
+                              <div className="flex min-w-0 flex-col gap-0.5">
+                                <span className="truncate text-sm font-semibold">
+                                  {displayName}
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                  בבנק רואים רק חיוב אחד של{' '}
+                                  <bdi
+                                    dir="ltr"
+                                    className="font-semibold text-foreground tabular-nums"
+                                  >
+                                    {formatWholeCurrency(
+                                      item.detectedAmountIls,
+                                    )}
+                                  </bdi>{' '}
+                                  — חברו את {displayName} כדי לראות על מה הכסף
+                                  הלך
+                                </span>
+                              </div>
+                            </div>
+                            {item.isConnected ? (
+                              <Badge variant="teal" className="shrink-0">
+                                <CheckCircle2 aria-hidden />
+                                מחובר ומסונכרן
+                              </Badge>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="shrink-0"
+                                onClick={() => {
+                                  setLastSyncedCardName(null)
+                                  setSelectedCard(item.provider)
+                                }}
+                              >
+                                חברו עכשיו
+                              </Button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {cardSuggestions.optional.length > 0 && (
+                    <div className="flex flex-col gap-2.5">
+                      {cardSuggestions.detected.length > 0 && (
+                        <>
+                          <Separator />
+                          <span className="text-xs font-medium text-muted-foreground">
+                            כרטיסי אשראי נוספים (אופציונלי)
+                          </span>
+                        </>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        {cardSuggestions.optional.map((item) => {
+                          const displayName = getProviderDisplayName(
+                            item.provider.id,
+                            item.provider.name,
+                          )
+                          return (
+                            <button
+                              key={item.provider.id}
+                              type="button"
+                              onClick={() => {
+                                setLastSyncedCardName(null)
+                                setSelectedCard(item.provider)
+                              }}
+                              className={cn(
+                                'flex items-center justify-between gap-2.5 rounded-lg border bg-background/70 px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:bg-muted/50 focus-visible:outline-ring',
+                                item.isConnected &&
+                                  'border-emerald-500/40 bg-emerald-500/5',
+                              )}
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <ProviderIcon provider={item.provider.id} />
+                                <span className="truncate text-sm font-medium">
+                                  {displayName}
+                                </span>
+                              </div>
+                              {item.isConnected && (
+                                <Badge variant="teal" className="shrink-0">
+                                  <CheckCircle2 aria-hidden />
+                                  מחובר
+                                </Badge>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
@@ -1250,19 +1269,30 @@ export function OnboardingWizard({
               }}
             >
               <ArrowRight data-icon="inline-start" />
-              חזור
+              חזרו
             </Button>
-            <Button
-              type="button"
-              variant={hasAnyConnectedCard ? 'default' : 'outline'}
-              onClick={() => {
-                setSelectedCard(null)
-                goToStep(3)
-              }}
-            >
-              {hasAnyConnectedCard ? 'המשך לסיכום' : 'דלג לשלב הבא'}
-              <ArrowLeft data-icon="inline-end" />
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-xs text-muted-foreground hover:text-foreground"
+                onClick={handleExitSkip}
+              >
+                דלגו לסקירה
+              </Button>
+              <Button
+                type="button"
+                variant={hasAnyConnectedCard ? 'default' : 'outline'}
+                onClick={() => {
+                  setSelectedCard(null)
+                  goToStep(3)
+                }}
+              >
+                {hasAnyConnectedCard ? 'המשיכו לסיכום' : 'דלגו לשלב הבא'}
+                <ArrowLeft data-icon="inline-end" />
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -1282,7 +1312,7 @@ export function OnboardingWizard({
                   </h2>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  החיבור נשמר, אבל עדיין לא נקלטו תנועות — אפשר להמשיך לסקירה
+                  החיבור נשמר, אבל עדיין לא נקלטו תנועות — תוכלו להמשיך לסקירה
                   או לסנכרן ממקורות.
                 </p>
               </div>
@@ -1297,11 +1327,7 @@ export function OnboardingWizard({
                   <RotateCcw data-icon="inline-start" />
                   למקורות וסנכרון
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleExitComplete}
-                >
+                <Button type="button" size="sm" onClick={handleExitComplete}>
                   לסקירה המלאה
                   <ArrowLeft data-icon="inline-end" />
                 </Button>
@@ -1310,30 +1336,27 @@ export function OnboardingWizard({
           ) : (
             <>
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="size-5 text-primary" aria-hidden />
-                  <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
-                    התמונה הראשונה שלך מוכנה!
-                  </h2>
-                </div>
+                <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                  התמונה הראשונה שלכם מוכנה
+                </h2>
                 <p className="text-sm text-muted-foreground">
-                  הנתונים סונכרנו מקומית ומנותחים על המחשב שלך.
+                  הנתונים סונכרנו מקומית ומנותחים על המחשב שלכם.
                 </p>
               </div>
 
-              {/* Hero headline insight card */}
-              <Card className="border-primary/25 bg-primary/5">
-                <CardHeader className="pb-2">
-                  <CardDescription className="text-xs font-medium text-primary">
-                    תובנה ראשונה מהנתונים שלך
-                  </CardDescription>
-                  <CardTitle className="text-lg leading-snug font-semibold sm:text-xl">
-                    {step3Summary.headlineInsight.kind === 'recurring' && (
+              {/* Calm, trustworthy hero headline insight */}
+              <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/25 p-5">
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    תובנה ראשונה מהנתונים שלכם
+                  </span>
+                  <h3 className="text-lg leading-snug font-semibold sm:text-xl">
+                    {step3Summary.headlineInsight.kind === 'subscriptions' && (
                       <>
                         זיהינו{' '}
                         {step3Summary.headlineInsight.count === 1
-                          ? 'מנוי או הוצאה קבועה אחת'
-                          : `${step3Summary.headlineInsight.count} מנויים והוצאות קבועות`}{' '}
+                          ? 'מנוי אחד'
+                          : `${step3Summary.headlineInsight.count} מנויים`}{' '}
                         בסך{' '}
                         <bdi dir="ltr" className="tabular-nums">
                           {formatWholeCurrency(
@@ -1345,7 +1368,10 @@ export function OnboardingWizard({
                     )}
                     {step3Summary.headlineInsight.kind === 'cashflow' && (
                       <>
-                        החודש הוצאתם{' '}
+                        {step3Summary.headlineInsight.monthLabel
+                          ? `ב${step3Summary.headlineInsight.monthLabel}`
+                          : 'החודש'}{' '}
+                        הוצאתם{' '}
                         <bdi dir="ltr" className="tabular-nums">
                           {formatWholeCurrency(
                             step3Summary.headlineInsight.expensesIls,
@@ -1380,47 +1406,55 @@ export function OnboardingWizard({
                         )}
                       </>
                     )}
-                  </CardTitle>
-                </CardHeader>
+                  </h3>
+                </div>
 
-                {step3Summary.headlineInsight.kind === 'recurring' &&
+                {step3Summary.headlineInsight.kind === 'subscriptions' &&
                   step3Summary.headlineInsight.topCharges.length > 0 && (
-                    <CardContent className="flex flex-col gap-2 pt-0">
-                      <ul className="flex flex-wrap gap-2">
-                        {step3Summary.headlineInsight.topCharges.map((item) => (
-                          <li
-                            key={item.id}
-                            className="inline-flex items-center gap-1.5 rounded-md border bg-background/80 px-2.5 py-1 text-xs"
-                          >
-                            <span className="font-medium">
-                              {item.displayName}
-                            </span>
-                            <span className="text-muted-foreground">·</span>
-                            <bdi
-                              dir="ltr"
-                              className="text-muted-foreground tabular-nums"
-                            >
+                    <ul
+                      aria-label="מנויים שזוהו"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {step3Summary.headlineInsight.topCharges.map((item) => (
+                        <li
+                          key={item.id}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-background/80 px-2.5 py-1 text-xs text-foreground"
+                        >
+                          <span className="font-medium">
+                            {item.displayName}
+                          </span>
+                          <span className="text-muted-foreground">·</span>
+                          <span className="text-muted-foreground">
+                            <bdi dir="ltr" className="tabular-nums">
                               {formatWholeCurrency(item.monthlyEquivalentIls)}
-                              /חודש
-                            </bdi>
-                          </li>
-                        ))}
-                      </ul>
-                    </CardContent>
+                            </bdi>{' '}
+                            לחודש
+                          </span>
+                        </li>
+                      ))}
+                      {step3Summary.headlineInsight.remainingCount > 0 && (
+                        <li className="inline-flex items-center rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                          <bdi dir="ltr" className="tabular-nums">
+                            +{step3Summary.headlineInsight.remainingCount}
+                          </bdi>
+                          &nbsp;נוספים
+                        </li>
+                      )}
+                    </ul>
                   )}
 
                 {step3Summary.headlineInsight.kind === 'cashflow' &&
                   step3Summary.headlineInsight.monthLabel && (
-                    <CardContent className="pt-0 text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       נתוני {step3Summary.headlineInsight.monthLabel} על בסיס
                       התנועות שסונכרנו מהבנק והכרטיסים.
-                    </CardContent>
+                    </p>
                   )}
-              </Card>
+              </div>
 
-              {/* Quiet secondary supporting metrics */}
+              {/* 3 non-duplicative supporting metric cards */}
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="flex flex-col gap-1 rounded-xl border bg-muted/15 p-3.5">
+                <div className="flex flex-col gap-1 rounded-xl border bg-background/60 p-3.5">
                   <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Landmark className="size-3.5" aria-hidden />
                     יתרה בחשבונות
@@ -1438,78 +1472,109 @@ export function OnboardingWizard({
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-1 rounded-xl border bg-muted/15 p-3.5">
+                <div className="flex flex-col gap-1 rounded-xl border bg-background/60 p-3.5">
                   <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <TrendingUp className="size-3.5" aria-hidden />
-                    תזרים החודש
+                    תזרים {cashflow?.monthLabel ?? 'החודש'}
                   </span>
-                  <bdi
-                    dir="ltr"
-                    className={cn(
-                      'w-fit text-lg font-semibold tabular-nums',
-                      cashflow &&
-                        cashflow.net.actualRemaining < 0 &&
-                        'text-destructive',
-                    )}
-                  >
-                    {formatWholeCurrency(cashflow?.net.actualRemaining)}
-                  </bdi>
+                  <div className="flex items-baseline gap-1.5">
+                    <bdi
+                      dir="ltr"
+                      className={cn(
+                        'text-lg font-semibold tabular-nums',
+                        cashflow &&
+                          cashflow.net.actualRemaining < 0 &&
+                          'text-destructive',
+                      )}
+                    >
+                      {formatWholeCurrency(cashflow?.net.actualRemaining)}
+                    </bdi>
+                    <span className="text-[11px] text-muted-foreground">
+                      נטו
+                    </span>
+                  </div>
                   <span className="text-[11px] text-muted-foreground">
-                    הוצאות{' '}
+                    הכנסות{' '}
+                    <bdi dir="ltr" className="tabular-nums">
+                      {formatWholeCurrency(cashflow?.income.actual)}
+                    </bdi>{' '}
+                    · הוצאות{' '}
                     <bdi dir="ltr" className="tabular-nums">
                       {formatWholeCurrency(cashflow?.spending.total)}
                     </bdi>
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-1 rounded-xl border bg-muted/15 p-3.5">
-                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Repeat className="size-3.5" aria-hidden />
-                    מנויים וקבועים
-                  </span>
-                  <div className="flex items-baseline gap-1">
-                    <bdi
-                      dir="ltr"
-                      className="text-lg font-semibold tabular-nums"
-                    >
-                      {formatWholeCurrency(
-                        recurring?.summary.monthlyTotalIls ?? 0,
-                      )}
-                    </bdi>
+                {step3Summary.fixedBillCount > 0 &&
+                step3Summary.fixedBillsMonthlyIls > 0 ? (
+                  <div className="flex flex-col gap-1 rounded-xl border bg-background/60 p-3.5">
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Repeat className="size-3.5" aria-hidden />
+                      הוצאות קבועות
+                    </span>
+                    <div className="flex items-baseline gap-1.5">
+                      <bdi
+                        dir="ltr"
+                        className="text-lg font-semibold tabular-nums"
+                      >
+                        {formatWholeCurrency(step3Summary.fixedBillsMonthlyIls)}
+                      </bdi>
+                      <span className="text-[11px] text-muted-foreground">
+                        לחודש
+                      </span>
+                    </div>
                     <span className="text-[11px] text-muted-foreground">
-                      /חודש
+                      {step3Summary.fixedBillCount === 1
+                        ? 'הוצאה קבועה אחת'
+                        : `${step3Summary.fixedBillCount} הוצאות קבועות`}
                     </span>
                   </div>
-                  <span className="text-[11px] text-muted-foreground">
-                    {recurring?.summary.activeCount
-                      ? `${recurring.summary.activeCount} חיובים פעילים`
-                      : 'יזוהו עם הצטברות היסטוריה'}
-                  </span>
-                </div>
+                ) : (
+                  <div className="flex flex-col gap-1 rounded-xl border bg-background/60 p-3.5">
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <ReceiptText className="size-3.5" aria-hidden />
+                      תנועות שנקלטו
+                    </span>
+                    <bdi
+                      dir="ltr"
+                      className="w-fit text-lg font-semibold tabular-nums"
+                    >
+                      {formatCount(step3Summary.totalTransactions)}
+                    </bdi>
+                    <span className="text-[11px] text-muted-foreground">
+                      סווגו אוטומטית מקומית
+                    </span>
+                  </div>
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-muted-foreground">
-                  אפשר להמשיך להשלים אחר כך:
+              {/* Clearly actionable next-step buttons */}
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  אפשר להשלים בהמשך:
                 </span>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  nativeButton={false}
-                  render={<Link to="/sources" onClick={handleExitComplete} />}
-                >
-                  <Building2 data-icon="inline-start" />
-                  ייבוא מסלקה פנסיונית
-                </Button>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  nativeButton={false}
-                  render={<Link to="/accounts" onClick={handleExitComplete} />}
-                >
-                  <Home data-icon="inline-start" />
-                  הוספת דירה / משכנתא
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    nativeButton={false}
+                    render={<Link to="/sources" onClick={handleExitComplete} />}
+                  >
+                    <Building2 data-icon="inline-start" />
+                    ייבוא מסלקה פנסיונית
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    nativeButton={false}
+                    render={
+                      <Link to="/accounts" onClick={handleExitComplete} />
+                    }
+                  >
+                    <Home data-icon="inline-start" />
+                    הוספת דירה / משכנתא
+                  </Button>
+                </div>
               </div>
             </>
           )}
@@ -1522,7 +1587,7 @@ export function OnboardingWizard({
               onClick={() => goToStep(2)}
             >
               <ArrowRight data-icon="inline-start" />
-              חזור לכרטיסי אשראי
+              חזרו לכרטיסי האשראי
             </Button>
             {step3Summary.headlineInsight.kind !== 'empty' && (
               <Button type="button" size="lg" onClick={handleExitComplete}>

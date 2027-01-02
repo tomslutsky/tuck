@@ -33,6 +33,7 @@ import {
   OPEN_ASSISTANT_EVENT,
   type OpenAssistantEventDetail,
 } from '~/lib/assistantEvents'
+import { useSyncActivity } from '~/lib/SyncActivityContext'
 import { ALL_NAV_ITEMS, NAV_GROUPS } from '~/lib/navigation'
 import { usePensionOverview, usePortfolioOverview } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
@@ -96,6 +97,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pageLabel =
     ALL_NAV_ITEMS.find(({ to }) => to === current)?.label ?? 'Tuck'
   const reserveTrafficLights = useMacTrafficLightsInset()
+  const { isOnboardingActive } = useSyncActivity()
   const { data: portfolio } = usePortfolioOverview()
   const { data: pension } = usePensionOverview()
   const hasInvestments =
@@ -244,7 +246,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
             <div className="app-no-drag flex items-center gap-1">
               <NavbarUpdateIndicator />
-              <NavbarHealthIndicator />
+              {!isOnboardingActive && <NavbarHealthIndicator />}
               <Tooltip>
                 <TooltipTrigger
                   render={

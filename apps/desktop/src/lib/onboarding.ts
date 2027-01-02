@@ -19,6 +19,11 @@ export const PRIMARY_BANK_IDS: ReadonlyArray<RawIngestionProvider> = [
   'oneZero',
   'yahav',
   'beinleumi',
+  'otsarHahayal',
+  'mercantile',
+  'massad',
+  'union',
+  'pagi',
 ]
 
 export const PRIMARY_CARD_IDS: ReadonlyArray<RawIngestionProvider> = [
@@ -27,6 +32,12 @@ export const PRIMARY_CARD_IDS: ReadonlyArray<RawIngestionProvider> = [
   'isracard',
   'amex',
 ]
+
+const NON_BANK_PROVIDERS = new Set<RawIngestionProvider>([
+  ...PRIMARY_CARD_IDS,
+  'behatsdaa',
+  'beyahadBishvilha',
+])
 
 const SUPPORTED_CARD_ISSUERS = new Set<RawIngestionProvider>(PRIMARY_CARD_IDS)
 
@@ -103,14 +114,31 @@ export function selectOrderedProviders(
   return selected
 }
 
-export function getOnboardingProviderHint(providerId: RawIngestionProvider) {
+/**
+ * Returns ALL supported bank providers returned by `listProviders()`,
+ * ordered with major banks first and any additional banks appended after.
+ */
+export function selectSupportedBanks(
+  providers: ReadonlyArray<ProviderDescriptor>,
+) {
+  const banks = providers.filter((p) => !NON_BANK_PROVIDERS.has(p.id))
+  const ordered = selectOrderedProviders(banks, PRIMARY_BANK_IDS)
+  const seen = new Set(ordered.map((p) => p.id))
+  for (const bank of banks) {
+    if (!seen.has(bank.id)) {
+      ordered.push(bank)
+      seen.add(bank.id)
+    }
+  }
+  return ordered
+}
+
+export function getOnboardingLiveSyncHint(providerId: RawIngestionProvider) {
   switch (providerId) {
-    case 'hapoalim':
-      return 'בפעם הראשונה ייפתח חלון דפדפן לאימות SMS חד-פעמי'
     case 'oneZero':
-      return 'בסנכרון הראשון יידרש קוד אימות חד-פעמי מאפליקציית וואן זירו'
+      return 'בפעם הראשונה ייתכן קוד אימות מאפליקציית וואן זירו — ייפתח חלון דפדפן לאימות'
     default:
-      return null
+      return 'בפעם הראשונה ייתכן קוד SMS מהבנק — ייפתח חלון דפדפן לאימות'
   }
 }
 
@@ -212,32 +240,21 @@ export function detectClientPlatform(): ClientPlatformKind {
   return 'other'
 }
 
-export function getCredentialVaultText(platform?: string | null) {
+export function getOnboardingTrustLine(platform?: string | null) {
   switch (normalizeClientPlatform(platform)) {
     case 'win32':
-      return 'הסיסמה נשמרת בכספת המוצפנת של Windows (Credential Manager)'
+      return 'אין ל־Tuck שרתים. הפרטים עוברים רק בין המחשב שלכם לבנק ונשמרים ב־Windows Credential Manager.'
     case 'darwin':
-      return 'הסיסמה נשמרת בכספת המוצפנת של המק (macOS Keychain)'
+      return 'אין ל־Tuck שרתים. הפרטים עוברים רק בין המחשב שלכם לבנק ונשמרים ב־macOS Keychain.'
     default:
-      return 'הסיסמה נשמרת מוצפנת מקומית במחשב שלך'
-  }
-}
-
-export function getCredentialVaultShortLabel(platform?: string | null) {
-  switch (normalizeClientPlatform(platform)) {
-    case 'win32':
-      return 'שמור ב־Windows Credential Manager בלבד'
-    case 'darwin':
-      return 'שמור ב־macOS Keychain בלבד'
-    default:
-      return 'שמור מוצפן מקומית במחשב בלבד'
+      return 'אין ל־Tuck שרתים. הפרטים עוברים רק בין המחשב שלכם לבנק ונשמרים מוצפנים מקומית.'
   }
 }
 
 export function formatCardDetectionWindow(windowLabel?: string | null) {
   const trimmed = windowLabel?.trim()
   if (!trimmed || trimmed === '60 ימים אחרונים') {
-    return 'ב-60 הימים האחרונים'
+    return 'ב־60 הימים האחרונים'
   }
   if (trimmed.startsWith('ב')) return trimmed
   return `ב־${trimmed}`
@@ -246,11 +263,14 @@ export function formatCardDetectionWindow(windowLabel?: string | null) {
 export type OnboardingHeadlineInsight =
   | { kind: 'empty' }
   | {
-      kind: 'recurring'
+      kind: 'subscriptions'
       count: number
       monthlyTotalIls: number
       annualTotalIls: number
-      topCharges: Array<Pick<RecurringChargeDto, 'id' | 'displayName' | 'monthlyEquivalentIls'>>
+      topCharges: Array<
+        Pick<RecurringChargeDto, 'id' | 'displayName' | 'monthlyEquivalentIls'>
+      >
+      remainingCount: number
     }
   | {
       kind: 'cashflow'
@@ -279,28 +299,33 @@ export function computeOnboardingHeadlineInsight({
     return { kind: 'empty' }
   }
 
-  if (recurring && recurring.summary.monthlyTotalIls > 0) {
-    const activeItems = recurring.items
-      .filter((item) => item.status === 'active')
-      .sort((a, b) => b.monthlyEquivalentIls - a.monthlyEquivalentIls)
-    const count =
-      recurring.summary.activeCount > 0
-        ? recurring.summary.activeCount
-        : activeItems.length
-    const annualTotalIls =
-      recurring.summary.annualTotalIls > 0
-        ? recurring.summary.annualTotalIls
-        : Math.round(recurring.summary.monthlyTotalIls * 12)
+  // Strictly filter to active subscriptions — never lump rent/mortgage/fixed bills into "מנויים".
+  const activeSubscriptions = (recurring?.items ?? [])
+    .filter((item) => item.status === 'active' && item.kind === 'subscription')
+    .sort((a, b) => b.monthlyEquivalentIls - a.monthlyEquivalentIls)
+
+  if (activeSubscriptions.length > 0) {
+    const count = activeSubscriptions.length
+    const summedMonthly = activeSubscriptions.reduce(
+      (sum, item) => sum + item.monthlyEquivalentIls,
+      0,
+    )
+    const monthlyTotalIls =
+      recurring && recurring.summary.subscriptionsMonthlyIls > 0
+        ? recurring.summary.subscriptionsMonthlyIls
+        : summedMonthly
+    const annualTotalIls = Math.round(monthlyTotalIls * 12)
     return {
-      kind: 'recurring',
+      kind: 'subscriptions',
       count,
-      monthlyTotalIls: recurring.summary.monthlyTotalIls,
+      monthlyTotalIls,
       annualTotalIls,
-      topCharges: activeItems.slice(0, 3).map((item) => ({
+      topCharges: activeSubscriptions.slice(0, 3).map((item) => ({
         id: item.id,
         displayName: item.displayName,
         monthlyEquivalentIls: item.monthlyEquivalentIls,
       })),
+      remainingCount: Math.max(0, count - 3),
     }
   }
 

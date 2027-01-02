@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PRIMARY_BANK_IDS,
   computeOnboardingHeadlineInsight,
   extractCardOnboardingSuggestions,
   formatCardDetectionWindow,
-  getCredentialVaultText,
-  selectOrderedProviders,
+  getOnboardingTrustLine,
+  selectSupportedBanks,
 } from './onboarding.ts'
 import type {
   CardSettlementDiscrepanciesDto,
@@ -14,7 +13,10 @@ import type {
 } from '@tuck/backend'
 import type { ProviderDescriptor, RawIngestionProvider } from '@tuck/collector'
 
-function makeProvider(id: RawIngestionProvider, name: string): ProviderDescriptor {
+function makeProvider(
+  id: RawIngestionProvider,
+  name: string,
+): ProviderDescriptor {
   return {
     id,
     name,
@@ -27,17 +29,32 @@ function makeProvider(id: RawIngestionProvider, name: string): ProviderDescripto
 const ALL_PROVIDERS: Array<ProviderDescriptor> = [
   makeProvider('leumi', 'Bank Leumi'),
   makeProvider('hapoalim', 'Bank Hapoalim'),
+  makeProvider('otsarHahayal', 'Otsar Hahayal'),
+  makeProvider('mercantile', 'Mercantile'),
+  makeProvider('massad', 'Massad'),
+  makeProvider('union', 'Union Bank'),
+  makeProvider('pagi', 'Pagi'),
   makeProvider('discount', 'Discount Bank'),
   makeProvider('visaCal', 'Visa Cal'),
   makeProvider('max', 'Max'),
   makeProvider('isracard', 'Isracard'),
   makeProvider('amex', 'Amex'),
+  makeProvider('behatsdaa', 'Behatsdaa'),
 ]
 
 describe('onboarding helpers', () => {
-  it('filters and orders primary banks strictly from supported providers', () => {
-    const ordered = selectOrderedProviders(ALL_PROVIDERS, PRIMARY_BANK_IDS)
-    expect(ordered.map((p) => p.id)).toEqual(['hapoalim', 'leumi', 'discount'])
+  it('returns all supported banks ordered with major banks first and excludes cards and clubs', () => {
+    const banks = selectSupportedBanks(ALL_PROVIDERS)
+    expect(banks.map((p) => p.id)).toEqual([
+      'hapoalim',
+      'leumi',
+      'discount',
+      'otsarHahayal',
+      'mercantile',
+      'massad',
+      'union',
+      'pagi',
+    ])
   })
 
   it('extracts detected card issuers sorted by amount and excludes unknown/unsupported issuers', () => {
@@ -85,7 +102,10 @@ describe('onboarding helpers', () => {
       connectedCardProviders: new Set(['max']),
     })
 
-    expect(result.detected.map((d) => d.provider.id)).toEqual(['visaCal', 'max'])
+    expect(result.detected.map((d) => d.provider.id)).toEqual([
+      'visaCal',
+      'max',
+    ])
     expect(result.detected[0]).toMatchObject({
       detectedAmountIls: 6_420,
       isConnected: false,
@@ -116,107 +136,172 @@ describe('onboarding helpers', () => {
     ])
   })
 
-  it('returns OS-aware credential vault copy for macOS, Windows, and fallback', () => {
-    expect(getCredentialVaultText('darwin')).toBe(
-      'הסיסמה נשמרת בכספת המוצפנת של המק (macOS Keychain)',
+  it('returns OS-aware trust line copy for macOS, Windows, and fallback', () => {
+    expect(getOnboardingTrustLine('darwin')).toBe(
+      'אין ל־Tuck שרתים. הפרטים עוברים רק בין המחשב שלכם לבנק ונשמרים ב־macOS Keychain.',
     )
-    expect(getCredentialVaultText('win32')).toBe(
-      'הסיסמה נשמרת בכספת המוצפנת של Windows (Credential Manager)',
+    expect(getOnboardingTrustLine('win32')).toBe(
+      'אין ל־Tuck שרתים. הפרטים עוברים רק בין המחשב שלכם לבנק ונשמרים ב־Windows Credential Manager.',
     )
-    expect(getCredentialVaultText('linux')).toBe(
-      'הסיסמה נשמרת מוצפנת מקומית במחשב שלך',
+    expect(getOnboardingTrustLine('linux')).toBe(
+      'אין ל־Tuck שרתים. הפרטים עוברים רק בין המחשב שלכם לבנק ונשמרים מוצפנים מקומית.',
     )
   })
 
-  it('formats card detection window copy cleanly', () => {
+  it('formats card detection window copy cleanly with Hebrew maqaf', () => {
     expect(formatCardDetectionWindow('60 ימים אחרונים')).toBe(
-      'ב-60 הימים האחרונים',
+      'ב־60 הימים האחרונים',
     )
-    expect(formatCardDetectionWindow(undefined)).toBe('ב-60 הימים האחרונים')
+    expect(formatCardDetectionWindow(undefined)).toBe('ב־60 הימים האחרונים')
     expect(formatCardDetectionWindow('דצמבר 2026')).toBe('ב־דצמבר 2026')
   })
 
-  it('computes Step 3 headline insight in priority order with honest empty fallback', () => {
+  it('filters Step 3 headline insight strictly to subscriptions, excludes fixed bills, and reports remainingCount', () => {
     expect(
       computeOnboardingHeadlineInsight({
         accountCount: 0,
       }),
     ).toEqual({ kind: 'empty' })
 
-    const recurring = {
+    const cashflow = {
+      monthLabel: 'ינואר 2027',
+      income: { actual: 22_000 },
+      spending: { total: 14_500 },
+    } as unknown as MonthlyCashFlowDto
+
+    // Mix of 5 active subscriptions + 1 fixed bill (rent) + 1 cancelled subscription
+    const mixedRecurring = {
       summary: {
-        activeCount: 2,
-        subscriptionCount: 2,
-        fixedBillCount: 0,
-        monthlyTotalIls: 250,
-        subscriptionsMonthlyIls: 250,
-        fixedBillsMonthlyIls: 0,
-        annualTotalIls: 3000,
+        activeCount: 6,
+        subscriptionCount: 5,
+        fixedBillCount: 1,
+        monthlyTotalIls: 6_350,
+        subscriptionsMonthlyIls: 350,
+        fixedBillsMonthlyIls: 6_000,
+        annualTotalIls: 76_200,
         priceIncreaseCount: 0,
         dismissedCount: 0,
       },
       items: [
         {
-          id: 'r1',
+          id: 'rent',
+          displayName: 'שכר דירה',
+          kind: 'fixed_bill',
+          monthlyEquivalentIls: 6_000,
+          status: 'active',
+        },
+        {
+          id: 's1',
           displayName: 'נטפליקס',
+          kind: 'subscription',
           monthlyEquivalentIls: 70,
           status: 'active',
         },
         {
-          id: 'r2',
+          id: 's2',
           displayName: 'חדר כושר',
-          monthlyEquivalentIls: 180,
+          kind: 'subscription',
+          monthlyEquivalentIls: 150,
+          status: 'active',
+        },
+        {
+          id: 's3',
+          displayName: 'ספוטיפיי',
+          kind: 'subscription',
+          monthlyEquivalentIls: 30,
+          status: 'active',
+        },
+        {
+          id: 's4',
+          displayName: 'אייקלאוד',
+          kind: 'subscription',
+          monthlyEquivalentIls: 40,
+          status: 'active',
+        },
+        {
+          id: 's5',
+          displayName: 'פרטנר',
+          kind: 'subscription',
+          monthlyEquivalentIls: 60,
+          status: 'active',
+        },
+        {
+          id: 's6',
+          displayName: 'מנוי שבוטל',
+          kind: 'subscription',
+          monthlyEquivalentIls: 99,
+          status: 'possibly_cancelled',
+        },
+      ],
+    } as unknown as RecurringChargesResultDto
+
+    // Priority 1: subscriptions ONLY (excludes rent & cancelled), top 3 + remainingCount = 2
+    const subInsight = computeOnboardingHeadlineInsight({
+      accountCount: 2,
+      totalBalanceIls: 42_000,
+      cashflow,
+      recurring: mixedRecurring,
+    })
+    expect(subInsight).toEqual({
+      kind: 'subscriptions',
+      count: 5,
+      monthlyTotalIls: 350,
+      annualTotalIls: 4_200,
+      topCharges: [
+        { id: 's2', displayName: 'חדר כושר', monthlyEquivalentIls: 150 },
+        { id: 's1', displayName: 'נטפליקס', monthlyEquivalentIls: 70 },
+        { id: 's5', displayName: 'פרטנר', monthlyEquivalentIls: 60 },
+      ],
+      remainingCount: 2,
+    })
+
+    // Fixed bills ONLY (0 subscriptions) -> must fall back to cashflow, NEVER call rent a subscription
+    const fixedBillsOnly = {
+      summary: {
+        activeCount: 1,
+        subscriptionCount: 0,
+        fixedBillCount: 1,
+        monthlyTotalIls: 6_000,
+        subscriptionsMonthlyIls: 0,
+        fixedBillsMonthlyIls: 6_000,
+        annualTotalIls: 72_000,
+        priceIncreaseCount: 0,
+        dismissedCount: 0,
+      },
+      items: [
+        {
+          id: 'rent',
+          displayName: 'שכר דירה',
+          kind: 'fixed_bill',
+          monthlyEquivalentIls: 6_000,
           status: 'active',
         },
       ],
     } as unknown as RecurringChargesResultDto
 
-    const cashflow = {
-      monthLabel: 'ינואר 2027',
-      income: { actual: 22000 },
-      spending: { total: 14500 },
-    } as unknown as MonthlyCashFlowDto
-
-    // Priority 1: recurring charges
-    const recurringInsight = computeOnboardingHeadlineInsight({
+    const cashflowFallback = computeOnboardingHeadlineInsight({
       accountCount: 2,
-      totalBalanceIls: 42000,
+      totalBalanceIls: 42_000,
       cashflow,
-      recurring,
+      recurring: fixedBillsOnly,
     })
-    expect(recurringInsight).toEqual({
-      kind: 'recurring',
-      count: 2,
-      monthlyTotalIls: 250,
-      annualTotalIls: 3000,
-      topCharges: [
-        { id: 'r2', displayName: 'חדר כושר', monthlyEquivalentIls: 180 },
-        { id: 'r1', displayName: 'נטפליקס', monthlyEquivalentIls: 70 },
-      ],
-    })
-
-    // Priority 2: cashflow when no recurring charges exist
-    const cashflowInsight = computeOnboardingHeadlineInsight({
-      accountCount: 2,
-      totalBalanceIls: 42000,
-      cashflow,
-    })
-    expect(cashflowInsight).toEqual({
+    expect(cashflowFallback).toEqual({
       kind: 'cashflow',
-      expensesIls: 14500,
-      incomeIls: 22000,
+      expensesIls: 14_500,
+      incomeIls: 22_000,
       monthLabel: 'ינואר 2027',
     })
 
-    // Priority 3: accounts balance fallback
+    // Priority 3: accounts balance fallback when no subscriptions and no cashflow spending
     const accountsInsight = computeOnboardingHeadlineInsight({
       accountCount: 2,
-      totalBalanceIls: 42000,
+      totalBalanceIls: 42_000,
+      recurring: fixedBillsOnly,
     })
     expect(accountsInsight).toEqual({
       kind: 'accounts',
       accountCount: 2,
-      totalBalanceIls: 42000,
+      totalBalanceIls: 42_000,
     })
   })
 })
