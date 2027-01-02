@@ -22,6 +22,7 @@ import type {
   CommitEvent,
   DataSourceSummaryDto,
   IbkrConnectionDto,
+  InsightsResultDto,
   ManualAssetsListDto,
   MonthlyCashFlowDto,
   MonthlySpendingSummaryDto,
@@ -239,6 +240,7 @@ export const backendKeys = {
   assistantThread: (threadId: string) =>
     ['backend', 'assistantThread', threadId] as const,
   visitDiff: ['backend', 'visitDiff'] as const,
+  insights: ['backend', 'insights'] as const,
   dataSources: ['backend', 'dataSources'] as const,
   connections: ['backend', 'connections'] as const,
   connection: (connectionId: string) =>
@@ -267,6 +269,7 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'cardDiscrepancies'],
     ['backend', 'netWealth'],
     ['backend', 'visitDiff'],
+    ['backend', 'insights'],
     ['backend', 'setupHealthCheck'],
   ],
   cashflow: [
@@ -274,6 +277,7 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'cardDiscrepancies'],
     ['backend', 'cashflowEarmarks'],
     ['backend', 'visitDiff'],
+    ['backend', 'insights'],
     ['backend', 'setupHealthCheck'],
   ],
   investments: [
@@ -281,18 +285,21 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'ibkrConnection'],
     ['backend', 'netWealth'],
     ['backend', 'visitDiff'],
+    ['backend', 'insights'],
     ['backend', 'setupHealthCheck'],
   ],
   pension: [
     ['backend', 'pension'],
     ['backend', 'netWealth'],
     ['backend', 'visitDiff'],
+    ['backend', 'insights'],
     ['backend', 'setupHealthCheck'],
   ],
   planning: [
     ['backend', 'planningProfile'],
     ['backend', 'netWealth'],
     ['backend', 'visitDiff'],
+    ['backend', 'insights'],
   ],
   fx: [
     ['backend', 'portfolio'],
@@ -300,9 +307,11 @@ const DOMAIN_QUERY_KEYS: Record<
     ['backend', 'manualAssets'],
     ['backend', 'netWealth'],
     ['backend', 'visitDiff'],
+    ['backend', 'insights'],
     ['backend', 'setupHealthCheck'],
   ],
   visitDiff: [['backend', 'visitDiff']],
+  insights: [['backend', 'insights']],
   sync: [backendKeys.all],
 }
 
@@ -857,6 +866,36 @@ export function useVisitDiff() {
 export function useAcknowledgeVisitDiff() {
   return useMutation({
     mutationFn: () => trpc.visitDiff.acknowledge.mutate(),
+  })
+}
+
+export function useInsights() {
+  return useQuery<InsightsResultDto>({
+    queryKey: backendKeys.insights,
+    queryFn: () => trpc.insights.list.query(),
+    staleTime: Infinity,
+  })
+}
+
+export function useDismissInsight() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.insights.dismiss.mutate>[0],
+    ) => trpc.insights.dismiss.mutate(input),
+  })
+}
+
+export function useRestoreInsight() {
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof trpc.insights.restore.mutate>[0],
+    ) => trpc.insights.restore.mutate(input),
+  })
+}
+
+export function useRestoreAllInsights() {
+  return useMutation({
+    mutationFn: () => trpc.insights.restoreAll.mutate(),
   })
 }
 

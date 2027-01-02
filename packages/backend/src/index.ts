@@ -67,6 +67,13 @@ import {
 } from './household.ts'
 import { fetchIbkrFlexXml, readSecret, saveSecret } from './ibkr.ts'
 import {
+  INSIGHTS_DISCLAIMER_HE,
+  dismissInsight,
+  listInsights,
+  restoreAllInsights,
+  restoreInsight,
+} from './insights.ts'
+import {
   IBKR_FLEX_TOKEN_SECRET_KEY,
   getIbkrConnection,
   getIbkrConnectionRecord,
@@ -254,6 +261,17 @@ import type {
 } from './healthCheck.ts'
 import type { LocalHousehold } from './household.ts'
 import type { FetchIbkrFlexXmlResult, SyncIbkrResult } from './ibkr.ts'
+import type {
+  DismissInsightInput,
+  GetInsightsInput,
+  InsightDomain,
+  InsightDto,
+  InsightKey,
+  InsightLinkTo,
+  InsightSeverity,
+  InsightsResultDto,
+  RestoreInsightInput,
+} from './insights.ts'
 import type {
   IbkrConnectionDto,
   IbkrConnectionRecord,
@@ -456,7 +474,12 @@ export {
   getTransactionStats,
   getTransactionsByIds,
   getVisitDiff,
+  INSIGHTS_DISCLAIMER_HE,
   IBKR_FLEX_TOKEN_SECRET_KEY,
+  dismissInsight,
+  listInsights,
+  restoreAllInsights,
+  restoreInsight,
   inferManualAssetSide,
   ingestRawBankPayload,
   ingestSchwabCollection,
@@ -606,6 +629,15 @@ export type {
   HealthCheckItemDto,
   HealthCheckSeverity,
   HouseholdAnnotationDto,
+  DismissInsightInput,
+  GetInsightsInput,
+  InsightDomain,
+  InsightDto,
+  InsightKey,
+  InsightLinkTo,
+  InsightSeverity,
+  InsightsResultDto,
+  RestoreInsightInput,
   IbkrConnectionDto,
   IbkrConnectionRecord,
   IngestBatchReceipt,

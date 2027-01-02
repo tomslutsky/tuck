@@ -23,6 +23,7 @@ import { Button } from './ui/button'
 import { Progress } from './ui/progress'
 import { ChartContainer, ChartStyle } from './ui/chart'
 import type { ChartConfig } from './ui/chart'
+import { InsightsSection } from './InsightsSection'
 import { Skeleton } from './ui/skeleton'
 import { openAssistantWithPrompt } from '~/lib/assistantEvents'
 import {
@@ -966,6 +967,7 @@ export function OverviewView() {
           </Button>
         </section>
       )}
+      {hasUserData && <InsightsSection />}
       {accounts.length > 0 && (
         <Link
           to="/cashflow"

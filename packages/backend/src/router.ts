@@ -54,6 +54,12 @@ import { getSetupHealthCheck } from './healthCheck.ts'
 import { getLocalHousehold } from './household.ts'
 import { fetchIbkrFlexXml, readSecret, saveSecret } from './ibkr.ts'
 import {
+  dismissInsight,
+  listInsights,
+  restoreAllInsights,
+  restoreInsight,
+} from './insights.ts'
+import {
   IBKR_FLEX_TOKEN_SECRET_KEY,
   getIbkrConnection,
   getIbkrConnectionRecord,
@@ -1234,6 +1240,60 @@ export const appRouter = router({
           .optional(),
       )
       .query(({ ctx, input }) => ctx.runQuery(getSetupHealthCheck, input)),
+  }),
+
+  insights: router({
+    list: endpoint
+      .input(
+        z
+          .object({
+            asOfDate: z
+              .string()
+              .regex(/^\d{4}-\d{2}-\d{2}$/)
+              .optional(),
+          })
+          .optional(),
+      )
+      .query(({ ctx, input }) => ctx.runQuery(listInsights, input ?? {})),
+
+    dismiss: endpoint
+      .input(
+        z.object({
+          insightKey: z.enum([
+            'cashflow.subscription_price_hike',
+            'cashflow.open_installments_tail',
+            'cashflow.cash_floor_pressure',
+            'cashflow.net_runway',
+            'pension.management_fees',
+            'equity.section_102_and_concentration',
+            'wealth.idle_checking_cash',
+            'wealth.hidden_tax_and_fx',
+          ]),
+          fingerprint: z.string().min(1).max(512),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(dismissInsight, input)),
+
+    restore: endpoint
+      .input(
+        z.object({
+          insightKey: z.enum([
+            'cashflow.subscription_price_hike',
+            'cashflow.open_installments_tail',
+            'cashflow.cash_floor_pressure',
+            'cashflow.net_runway',
+            'pension.management_fees',
+            'equity.section_102_and_concentration',
+            'wealth.idle_checking_cash',
+            'wealth.hidden_tax_and_fx',
+          ]),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.runMutation(restoreInsight, input)),
+
+    restoreAll: endpoint.mutation(({ ctx }) =>
+      ctx.runMutation(restoreAllInsights),
+    ),
   }),
 })
 
