@@ -8,8 +8,18 @@ import type { ProviderDescriptor, RawIngestionProvider } from '@tuck/collector'
 
 export const ONBOARDING_ACTIVE_KEY = 'tuck:onboarding-active'
 export const ONBOARDING_DISMISSED_KEY = 'tuck:onboarding-dismissed'
+export const ONBOARDING_SKIPPED_KEY = 'tuck:onboarding-skipped'
+export const ONBOARDING_CHECKLIST_DISMISSED_KEY =
+  'tuck:onboarding-checklist-dismissed'
 
 export type OnboardingStep = 1 | 2 | 3
+
+export function parseOnboardingStep(value: unknown): OnboardingStep | undefined {
+  if (value === 1 || value === '1') return 1
+  if (value === 2 || value === '2') return 2
+  if (value === 3 || value === '3') return 3
+  return undefined
+}
 
 export const PRIMARY_BANK_IDS: ReadonlyArray<RawIngestionProvider> = [
   'hapoalim',
@@ -52,6 +62,10 @@ export function readOnboardingActiveStep(): OnboardingStep | null {
   } catch {
     return null
   }
+}
+
+export function getOnboardingActiveStep(): OnboardingStep | null {
+  return readOnboardingActiveStep()
 }
 
 export function setOnboardingActiveStep(step: OnboardingStep) {
@@ -98,6 +112,139 @@ export function clearOnboardingDismissed() {
     window.localStorage.removeItem(ONBOARDING_DISMISSED_KEY)
   } catch {
     // Ignore storage quota/access errors
+  }
+}
+
+export function isOnboardingSkipped() {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(ONBOARDING_SKIPPED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setOnboardingSkipped() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(ONBOARDING_SKIPPED_KEY, '1')
+    window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, '1')
+    window.localStorage.removeItem(ONBOARDING_ACTIVE_KEY)
+  } catch {
+    // Ignore storage quota/access errors
+  }
+}
+
+export function markOnboardingCompleted() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(ONBOARDING_ACTIVE_KEY)
+    window.localStorage.removeItem(ONBOARDING_SKIPPED_KEY)
+    window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, '1')
+  } catch {
+    // Ignore storage quota/access errors
+  }
+}
+
+export function isOnboardingChecklistDismissed() {
+  if (typeof window === 'undefined') return false
+  try {
+    return (
+      window.localStorage.getItem(ONBOARDING_CHECKLIST_DISMISSED_KEY) === '1'
+    )
+  } catch {
+    return false
+  }
+}
+
+export function setOnboardingChecklistDismissed() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(ONBOARDING_CHECKLIST_DISMISSED_KEY, '1')
+  } catch {
+    // Ignore storage quota/access errors
+  }
+}
+
+export function resolveAutoOnboardingRedirect({
+  isFirstRun,
+  activeStep,
+  dismissed,
+}: {
+  isFirstRun: boolean
+  activeStep: OnboardingStep | null
+  dismissed: boolean
+}): { shouldRedirect: boolean; step?: OnboardingStep } {
+  if (activeStep !== null) {
+    return { shouldRedirect: true, step: activeStep }
+  }
+  if (isFirstRun && !dismissed) {
+    return { shouldRedirect: true }
+  }
+  return { shouldRedirect: false }
+}
+
+export type MiniOnboardingChecklistItem =
+  | {
+      id: 'bank' | 'card'
+      label: string
+      done: boolean
+      to: '/onboarding'
+      search: { step: 1 | 2 }
+    }
+  | {
+      id: 'assets'
+      label: string
+      done: boolean
+      to: '/sources'
+    }
+
+export function computeMiniOnboardingChecklist({
+  skipped,
+  checklistDismissed,
+  hasBankAccount,
+  hasCardAccount,
+  hasAssetsOrPension,
+}: {
+  skipped: boolean
+  checklistDismissed: boolean
+  hasBankAccount: boolean
+  hasCardAccount: boolean
+  hasAssetsOrPension: boolean
+}) {
+  const visible =
+    skipped && !checklistDismissed && !(hasBankAccount && hasCardAccount)
+
+  const items: Array<MiniOnboardingChecklistItem> = [
+    {
+      id: 'bank',
+      label: 'חברו בנק ראשון',
+      done: hasBankAccount,
+      to: '/onboarding',
+      search: { step: 1 },
+    },
+    {
+      id: 'card',
+      label: 'חברו כרטיס אשראי',
+      done: hasCardAccount,
+      to: '/onboarding',
+      search: { step: 2 },
+    },
+    {
+      id: 'assets',
+      label: 'ייבאו מסלקה פנסיונית או הוסיפו נכסים (אופציונלי)',
+      done: hasAssetsOrPension,
+      to: '/sources',
+    },
+  ]
+
+  const completedCount = items.filter((item) => item.done).length
+
+  return {
+    visible,
+    completedCount,
+    totalCount: items.length,
+    items,
   }
 }
 

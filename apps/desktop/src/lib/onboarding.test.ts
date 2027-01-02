@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  computeMiniOnboardingChecklist,
   computeOnboardingHeadlineInsight,
   extractCardOnboardingSuggestions,
   formatCardDetectionWindow,
   getOnboardingTrustLine,
+  parseOnboardingStep,
+  resolveAutoOnboardingRedirect,
   selectSupportedBanks,
 } from './onboarding.ts'
 import type {
@@ -303,5 +306,117 @@ describe('onboarding helpers', () => {
       accountCount: 2,
       totalBalanceIls: 42_000,
     })
+  })
+
+  it('parses valid onboarding step search params and rejects invalid values', () => {
+    expect(parseOnboardingStep(1)).toBe(1)
+    expect(parseOnboardingStep('2')).toBe(2)
+    expect(parseOnboardingStep(3)).toBe(3)
+    expect(parseOnboardingStep('3')).toBe(3)
+    expect(parseOnboardingStep(0)).toBeUndefined()
+    expect(parseOnboardingStep(4)).toBeUndefined()
+    expect(parseOnboardingStep('foo')).toBeUndefined()
+    expect(parseOnboardingStep(undefined)).toBeUndefined()
+  })
+
+  it('resolves first-run and mid-wizard auto-redirect without redirecting existing users', () => {
+    // Brand-new user -> redirect to /onboarding
+    expect(
+      resolveAutoOnboardingRedirect({
+        isFirstRun: true,
+        activeStep: null,
+        dismissed: false,
+      }),
+    ).toEqual({ shouldRedirect: true })
+
+    // Mid-wizard user (even after bank synced so isFirstRun is false) -> keep on active step
+    expect(
+      resolveAutoOnboardingRedirect({
+        isFirstRun: false,
+        activeStep: 2,
+        dismissed: false,
+      }),
+    ).toEqual({ shouldRedirect: true, step: 2 })
+
+    // Skipped / dismissed first-run user -> stay on /
+    expect(
+      resolveAutoOnboardingRedirect({
+        isFirstRun: true,
+        activeStep: null,
+        dismissed: true,
+      }),
+    ).toEqual({ shouldRedirect: false })
+
+    // Existing user with data -> never redirect
+    expect(
+      resolveAutoOnboardingRedirect({
+        isFirstRun: false,
+        activeStep: null,
+        dismissed: false,
+      }),
+    ).toEqual({ shouldRedirect: false })
+  })
+
+  it('computes compact mini-onboarding checklist visibility and live completion state', () => {
+    // Skipped user with 0 accounts -> visible, 0/3 done
+    const skippedEmpty = computeMiniOnboardingChecklist({
+      skipped: true,
+      checklistDismissed: false,
+      hasBankAccount: false,
+      hasCardAccount: false,
+      hasAssetsOrPension: false,
+    })
+    expect(skippedEmpty.visible).toBe(true)
+    expect(skippedEmpty.completedCount).toBe(0)
+    expect(skippedEmpty.items.map((i) => ({ id: i.id, done: i.done }))).toEqual(
+      [
+        { id: 'bank', done: false },
+        { id: 'card', done: false },
+        { id: 'assets', done: false },
+      ],
+    )
+
+    // Skipped user with bank connected but no card yet -> still visible, 1/3 done
+    const bankOnly = computeMiniOnboardingChecklist({
+      skipped: true,
+      checklistDismissed: false,
+      hasBankAccount: true,
+      hasCardAccount: false,
+      hasAssetsOrPension: false,
+    })
+    expect(bankOnly.visible).toBe(true)
+    expect(bankOnly.completedCount).toBe(1)
+    expect(bankOnly.items[0]?.done).toBe(true)
+    expect(bankOnly.items[1]?.done).toBe(false)
+
+    // Automatically hides once both bank AND card are connected
+    const bothConnected = computeMiniOnboardingChecklist({
+      skipped: true,
+      checklistDismissed: false,
+      hasBankAccount: true,
+      hasCardAccount: true,
+      hasAssetsOrPension: false,
+    })
+    expect(bothConnected.visible).toBe(false)
+
+    // Permanently hides when user dismissed the checklist
+    const dismissed = computeMiniOnboardingChecklist({
+      skipped: true,
+      checklistDismissed: true,
+      hasBankAccount: false,
+      hasCardAccount: false,
+      hasAssetsOrPension: false,
+    })
+    expect(dismissed.visible).toBe(false)
+
+    // Never shows to existing users who did not skip onboarding
+    const existingUser = computeMiniOnboardingChecklist({
+      skipped: false,
+      checklistDismissed: false,
+      hasBankAccount: true,
+      hasCardAccount: false,
+      hasAssetsOrPension: true,
+    })
+    expect(existingUser.visible).toBe(false)
   })
 })

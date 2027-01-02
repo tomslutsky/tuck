@@ -64,9 +64,11 @@ import {
   extractCardOnboardingSuggestions,
   getOnboardingLiveSyncHint,
   getOnboardingTrustLine,
+  markOnboardingCompleted,
   normalizeClientPlatform,
   selectSupportedBanks,
   setOnboardingActiveStep,
+  setOnboardingSkipped,
 } from '~/lib/onboarding'
 import {
   backendKeys,
@@ -89,7 +91,6 @@ import type { PortfolioOverviewData } from '~/lib/trpc'
 
 interface OnboardingWizardProps {
   initialStep: OnboardingStep
-  onActivate: () => void
   onComplete: () => void
   onSkip: () => void
 }
@@ -671,7 +672,6 @@ function InlineProviderConnect({
 
 export function OnboardingWizard({
   initialStep,
-  onActivate,
   onComplete,
   onSkip,
 }: OnboardingWizardProps) {
@@ -708,6 +708,10 @@ export function OnboardingWizard({
   const { data: dataSources } = useDataSources()
 
   useEffect(() => enterOnboardingFocus(), [enterOnboardingFocus])
+
+  useEffect(() => {
+    setStep(initialStep)
+  }, [initialStep])
 
   useEffect(() => {
     return () => {
@@ -761,6 +765,16 @@ export function OnboardingWizard({
     onSkip()
   }
 
+  function handleLinkComplete() {
+    dismissOutcome()
+    markOnboardingCompleted()
+  }
+
+  function handleLinkSkip() {
+    dismissOutcome()
+    setOnboardingSkipped()
+  }
+
   function goToStep(nextStep: OnboardingStep) {
     if (autoAdvanceTimerRef.current !== null) {
       window.clearTimeout(autoAdvanceTimerRef.current)
@@ -768,7 +782,6 @@ export function OnboardingWizard({
     }
     setStep(nextStep)
     setOnboardingActiveStep(nextStep)
-    onActivate()
   }
 
   function findReusableConnectionId(providerId: RawIngestionProvider) {
@@ -780,13 +793,11 @@ export function OnboardingWizard({
 
   function handleBankSyncStarted() {
     setOnboardingActiveStep(1)
-    onActivate()
   }
 
   function handleBankSyncSuccess(providerId: RawIngestionProvider) {
     setSyncedBankProvider(providerId)
     setOnboardingActiveStep(2)
-    onActivate()
     if (autoAdvanceTimerRef.current !== null) {
       window.clearTimeout(autoAdvanceTimerRef.current)
     }
@@ -971,7 +982,6 @@ export function OnboardingWizard({
                         type="button"
                         onClick={() => {
                           setOnboardingActiveStep(1)
-                          onActivate()
                           setSelectedBank(bank)
                         }}
                         className={cn(
@@ -1006,7 +1016,7 @@ export function OnboardingWizard({
                   size="xs"
                   className="text-foreground"
                   nativeButton={false}
-                  render={<Link to="/sources" onClick={handleExitSkip} />}
+                  render={<Link to="/sources" onClick={handleLinkSkip} />}
                 >
                   <FileSpreadsheet data-icon="inline-start" />
                   ייבוא קובץ Excel / CSV
@@ -1080,7 +1090,6 @@ export function OnboardingWizard({
                 existingConnectionId={findReusableConnectionId(selectedCard.id)}
                 onSyncStarted={() => {
                   setOnboardingActiveStep(2)
-                  onActivate()
                 }}
                 onSyncSuccess={(providerId) =>
                   handleCardSyncSuccess(providerId)
@@ -1558,7 +1567,7 @@ export function OnboardingWizard({
                     variant="outline"
                     size="sm"
                     nativeButton={false}
-                    render={<Link to="/sources" onClick={handleExitComplete} />}
+                    render={<Link to="/sources" onClick={handleLinkComplete} />}
                   >
                     <Building2 data-icon="inline-start" />
                     ייבוא מסלקה פנסיונית
@@ -1568,7 +1577,7 @@ export function OnboardingWizard({
                     size="sm"
                     nativeButton={false}
                     render={
-                      <Link to="/accounts" onClick={handleExitComplete} />
+                      <Link to="/accounts" onClick={handleLinkComplete} />
                     }
                   >
                     <Home data-icon="inline-start" />
