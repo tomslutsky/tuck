@@ -19,8 +19,10 @@ import { RecurringView } from '~/components/RecurringView'
 import { SourcesView } from '~/components/SourcesView'
 import { WorkspaceShell } from '~/components/WorkspaceShell'
 import { ConnectionPage } from '~/routes/ConnectionPage'
+import { OnboardingPage } from '~/routes/OnboardingPage'
 import { ProviderPage } from '~/routes/ProviderPage'
 import { SettingsPage } from '~/routes/SettingsPage'
+import { parseOnboardingStep } from '~/lib/onboarding'
 import type { QueryClient } from '@tanstack/react-query'
 
 export interface RouterContext {
@@ -44,6 +46,19 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   component: OverviewView,
+})
+
+const onboardingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/onboarding',
+  validateSearch: (search: Record<string, unknown>) => {
+    const step = parseOnboardingStep(search.step)
+    return step ? { step } : {}
+  },
+  component: function OnboardingRouteComponent() {
+    const { step } = onboardingRoute.useSearch()
+    return <OnboardingPage initialStep={step} />
+  },
 })
 
 const cashflowRoute = createRoute({
@@ -206,6 +221,7 @@ const settingsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  onboardingRoute,
   cashflowRoute,
   transactionsRoute,
   recurringRoute,

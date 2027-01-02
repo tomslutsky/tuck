@@ -55,7 +55,10 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'desktop',
-          include: ['apps/desktop/electron/**/*.test.ts'],
+          include: [
+            'apps/desktop/electron/**/*.test.ts',
+            'apps/desktop/src/lib/**/*.test.ts',
+          ],
           environment: 'node',
         },
       },

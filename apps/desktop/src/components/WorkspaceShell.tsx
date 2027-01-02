@@ -33,6 +33,7 @@ import {
   OPEN_ASSISTANT_EVENT,
   type OpenAssistantEventDetail,
 } from '~/lib/assistantEvents'
+import { useSyncActivity } from '~/lib/SyncActivityContext'
 import { ALL_NAV_ITEMS, NAV_GROUPS } from '~/lib/navigation'
 import { usePensionOverview, usePortfolioOverview } from '~/lib/trpc'
 import { cn } from '~/lib/utils'
@@ -89,6 +90,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       }
     },
   })
+  const isOnboardingRoute = pathname === '/onboarding'
   const current =
     pathname.startsWith('/providers/') || pathname.startsWith('/connections/')
       ? '/sources'
@@ -96,6 +98,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pageLabel =
     ALL_NAV_ITEMS.find(({ to }) => to === current)?.label ?? 'Tuck'
   const reserveTrafficLights = useMacTrafficLightsInset()
+  const { isOnboardingActive } = useSyncActivity()
   const { data: portfolio } = usePortfolioOverview()
   const { data: pension } = usePensionOverview()
   const hasInvestments =
@@ -121,6 +124,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
+    if (isOnboardingRoute) return
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
         e.preventDefault()
@@ -145,7 +149,34 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener(OPEN_ASSISTANT_EVENT, onOpenAssistant)
     }
-  }, [])
+  }, [isOnboardingRoute])
+
+  if (isOnboardingRoute) {
+    return (
+      <div className="flex min-h-svh w-full flex-col bg-background">
+        <header className="app-drag sticky top-0 z-20 h-[52px] shrink-0 border-b bg-background/95 backdrop-blur-md">
+          <div
+            className={cn(
+              'mx-auto flex h-full w-full max-w-2xl items-center gap-3 px-4',
+              reserveTrafficLights && 'pl-[88px]!',
+            )}
+          >
+            <div className="app-no-drag flex items-center gap-2.5">
+              <TuckLogo />
+              <Separator orientation="vertical" className="h-4" />
+              <h1 className="text-sm font-medium text-muted-foreground">
+                הגדרה ראשונית
+              </h1>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8">
+          {children}
+        </main>
+      </div>
+    )
+  }
 
   return (
     <SidebarProvider>
@@ -244,7 +275,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
             <div className="app-no-drag flex items-center gap-1">
               <NavbarUpdateIndicator />
-              <NavbarHealthIndicator />
+              {!isOnboardingActive && <NavbarHealthIndicator />}
               <Tooltip>
                 <TooltipTrigger
                   render={

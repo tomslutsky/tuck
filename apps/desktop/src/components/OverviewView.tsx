@@ -1,12 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { isCardAccount, normalizeProviderCurrency } from '@tuck/shared'
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
+  Circle,
   CircleAlert,
   Target,
+  X,
 } from 'lucide-react'
 import { Cell, Pie, PieChart } from 'recharts'
 import {
@@ -22,6 +25,17 @@ import { ChartContainer, ChartStyle } from './ui/chart'
 import type { ChartConfig } from './ui/chart'
 import { Skeleton } from './ui/skeleton'
 import { openAssistantWithPrompt } from '~/lib/assistantEvents'
+import {
+  clearOnboardingDismissed,
+  computeMiniOnboardingChecklist,
+  getOnboardingActiveStep,
+  isOnboardingChecklistDismissed,
+  isOnboardingDismissed,
+  isOnboardingSkipped,
+  resolveAutoOnboardingRedirect,
+  setOnboardingActiveStep,
+  setOnboardingChecklistDismissed,
+} from '~/lib/onboarding'
 import {
   formatAccountShort,
   formatCurrency,
@@ -338,6 +352,7 @@ function WealthSummary({
 }
 
 export function OverviewView() {
+  const navigate = useNavigate()
   const bank = useAccounts()
   const broker = usePortfolioOverview()
   const funds = usePensionOverview()
@@ -349,11 +364,16 @@ export function OverviewView() {
   const { mutate: acknowledgeVisitDiff, isPending: isAcknowledgingVisitDiff } =
     useAcknowledgeVisitDiff()
   const didInitBaselineRef = useRef(false)
+  const [checklistDismissed, setChecklistDismissed] = useState(() =>
+    isOnboardingChecklistDismissed(),
+  )
   const accounts = bank.data
   const portfolio = broker.data
   const pension = funds.data
   const cf = flow.data
   const manualData = manual.data
+
+  const dataReady = Boolean(accounts && portfolio && pension && cf && manualData)
 
   const hasUserData = Boolean(
     (accounts && accounts.length > 0) ||
@@ -363,6 +383,23 @@ export function OverviewView() {
       (pension && pension.accounts.length > 0) ||
       (manualData && manualData.items.length > 0),
   )
+
+  const autoRedirect = dataReady
+    ? resolveAutoOnboardingRedirect({
+        isFirstRun: !hasUserData,
+        activeStep: getOnboardingActiveStep(),
+        dismissed: isOnboardingDismissed(),
+      })
+    : { shouldRedirect: false }
+
+  useEffect(() => {
+    if (!autoRedirect.shouldRedirect) return
+    void navigate({
+      to: '/onboarding',
+      search: autoRedirect.step ? { step: autoRedirect.step } : {},
+      replace: true,
+    })
+  }, [autoRedirect.shouldRedirect, autoRedirect.step, navigate])
 
   useEffect(() => {
     if (
@@ -395,6 +432,7 @@ export function OverviewView() {
     )
   if (!accounts || !portfolio || !pension || !cf || !manualData)
     return <Skeleton className="h-52" />
+  if (autoRedirect.shouldRedirect) return <Skeleton className="h-52" />
   const rows = [
     ...accounts.map((a) => ({
       id: a.id,
@@ -517,12 +555,22 @@ export function OverviewView() {
       locked: true,
     })
   const hasEquity = portfolio.equityGrants.length > 0
-  const isFirstRun =
-    accounts.length === 0 &&
-    portfolio.brokerageAccounts.length === 0 &&
-    !hasEquity &&
-    !hasFunds &&
-    !hasManual
+  const isFirstRun = !hasUserData
+  const hasBankAccount = accounts.some((a) => !isCardAccount(a))
+  const hasCardAccount = accounts.some((a) => isCardAccount(a))
+  const hasAssetsOrPension =
+    pension.accounts.length > 0 ||
+    manualData.items.length > 0 ||
+    portfolio.brokerageAccounts.length > 0 ||
+    portfolio.positions.length > 0 ||
+    portfolio.equityGrants.length > 0
+  const miniChecklist = computeMiniOnboardingChecklist({
+    skipped: isOnboardingSkipped(),
+    checklistDismissed,
+    hasBankAccount,
+    hasCardAccount,
+    hasAssetsOrPension,
+  })
   const remaining = cf.spending.remainingToSpend
   const visibleVisitChanges = visitDiff?.hasBaseline
     ? visitDiff.changes.slice(0, 3)
@@ -530,8 +578,109 @@ export function OverviewView() {
   const hasVisitWarning = visibleVisitChanges.some(
     (change) => change.severity === 'warning',
   )
+
   return (
     <div className="flex flex-col gap-5">
+      {miniChecklist.visible && (
+        <section
+          aria-label="השלימו את ההגדרה הראשונית"
+          className="flex flex-col gap-2.5 rounded-xl border bg-card px-4 py-3.5 @lg/page:px-5"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold">
+                השלימו את ההגדרה הראשונית
+              </h2>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {miniChecklist.completedCount}/{miniChecklist.totalCount}
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="הסתר"
+              title="הסתר"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                setOnboardingChecklistDismissed()
+                setChecklistDismissed(true)
+              }}
+            >
+              <X className="size-3.5" aria-hidden />
+            </Button>
+          </div>
+          <ul className="flex flex-col divide-y divide-border/60">
+            {miniChecklist.items.map((item) => {
+              const rowInner = (
+                <>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    {item.done ? (
+                      <CheckCircle2
+                        aria-hidden
+                        className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                      />
+                    ) : (
+                      <Circle
+                        aria-hidden
+                        className="size-4 shrink-0 text-muted-foreground/50"
+                      />
+                    )}
+                    <span
+                      className={cn(
+                        'truncate text-sm',
+                        item.done
+                          ? 'text-muted-foreground line-through'
+                          : 'font-medium text-foreground group-hover:underline',
+                      )}
+                    >
+                      {item.label}
+                    </span>
+                  </span>
+                  {!item.done && (
+                    <ChevronLeft
+                      aria-hidden
+                      className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground"
+                    />
+                  )}
+                </>
+              )
+
+              if (item.done) {
+                return (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 py-2 first:pt-0.5 last:pb-0.5"
+                  >
+                    {rowInner}
+                  </li>
+                )
+              }
+
+              return (
+                <li key={item.id} className="first:pt-0.5 last:pb-0.5">
+                  {item.to === '/onboarding' ? (
+                    <Link
+                      to="/onboarding"
+                      search={item.search}
+                      className="group flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-2 text-start transition-colors hover:bg-muted/60 focus-visible:outline-ring"
+                    >
+                      {rowInner}
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/sources"
+                      className="group flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-2 text-start transition-colors hover:bg-muted/60 focus-visible:outline-ring"
+                    >
+                      {rowInner}
+                    </Link>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
       {visibleVisitChanges.length > 0 && visitDiff && (
         <section
           aria-label="מה השתנה מאז הביקור האחרון"
@@ -768,56 +917,44 @@ export function OverviewView() {
           </Collapsible>
         </section>
       ) : isFirstRun ? (
-        <section className="flex flex-col gap-6 rounded-xl border bg-card p-5 @lg/page:p-7">
-          <div className="flex flex-col gap-1.5">
-            <h2 className="text-xl font-semibold tracking-tight @lg/page:text-2xl">
-              ברוכים הבאים ל־Tuck
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              כל הנתונים הפיננסיים שלכם נשארים מקומיים על המחשב. כך מתחילים:
-            </p>
-          </div>
-          <ol className="grid gap-3 @3xl/page:grid-cols-3">
-            {[
-              {
-                step: '1',
-                title: 'חברו בנק או כרטיס אשראי',
-                body: 'סנכרון מקומי ישיר מהמחשב (הפרטים נשמרים רק בכספת המאובטחת של המחשב — macOS Keychain).',
-              },
-              {
-                step: '2',
-                title: 'ייבאו השקעות, מניות או מסלקה (אופציונלי)',
-                body: 'IBKR Flex, קובץ Excel מ־Schwab, XML מהמסלקה הפנסיונית, או קובץ CSV/Excel מותאם.',
-              },
-              {
-                step: '3',
-                title: 'התחילו מהתזרים החודשי',
-                body: 'ברגע שנתונים נקלטים, סקירה כללית ותזרים חודשי מתעדכנים אוטומטית.',
-              },
-            ].map((item) => (
-              <li
-                key={item.step}
-                className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/25 p-4"
+        !miniChecklist.visible && (
+          <section className="flex flex-col items-start gap-4 rounded-xl border bg-card p-5 @lg/page:p-7">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-xl font-semibold tracking-tight">
+                ברוכים הבאים ל־Tuck
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                עדיין לא חוברו מקורות נתונים. אפשר להפעיל את אשף ההתחלה המהירה
+                או לעבור ישירות למקורות וסנכרון.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button
+                nativeButton={false}
+                render={
+                  <Link
+                    to="/onboarding"
+                    search={{ step: 1 }}
+                    onClick={() => {
+                      clearOnboardingDismissed()
+                      setOnboardingActiveStep(1)
+                    }}
+                  />
+                }
               >
-                <div className="flex items-center gap-2.5">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums">
-                    {item.step}
-                  </span>
-                  <h3 className="text-sm font-semibold">{item.title}</h3>
-                </div>
-                <p className="text-sm/relaxed text-muted-foreground">
-                  {item.body}
-                </p>
-              </li>
-            ))}
-          </ol>
-          <div>
-            <Button nativeButton={false} render={<Link to="/sources" />}>
-              להגדרת מקורות נתונים
-              <ArrowLeft data-icon="inline-end" />
-            </Button>
-          </div>
-        </section>
+                התחלה מהירה (3 שלבים)
+                <ArrowLeft data-icon="inline-end" />
+              </Button>
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={<Link to="/sources" />}
+              >
+                להגדרת מקורות נתונים
+              </Button>
+            </div>
+          </section>
+        )
       ) : (
         <section className="flex flex-col items-start gap-4 rounded-xl border bg-card p-6">
           <h2 className="text-xl font-semibold">מניות עובדים מוצגות בנפרד</h2>
