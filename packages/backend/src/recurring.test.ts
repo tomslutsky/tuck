@@ -63,6 +63,20 @@ describe('Recurring charges & subscriptions detection', () => {
     }
   }
 
+  it('recognizes a recent stable schedule without looking ahead in replays', async () => {
+    const backend = boot()
+    const dates = ['2026-04-15', '2026-06-23', '2026-08-05', '2026-09-20', '2026-10-20', '2026-11-20']
+    await backend.createCaller().sync.ingestBankBatch(
+      buildCardBatch('schedule-change', dates.map((date, i) => ({
+        id: String(i), date: date + 'T10:00:00Z', amount: -120, description: 'מרכז הספורט',
+      }))),
+    )
+    const charges = (asOfDate: string) =>
+      backend.runQuery(listRecurringCharges, { asOfDate, operatingOnly: true }).items
+    expect(charges('2026-11-15')).toHaveLength(0)
+    expect(charges('2026-11-21')[0]?.nextExpectedDate).toBe('2026-12-20')
+  })
+
   it('detects monthly subscriptions and computes totals accurately', async () => {
     const backend = boot()
     const caller = backend.createCaller()

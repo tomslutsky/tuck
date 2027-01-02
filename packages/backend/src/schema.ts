@@ -201,6 +201,7 @@ export const normalizedTransactions = sqliteTable(
     householdNotes: text('household_notes'),
     householdExcluded: integer('household_excluded', { mode: 'boolean' }),
     householdOneOff: integer('household_one_off', { mode: 'boolean' }),
+    householdSpendingKind: text('household_spending_kind', { enum: ['fixed', 'variable'] }),
     householdEarmarkId: text('household_earmark_id').references(
       () => cashflowEarmarks.id,
       { onDelete: 'set null' },

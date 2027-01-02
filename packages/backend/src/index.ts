@@ -22,6 +22,7 @@ import {
 import {
   deleteCashflowEarmark,
   getMonthlyCashFlow,
+  getOperatingTimeline,
   listCashflowEarmarks,
   setCategoryTarget,
   setEarmarkMonthOverride,
@@ -447,6 +448,7 @@ export {
   getIbkrConnectionRecord,
   getLocalHousehold,
   getMonthlyCashFlow,
+  getOperatingTimeline,
   getMonthlySpendingSummary,
   getNetWealthBreakdown,
   getPensionOverview,

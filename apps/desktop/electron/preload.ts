@@ -162,6 +162,7 @@ const tuckBridge: TuckBridge = {
       ipcRenderer.removeListener(IPC_CHANNELS.assistantEvent, listener)
     }
   },
+  mobileSync: (command) => ipcRenderer.invoke(IPC_CHANNELS.mobileSync, command),
   relayGetStatus: () => ipcRenderer.invoke(IPC_CHANNELS.relayGetStatus),
   relaySaveConfig: (input: RelaySaveConfigInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.relaySaveConfig, input),

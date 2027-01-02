@@ -144,6 +144,11 @@ export function TransactionsDataTable({
                   columnVisibility.status === false && (
                     <Badge variant="outline">ממתין</Badge>
                   )}
+                {txn.household?.spendingKind && (
+                  <Badge variant="outline">
+                    {txn.household.spendingKind === 'fixed' ? 'קבועה' : 'משתנה'}
+                  </Badge>
+                )}
                 {txn.installments && (
                   <Badge variant="outline" className="tabular-nums">
                     תשלום {txn.installments.number}/{txn.installments.total}

@@ -12,14 +12,17 @@
   ],
   "scripts": {
     "dev": "npm -w @tuck/desktop run dev",
+    "dev:android": "npm -w @tuck/mobile run android",
+    "dev:mobile:web": "npm -w @tuck/mobile run web",
     "dev:desktop": "npm -w @tuck/desktop run dev",
-    "typecheck": "npm -w @tuck/shared run typecheck && npm -w @tuck/backend run typecheck && npm -w @tuck/mcp run typecheck && npm -w @tuck/mcp-relay run typecheck && npm -w @tuck/collector run typecheck && npm -w @tuck/cli run typecheck && npm -w @tuck/desktop run typecheck",
+    "typecheck": "npm -w @tuck/shared run typecheck && npm -w @tuck/backend run typecheck && npm -w @tuck/mcp run typecheck && npm -w @tuck/mcp-relay run typecheck && npm -w @tuck/collector run typecheck && npm -w @tuck/cli run typecheck && npm -w @tuck/desktop run typecheck && npm -w @tuck/mobile run typecheck && npm -w @tuck/mobile-sync run typecheck",
     "build": "npm run typecheck && npm -w @tuck/desktop run build",
     "package:mac": "npm -w @tuck/desktop run package:mac",
     "release:mac": "node scripts/release-mac.mjs",
     "deploy:relay": "npm -w @tuck/mcp-relay run deploy:cloudflare",
     "start": "npm -w @tuck/desktop run start",
     "test": "vitest run",
+    "test:mobile": "npm -w @tuck/mobile-sync test && vitest run apps/desktop/electron/mobilePublisher.test.ts packages/mcp/src/mcp.test.ts",
     "cli": "node packages/cli/src/cli.ts",
     "format": "prettier --write .",
     "lint": "npm run typecheck && eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"

@@ -45,6 +45,7 @@ export interface AccountSummaryDto {
 }
 
 export interface HouseholdAnnotationDto {
+  spendingKind?: 'fixed' | 'variable'
   category?: string
   notes?: string
   excluded?: boolean
@@ -157,6 +158,7 @@ export interface TransactionStatsInput {
 }
 
 export interface UpdateTransactionHouseholdInput {
+  spendingKind?: 'fixed' | 'variable' | null
   transactionId: string
   category?: string
   notes?: string
@@ -197,6 +199,7 @@ function mapTransactionRow(
     row.householdCategory !== null ||
     row.householdNotes !== null ||
     row.householdExcluded !== null ||
+    row.householdSpendingKind != null ||
     row.householdOneOff !== null ||
     row.householdEarmarkId !== null
 
@@ -235,6 +238,9 @@ function mapTransactionRow(
             : {}),
           ...(row.householdExcluded !== null
             ? { excluded: row.householdExcluded }
+            : {}),
+          ...(row.householdSpendingKind && !row.householdOneOff
+            ? { spendingKind: row.householdSpendingKind }
             : {}),
           ...(row.householdOneOff !== null
             ? { oneOff: row.householdOneOff }
@@ -820,6 +826,7 @@ export const updateTransactionHousehold = defineMutation(
         householdNotes: trimmedNotes,
         householdExcluded: nextExcluded,
         householdOneOff: nextOneOff,
+        householdSpendingKind: input.spendingKind,
         householdEarmarkId: nextEarmarkId,
         updatedAt: now,
       })

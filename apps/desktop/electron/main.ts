@@ -23,6 +23,7 @@ import {
   resetProfileDir,
   resolveBrowserExecutablePath,
 } from '@tuck/collector'
+import { buildMobileSnapshot } from '@tuck/mcp'
 import {
   BrowserWindow,
   Menu,
@@ -40,6 +41,7 @@ import { createClaudeCliDriver, findClaudeBinary } from './claudeDriver.ts'
 import { createCodexCliDriver, findCodexBinary } from './codexDriver.ts'
 import { createCrashLogger } from './crashLog.ts'
 import { IPC_CHANNELS } from './ipc.ts'
+import { createMobilePublisher } from './mobilePublisher.ts'
 import { resolveUnpackedElectronAsset } from './packagedPaths.ts'
 import { createRelayPublisher } from './relayPublisher.ts'
 import { ElectronSafeStorageSecretStore } from './safeStorageSecretStore.ts'
@@ -280,6 +282,23 @@ const secretStore: SecretStore =
         filePath: path.join(app.getPath('userData'), 'secrets.enc.json'),
         safeStorage,
       })
+const mobilePublisher = createMobilePublisher({
+  file: path.join(app.getPath('userData'), 'mobile-sync.enc'),
+  storage: {
+    encryptString(value) {
+      if (
+        !safeStorage.isEncryptionAvailable() ||
+        (process.platform === 'linux' &&
+          safeStorage.getSelectedStorageBackend() === 'basic_text')
+      ) {
+        throw new Error('Secure storage unavailable')
+      }
+      return safeStorage.encryptString(value)
+    },
+    decryptString: (value) => safeStorage.decryptString(value),
+  },
+  snapshot: () => buildMobileSnapshot(getLocalBackend()),
+})
 const relayPublisher = createRelayPublisher({
   getConfigPath: () => path.join(app.getPath('userData'), 'relay-config.json'),
   secretStore,
@@ -474,6 +493,11 @@ function getLocalBackend() {
       migrationsFolder,
       secretStore,
     })
+    localBackendInstance.backendDb.onCommit(({ domains }) => {
+      if (!domains || domains.some((domain) => domain !== 'assistant')) {
+        mobilePublisher.changed()
+      }
+    })
     void bootstrapLegacyKeychainConnections(localBackendInstance).catch(
       (err) => {
         crashLogger.logError('bootstrapLegacyKeychainConnections', err)
@@ -613,6 +637,7 @@ function getScheduler() {
           caller.fx.syncSymbolPrices(),
           ...ibkrTasks,
         ])
+        mobilePublisher.changed()
         const relayStatus = await relayPublisher.getStatus()
         if (relayStatus.configured && relayStatus.autoPublish) {
           await Promise.allSettled([relayPublisher.publishNow()])
@@ -838,7 +863,7 @@ function registerIpcHandlers() {
           }
         }
         try {
-          return await collector.runSync({
+          const result = await collector.runSync({
             ...options,
             provider: target.provider,
             connectionId: target.connectionId,
@@ -850,6 +875,8 @@ function registerIpcHandlers() {
               }
             },
           })
+          mobilePublisher.changed()
+          return result
         } catch (err) {
           if (target.connectionId) {
             try {
@@ -1063,6 +1090,15 @@ function registerIpcHandlers() {
     },
   )
 
+  ipcMain.handle(IPC_CHANNELS.mobileSync, async (event, command: unknown) => {
+    assertAuthorizedSender(event)
+    try {
+      return await mobilePublisher.execute(command)
+    } catch {
+      throw new Error('לא ניתן לעדכן את הסנכרון. יש לבדוק את ההגדרות ואת הגישה לאחסון המאובטח.')
+    }
+  })
+
   ipcMain.handle(IPC_CHANNELS.relayGetStatus, async (event) => {
     assertAuthorizedSender(event)
     return await relayPublisher.getStatus()
@@ -1206,6 +1242,7 @@ function registerIpcHandlers() {
 
         // Re-open backend (automatically runs any pending Drizzle migrations & re-registers tRPC IPC).
         getLocalBackend()
+        mobilePublisher.changed()
       } catch (error) {
         // Roll back to the automatic safety backup so the app stays operational.
         try {
@@ -1422,6 +1459,8 @@ app.whenReady().then(async () => {
   configureContentSecurityPolicy()
   const backend = getLocalBackend()
   registerIpcHandlers()
+  void mobilePublisher.retry(true)
+  setInterval(() => void mobilePublisher.retry(), 60_000).unref()
   await getScheduler().start()
   createTray()
   createMainWindow()

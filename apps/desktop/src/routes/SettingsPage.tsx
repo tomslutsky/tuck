@@ -1,3 +1,4 @@
+import { MobileSyncCard } from '~/components/MobileSyncCard'
 import { useTheme } from '~/lib/theme'
 import { Disclosure } from '~/components/Disclosure'
 import { TaxProfileCard } from '~/components/TaxProfileCard'
@@ -1712,6 +1713,8 @@ export function SettingsPage() {
 
       <Separator />
 
+      <MobileSyncCard />
+
       {/* Section 4 (Collapsed by default): הגדרות מתקדמות */}
       <section
         className="flex flex-col gap-2"
@@ -1744,11 +1747,10 @@ export function SettingsPage() {
                 <div className="flex flex-col gap-1">
                   <CardTitle className="flex items-center gap-2">
                     <Smartphone className="size-4 text-primary" aria-hidden />
-                    חיבור לנייד (MCP Relay)
+                    MCP בענן
                   </CardTitle>
                   <CardDescription>
-                    שרת אישי מוצפן לקריאה בלבד לגישה מ־ChatGPT בנייד — ללא מספרי
-                    חשבון, הערות או מפתחות.
+                    שרת ה־MCP מאפשר ל־ChatGPT לקרוא תמונת מצב מסוננת. השרת יכול לקרוא את המידע שנשלח אליו.
                   </CardDescription>
                 </div>
                 {relayStatus?.configured ? (
@@ -2137,7 +2139,7 @@ export function SettingsPage() {
                         פרסום אוטומטי לאחר סנכרון יומי
                       </FieldLabel>
                       <FieldDescription>
-                        מעדכן את תמונת המצב בענן בסיום כל סנכרון מתוזמן.
+                        כיבוי הפרסום האוטומטי משאיר את תמונת המצב האחרונה זמינה בענן.
                       </FieldDescription>
                     </FieldContent>
                     <Switch

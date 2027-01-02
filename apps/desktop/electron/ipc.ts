@@ -1,3 +1,4 @@
+import type { MobileCommand, MobileStatus } from './mobileTypes.ts'
 import type {
   BrowserSessionStatus,
   KeychainConfigStatus,
@@ -106,6 +107,7 @@ export const IPC_CHANNELS = {
   assistantAbort: 'assistant:abort',
   assistantDeleteSession: 'assistant:deleteSession',
   assistantEvent: 'assistant:event',
+  mobileSync: 'mobile:sync',
   relayGetStatus: 'relay:getStatus',
   relaySaveConfig: 'relay:saveConfig',
   relayClearConfig: 'relay:clearConfig',
@@ -199,6 +201,7 @@ export interface TuckBridge {
   assistantAbort: (runId: string) => Promise<void>
   assistantDeleteSession: (sessionId: string) => Promise<void>
   onAssistantEvent: (cb: (event: AssistantStreamEvent) => void) => () => void
+  mobileSync: (command: MobileCommand) => Promise<MobileStatus>
   relayGetStatus: () => Promise<RelayStatus>
   relaySaveConfig: (input: RelaySaveConfigInput) => Promise<RelayStatus>
   relayClearConfig: () => Promise<RelayStatus>

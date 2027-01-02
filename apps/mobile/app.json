@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Tuck",
+    "slug": "tuck-android",
+    "version": "0.1.0",
+    "plugins": [
+      ["expo-camera", { "recordAudioAndroid": false }],
+      "expo-secure-store"
+    ],
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": { "package": "app.tuck.companion.demo", "allowBackup": false }
+  }
+}

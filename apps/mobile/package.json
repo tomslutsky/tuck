@@ -1,0 +1,36 @@
+{
+  "name": "@tuck/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "web": "vite --host 127.0.0.1 --port 5182 --strictPort",
+    "build:web": "vite build --outDir dist-web",
+    "android": "expo start --android",
+    "typecheck": "tsc --noEmit",
+    "bundle": "expo export --platform android"
+  },
+  "dependencies": {
+    "@tuck/shared": "*",
+    "expo": "~58.1.5",
+    "expo-camera": "~58.0.15",
+    "expo-crypto": "~58.0.9",
+    "expo-file-system": "~58.0.18",
+    "expo-screen-capture": "~58.0.6",
+    "expo-secure-store": "~58.0.4",
+    "lucide-react-native": "^1.0.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "^5.6.2",
+    "react-native-svg": "15.16.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "lucide-react": "^1.98.0",
+    "react-dom": "^19.3.0",
+    "react-native-web": "^0.21.4",
+    "vite": "^8.4.6"
+  }
+}

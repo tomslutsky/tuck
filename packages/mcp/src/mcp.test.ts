@@ -7,6 +7,7 @@ import {
   createReadOnlyBackend,
 } from '@tuck/backend'
 import { TUCK_SNAPSHOT_SCHEMA, parseTuckSnapshot } from '@tuck/shared'
+import { mobileSnapshotSchema } from '@tuck/shared/mobile'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -15,6 +16,7 @@ import {
   createBackendReadAdapter,
   redactSensitiveText,
 } from './adapter.ts'
+import { buildMobileSnapshot } from './mobile.ts'
 import { createTuckMcpServer } from './server.ts'
 import { buildTuckSnapshot } from './snapshotBuilder.ts'
 import type { TuckReadAdapter } from './server.ts'
@@ -877,6 +879,277 @@ describe('@tuck/mcp read-only server & privacy boundary', () => {
       expect(cmp.scenarios[0]?.name).toBe('דירה [REDACTED-IBAN]')
     } finally {
       readOnly.close()
+    }
+  })
+
+  it('reserves dated installments and recurring bills only once in the phone budget', async () => {
+    const backend = createLocalBackend({ dbPath: await createSeededTempDb() })
+    try {
+      const txn = (day: string, description: string, amount: number) => ({
+        type: 'normal' as const,
+        originalCurrency: 'ILS',
+        chargedCurrency: 'ILS',
+        date: day + 'T12:00:00Z',
+        processedDate: day + 'T12:00:00Z',
+        originalAmount: amount,
+        chargedAmount: amount,
+        description,
+        status: 'completed' as const,
+      })
+      await backend.createCaller().sync.ingestBankBatch({
+        batchId: 'mobile-plan',
+        source: {
+          collector: 'test',
+          collectorVersion: '1',
+          provider: 'max',
+          mode: 'fixture',
+        },
+        coverage: {
+          startDate: '2026-07-01',
+          scrapedAt: '2026-11-15T12:00:00Z',
+          combineInstallments: false,
+        },
+        accounts: [
+          {
+            accountNumber: '7777888899990000',
+            currency: 'ILS',
+            txns: [
+              ...['08', '09', '10'].flatMap((m) => [
+                txn('2026-' + m + '-20', 'Netflix', -50),
+                {
+                  ...txn('2026-' + m + '-14', 'מוצר חיסכון', -70),
+                  category: 'חיסכון והשקעות',
+                },
+                txn(
+                  '2026-' + (Number(m) - 1).toString().padStart(2, '0') + '-29',
+                  'מנוי אחר',
+                  -45,
+                ),
+                txn('2026-' + m + '-05', 'Spotify', -30),
+              ]),
+              txn('2026-11-05', 'Spotify', -30),
+              {
+                ...txn('2026-11-25', 'אופניים', -200),
+                type: 'installments',
+                installments: { number: 2, total: 3 },
+                status: 'pending',
+              },
+            ],
+          },
+        ],
+      })
+      const data = buildMobileSnapshot(backend, {
+        now: new Date('2026-11-15T12:00:00Z'),
+      })
+      const plan = data.months[0].plan!
+      expect(plan.fixed).toHaveLength(4)
+      expect(plan.fixed).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            amount: 200,
+            paid: false,
+            source: 'scheduled',
+          }),
+          expect.objectContaining({
+            amount: 45,
+            source: 'estimated',
+            priorUnconfirmed: true,
+            date: '2026-11-29',
+          }),
+          expect.objectContaining({ amount: 30, paid: true }),
+          expect.objectContaining({ amount: 50, paid: false }),
+        ]),
+      )
+      expect(plan.savings).toBe(400)
+      expect(plan.averageToDate).toBe(0)
+      expect(plan.daily[15]).toBe(420.5)
+      const transactionId = data.transactions.find(
+        (t) => t.description === 'Spotify' && t.date.startsWith('2026-11'),
+      )!.id
+      const classify = async (
+        spendingKind: 'fixed' | 'variable' | null,
+        oneOff = false,
+      ) => {
+        await backend
+          .createCaller()
+          .ledger.updateTransactionHousehold({
+            transactionId,
+            spendingKind,
+            oneOff,
+          })
+        return buildMobileSnapshot(backend, {
+          now: new Date('2026-11-15T12:00:00Z'),
+        }).months[0]
+      }
+      const variable = await classify('variable')
+      expect(variable.plan?.daily[15]).toBe(450.5)
+      expect(variable.plan?.fixed).toHaveLength(3)
+      expect((await classify('fixed')).plan?.daily[15]).toBe(420.5)
+      const once = await classify(null, true)
+      expect(once.oneOff).toBe(30)
+      expect(once.plan?.fixed).toHaveLength(3)
+      expect((await classify(null)).plan).toEqual(plan)
+      expect(plan.forecast?.[30]).toBe(420.5)
+      expect(plan.categories.reduce((sum, c) => sum + c.amount, 0)).toBe(420.5)
+    } finally {
+      backend.close()
+    }
+  })
+
+  it('links only reconciled card cycles and exposes only card suffixes to mobile', async () => {
+    const backend = createLocalBackend({ dbPath: await createSeededTempDb() })
+    try {
+      const txn = (amount: number, day: string, billing: string) => ({
+        type: 'normal' as const,
+        originalCurrency: 'ILS',
+        chargedCurrency: 'ILS',
+        status: 'completed' as const,
+        date: '2026-11-' + day + 'T10:00:00Z',
+        processedDate: billing + 'T10:00:00Z',
+        originalAmount: amount,
+        chargedAmount: amount,
+        description: 'בדיקה',
+      })
+      await backend.createCaller().sync.ingestBankBatch({
+        batchId: 'mobile-link',
+        source: {
+          collector: 'test',
+          collectorVersion: '1',
+          provider: 'max',
+          mode: 'fixture',
+        },
+        coverage: {
+          startDate: '2026-11-01',
+          scrapedAt: '2026-11-15T12:00:00Z',
+          combineInstallments: false,
+        },
+        accounts: [
+          {
+            accountNumber: '7777888899990000',
+            balance: -85,
+            currency: 'ILS',
+            txns: [
+              txn(-100, '04', '2026-11-20'),
+              txn(15, '07', '2026-11-20'),
+              txn(-99, '10', '2026-12-20'),
+            ],
+          },
+          {
+            accountNumber: '1122',
+            balance: -40,
+            currency: 'ILS',
+            txns: [txn(-39.99, '08', '2026-11-20')],
+          },
+        ],
+      })
+      const data = buildMobileSnapshot(backend, {
+        now: new Date('2026-11-15T12:00:00Z'),
+      })
+      const [linked, unlinked] = data.months[0].debits
+      expect(linked).toMatchObject({
+        source: 'reconciled',
+        lastFour: '0000',
+        amount: 85,
+        date: '2026-11-20',
+      })
+      expect(linked.transactionIds).toHaveLength(2)
+      expect(unlinked).toMatchObject({
+        source: 'open',
+        date: null,
+        lastFour: '1122',
+      })
+      expect(unlinked.transactionIds).toBeUndefined()
+      expect(
+        data.transactions
+          .filter((t) => linked.transactionIds!.includes(t.id))
+          .map((t) => t.lastFour),
+      ).toEqual(['0000', '0000'])
+      expect(
+        data.transactions
+          .filter((t) => t.account.startsWith('hapoalim'))
+          .every((t) => !t.lastFour),
+      ).toBe(true)
+      expect(JSON.stringify(data)).not.toMatch(/7777888899990000|678901/)
+    } finally {
+      backend.close()
+    }
+  })
+
+  it('projects covered desktop months and a redacted ledger across Jerusalem rollover', async () => {
+    const dbPath = await createSeededTempDb()
+    const backend = createLocalBackend({ dbPath })
+    try {
+      await backend.createCaller().sync.ingestBankBatch({
+        batchId: 'mobile-card',
+        source: {
+          collector: 'test',
+          collectorVersion: '1',
+          provider: 'max',
+          mode: 'fixture',
+        },
+        coverage: {
+          startDate: '2026-10-01',
+          scrapedAt: '2026-11-13T12:00:00Z',
+          combineInstallments: false,
+        },
+        accounts: [
+          {
+            accountNumber: '7777888899990000',
+            currency: 'ILS',
+            txns: [
+              {
+                type: 'installments',
+                installments: { number: 2, total: 3 },
+                date: '2026-10-31T22:00:00Z',
+                processedDate: '2026-11-01T00:00:00Z',
+                originalAmount: -18,
+                originalCurrency: 'USD',
+                chargedAmount: -18,
+                chargedCurrency: 'USD',
+                description: 'חנות לדוגמה',
+                status: 'pending',
+              },
+            ],
+          },
+        ],
+        futureDebits: [
+          { amount: -520, amountCurrency: 'ILS', chargeDate: '2026-12-05' },
+        ],
+      })
+      const mobile = buildMobileSnapshot(backend, {
+        now: new Date('2026-11-30T22:00:00Z'),
+        transactionMonths: 2,
+      })
+      const json = JSON.stringify(mobile)
+      expect(mobileSnapshotSchema.parse(JSON.parse(json))).toEqual(mobile)
+      expect(mobile.months.map((m) => m.key)).toEqual(['2026-11', '2026-10'])
+      expect(mobile.months[0]).toMatchObject({
+        income: 18500,
+        operating: 420.5,
+        oneOff: 0,
+        debits: [{ date: '2026-12-05', amount: 520 }],
+      })
+      expect(mobile.months[1].debits).toEqual([])
+      expect(mobile.partial).toBe(true)
+      expect(mobile.coverage.map((c) => c.date).sort()).toEqual([
+        '2026-11-13',
+        '2026-11-15',
+      ])
+      expect(mobile.transactions).toContainEqual(
+        expect.objectContaining({
+          date: '2026-11-01',
+          amount: -18,
+          currency: 'USD',
+          pending: true,
+          installment: '2/3',
+        }),
+      )
+      expect(mobile.wealth).toMatchObject({ asOf: '2026-12-01', total: 23980 })
+      expect(json).not.toMatch(
+        /7777888899990000|678901|312345678|person@example|SECRET|PRIVATE|annualGrossSalary/,
+      )
+    } finally {
+      backend.close()
     }
   })
 

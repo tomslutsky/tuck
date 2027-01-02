@@ -20,9 +20,11 @@
     "@tuck/collector": "*",
     "@tuck/mcp": "*",
     "@tuck/shared": "*",
+    "@types/qrcode": "^1.5.6",
     "better-sqlite3": "^13.2.0",
     "cmdk": "^1.1.1",
     "israeli-bank-scrapers": "^6.13.3",
+    "qrcode": "^1.5.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -678,6 +678,7 @@ export function useDeleteCashflowEarmark() {
 export function useUpdateTransactionHousehold() {
   return useMutation({
     mutationFn: (input: {
+      spendingKind?: 'fixed' | 'variable' | null
       transactionId: string
       category?: string
       notes?: string

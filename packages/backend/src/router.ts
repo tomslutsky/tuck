@@ -266,6 +266,7 @@ export const appRouter = router({
     updateTransactionHousehold: endpoint
       .input(
         z.object({
+          spendingKind: z.enum(['fixed','variable']).nullable().optional(),
           transactionId: z.string().min(1),
           category: z.string().optional(),
           notes: z.string().optional(),

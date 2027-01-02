@@ -3,10 +3,12 @@ import {
   CARD_PROVIDERS,
   isCardAccount,
   normalizeProviderCurrency,
+  normalizeMerchantKey,
 } from '@tuck/shared'
 import { TRPCError } from '@trpc/server'
-import { and, desc, eq, gte, isNotNull, lt } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, isNotNull, lt, or } from 'drizzle-orm'
 import { z } from 'zod'
+import { forecastIncome } from './incomeForecast.ts'
 import { convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
 import {
   fromMinorUnits,
@@ -29,6 +31,10 @@ import { defineMutation, defineQuery } from './server.ts'
 const SAVINGS_CATEGORY = 'חיסכון והשקעות'
 const TRANSFER_CATEGORY = 'העברות וסליקת אשראי'
 const INCOME_CATEGORY = 'הכנסות ומשכורת'
+
+export function isOperatingCategory(category: string | null | undefined) {
+  return category !== SAVINGS_CATEGORY && category !== TRANSFER_CATEGORY && category !== INCOME_CATEGORY
+}
 
 const futureDebitArraySchema = z.array(
   z.object({
@@ -276,7 +282,9 @@ export interface MonthlyCashFlowDto {
     actual: number
     expected: number
     avg3m: number
-    source: 'override' | 'avg3m' | 'actual'
+    source: 'override' | 'recurring' | 'actual'
+    confidence?: 'low' | 'medium' | 'high'
+    possiblePayerChange?: boolean
   }
   spending: {
     /** Operating monthly spending (excludes one-off / non-cashflow items). */
@@ -364,7 +372,20 @@ export interface UpsertCashflowEarmarkInput {
 // Queries
 // ---------------------------------------------------------------------------
 
-export const getMonthlyCashFlow = defineQuery(
+type OperatingEntry = {
+  spendingKind: 'fixed' | 'variable' | null
+  date: string
+  merchant: string
+  category: string
+  minor: number
+  installment: boolean
+  description: string
+  pending: boolean
+}
+
+// The mobile projection needs the same Israel dates, FX, refunds and exclusions
+// as cashflow. Keep the working ledger out of the public cashflow response.
+const monthlyCashFlowQuery = (entries?: OperatingEntry[], replay = false, oneOffMerchants?: Set<string>) => defineQuery(
   (ctx, input?: { month?: string; nowIso?: string }): MonthlyCashFlowDto => {
     const todayIso = input?.nowIso
       ? toIsraelDateKey(input.nowIso)
@@ -451,7 +472,11 @@ export const getMonthlyCashFlow = defineQuery(
       return CARD_PROVIDERS.has(provider)
     }
 
-    // 3. Load 4-month window of transactions: [month-3, month+1)
+    // Spending still uses three prior months. Only fetch older credits for
+    // automatic income detection. Account and payer keys stay in this query.
+    const useForecast = !isPastMonth && settingsRow?.expectedMonthlyIncomeMinor == null
+    const incomeEntries: Array<Parameters<typeof forecastIncome>[0]['entries'][number]> = []
+    const incomeStart = addMonths(currentMonthKey, -9)
     // Widen SQLite string bounds by ±1 day so UTC timestamps like
     // `2026-11-30T22:00:00.000Z` (Dec 1 midnight Israel time) are included.
     const windowStartMonth = addMonths(monthKey, -3)
@@ -471,7 +496,9 @@ export const getMonthlyCashFlow = defineQuery(
       .where(
         and(
           eq(normalizedTransactions.householdId, ctx.householdId),
-          gte(normalizedTransactions.date, windowStart),
+          gte(normalizedTransactions.date, useForecast
+            ? shiftIsoDay(incomeStart + '-01', -1) : windowStart),
+          useForecast ? or(gte(normalizedTransactions.date, windowStart), gt(normalizedTransactions.chargedAmountMinor, 0)) : undefined,
           lt(normalizedTransactions.date, windowEnd),
         ),
       )
@@ -511,11 +538,16 @@ export const getMonthlyCashFlow = defineQuery(
 
     for (const txn of windowTxns) {
       const txnDateKey = toIsraelDateKey(txn.date)
+      if (replay && txnDateKey > todayIso) continue
       const txnMonth = txnDateKey.slice(0, 7)
       const isTargetMonth = txnMonth === monthKey
-      if (!isTargetMonth && !priorMonthSet.has(txnMonth)) continue
+      const olderCredit = !isTargetMonth && !priorMonthSet.has(txnMonth)
+      if (olderCredit && (!useForecast || txnMonth < incomeStart || txnDateKey > todayIso || txn.chargedAmountMinor <= 0)) continue
       const ccy = txn.chargedCurrency ?? txn.originalCurrency
-      const amtIls = toIlsMinor(txn.chargedAmountMinor, ccy)
+      const olderAmount = olderCredit ? convertToIls(txn.chargedAmountMinor, ccy, fxRatesToIls) : null
+      const amtIls = olderCredit
+        ? olderAmount == null ? null : Math.round(olderAmount)
+        : toIlsMinor(txn.chargedAmountMinor, ccy)
       if (amtIls === null) continue
 
       const resolvedCat =
@@ -599,6 +631,15 @@ export const getMonthlyCashFlow = defineQuery(
 
       if (isTrueIncome) {
         if (amtIls > 0) {
+          if (useForecast && txnDateKey <= todayIso) {
+            incomeEntries.push({
+              date: txnDateKey,
+              account: txn.provider + ':' + txn.accountNumber,
+              source: txn.merchantKey?.trim() || normalizeMerchantKey(txn.description) || txn.id,
+              amountMinor: amtIls,
+            })
+          }
+          if (olderCredit || (isCurrentMonth && txnDateKey > todayIso)) continue
           if (isTargetMonth) {
             incomeActualMinor += amtIls
           } else {
@@ -611,10 +652,27 @@ export const getMonthlyCashFlow = defineQuery(
         continue
       }
 
+      if (olderCredit) continue
+
       // Priority 5: Spending (and refunds/offsets netting against their category)
       // Positive amtIls here is a refund/credit -> negative delta on spendMinor.
       const spendDeltaMinor = -amtIls
       const catLabel = resolvedCat ?? 'ללא קטגוריה'
+      if (oneOffMerchants && isTargetMonth && isOneOff && spendDeltaMinor > 0) {
+        oneOffMerchants.add(txn.merchantKey?.trim() || normalizeMerchantKey(txn.description))
+      }
+      if (entries && !isOneOff) {
+        entries.push({
+          spendingKind: txn.householdSpendingKind,
+          date: txnDateKey,
+          description: txn.description,
+          pending: txn.status === 'pending',
+          merchant: txn.merchantKey?.trim() || normalizeMerchantKey(txn.description),
+          category: catLabel,
+          minor: spendDeltaMinor,
+          installment: txn.type === 'installments' || (txn.installmentTotal ?? 0) > 1,
+        })
+      }
 
       if (isTargetMonth) {
         if (isOneOff) {
@@ -794,19 +852,14 @@ export const getMonthlyCashFlow = defineQuery(
     })
 
     // 5. Compute Expected Income / Fixed / Savings & Remaining for Variable
+    const forecast = useForecast
+      ? forecastIncome({ month: monthKey, asOf: todayIso, entries: incomeEntries })
+      : undefined
     const expectedIncomeMinor =
-      settingsRow?.expectedMonthlyIncomeMinor != null
-        ? settingsRow.expectedMonthlyIncomeMinor
-        : incomeAvg3mMinor > 0
-          ? Math.max(incomeAvg3mMinor, incomeActualMinor)
-          : incomeActualMinor
-
-    const incomeSource: 'override' | 'avg3m' | 'actual' =
-      settingsRow?.expectedMonthlyIncomeMinor != null
-        ? 'override'
-        : incomeAvg3mMinor > 0
-          ? 'avg3m'
-          : 'actual'
+      settingsRow?.expectedMonthlyIncomeMinor ?? forecast?.expectedMinor ?? incomeActualMinor
+    const incomeSource = settingsRow?.expectedMonthlyIncomeMinor != null
+      ? 'override'
+      : forecast?.projectedMinor ? 'recurring' : 'actual'
 
     // Only explicit planned monthly savings + earmark contributions reserve money
     // out of this month's paycheck. Unplanned lump-sum transfers from checking to
@@ -1035,6 +1088,10 @@ export const getMonthlyCashFlow = defineQuery(
         expected: fromMinorUnits(expectedIncomeMinor),
         avg3m: fromMinorUnits(incomeAvg3mMinor),
         source: incomeSource,
+        ...(forecast && {
+          confidence: forecast.confidence,
+          possiblePayerChange: forecast.reasons.includes('possible_payer_change'),
+        }),
       },
       spending: {
         operating: fromMinorUnits(operatingSpendMinor),
@@ -1106,6 +1163,17 @@ export const getMonthlyCashFlow = defineQuery(
       },
       untranslatedCurrencies: [...untranslatedSet].sort(),
     }
+  },
+)
+
+export const getMonthlyCashFlow = monthlyCashFlowQuery()
+
+export const getOperatingTimeline = defineQuery(
+  (ctx, input: { month: string; nowIso: string; replay?: boolean }) => {
+    const entries: OperatingEntry[] = []
+    const oneOffMerchants = new Set<string>()
+    const flow = monthlyCashFlowQuery(entries, input.replay, oneOffMerchants).handler(ctx, input)
+    return { entries, flow, oneOffMerchants }
   },
 )
 

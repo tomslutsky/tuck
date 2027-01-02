@@ -18,6 +18,33 @@ describe('Monthly Cash Flow engine', () => {
     }
   })
 
+  it('uses recurring deposits across a job change, preserves history and respects overrides', async () => {
+    const backend = boot()
+    const caller = backend.createCaller()
+    const credit = (date:string,description:string,amount:number)=>({
+      type:'normal' as const, date:date+'T08:00:00Z',processedDate:date+'T08:00:00Z',
+      originalAmount:amount,chargedAmount:amount,originalCurrency:'ILS',description,status:'completed' as const,
+      category:'הכנסות ומשכורת',
+    })
+    await caller.sync.ingestBankBatch({
+      batchId:'income-switch',source:{collector:'test',collectorVersion:'1',provider:'hapoalim',mode:'fixture'},
+      coverage:{startDate:'2026-08-01',scrapedAt:'2027-01-10T12:00:00Z',combineInstallments:false},
+      accounts:[{accountNumber:'001',currency:'ILS',txns:[
+        ...['08','09','10'].map(m=>credit('2026-'+m+'-05','מעסיק קודם',9000)),
+        credit('2026-11-05','מעסיק חדש',2200),
+        credit('2026-12-05','מעסיק חדש',10000),
+        credit('2027-01-05','מעסיק חדש',10200),
+        ...['10','11','12'].map(m=>credit('2026-'+m+'-20','קצבת ילדים',150)),
+      ]}]
+    })
+    const income=(day:string)=>backend.runQuery(getMonthlyCashFlow,{month:'2027-01',nowIso:'2027-01-'+day+'T12:00:00Z'}).income
+    expect(income('01')).toMatchObject({actual:0,expected:10150,source:'recurring',confidence:'medium',possiblePayerChange:true})
+    expect(income('06')).toMatchObject({actual:10200,expected:10350})
+    expect(backend.runQuery(getMonthlyCashFlow,{month:'2026-11',nowIso:'2027-01-01'}).income.actual).toBe(2350)
+    await caller.cashflow.updateSettings({expectedMonthlyIncome:11000})
+    expect(income('01')).toMatchObject({source:'override',expected:11000})
+  })
+
   it('separates income, fixed/variable spending, savings, card settlements, installments, earmarks and future_debits', async () => {
     const backend = boot()
     const caller = backend.createCaller()

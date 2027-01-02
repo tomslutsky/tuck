@@ -124,3 +124,11 @@ This extends [D07](#d07--compare-the-experience-before-choosing-technology). We 
 
 - **MCP remains strictly `{ readonly: true }`:** The LLM never mutates SQLite directly. Instead, `packages/mcp` exposes 7 read-only `propose_*` tools (`propose_transaction_updates`, `propose_category_rule`, `propose_cashflow_targets`, `propose_earmark_change`, `propose_settings_update`, `propose_data_sync`, `propose_equity_grant_update`) that validate targets against SQLite and emit a typed `tuck.proposal/v1` payload.
 - **Explicit human confirmation & atomic Undo:** `AssistantPanel` renders an inline Confirmation Card (`AssistantProposalCard`) with checkable items and impact previews. Clicking **אישור** runs `proposals.execute` in `packages/backend` (atomic write + undo snapshot capture + persisted resolution in `assistant_messages.parts_json` with double-apply idempotency), and `proposals.undo` cleanly reverts the overlay. Works identically across both Codex and Claude Code.
+
+## 1 January 2027
+
+### D22 · Android companion
+
+**Household direction.** The [first Android trial](../tasks/prd-android.md) includes בית, תזרים, תנועות and הון. Multiple paired Android devices have identical read-only access. The Mac is authoritative. Each device can be removed independently.
+
+Mobile sync uses end-to-end encryption and works without a deployed MCP relay. Mobile sync and cloud MCP can each be turned on or off independently. They may reuse desktop calculations. The relay in D20 can still read its own filtered copy when enabled. Mobile encryption makes no confidentiality promise for that separate copy. Transport, retention and implementation details remain proposals.

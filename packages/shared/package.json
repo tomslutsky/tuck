@@ -12,12 +12,17 @@
     "./batchContract": "./src/batchContract.ts",
     "./importPreset": "./src/importPreset.ts",
     "./scenarios": "./src/scenarios.ts",
+    "./mobile": "./src/mobile.ts",
+    "./mobileSync": "./src/mobileSync.ts",
     "./snapshot": "./src/snapshot.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
     "zod": "^4.6.7"
   }
 }

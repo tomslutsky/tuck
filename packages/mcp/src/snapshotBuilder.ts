@@ -14,7 +14,10 @@ import type {
   TransactionPageCursor,
   TransactionPageResult,
 } from '@tuck/backend'
-import type { SanitizedMonthlyCashFlowDto, SanitizedTransactionDto } from './adapter.ts'
+import type {
+  SanitizedMonthlyCashFlowDto,
+  SanitizedTransactionDto,
+} from './adapter.ts'
 
 export interface BuildTuckSnapshotOptions {
   now?: Date
@@ -29,8 +32,9 @@ const ISRAEL_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 })
 
-function formatIsraelDate(date: Date) {
-  return ISRAEL_DATE_FMT.format(date)
+export function formatIsraelDate(date: Date | string) {
+  if (typeof date === 'string' && date.length === 10) return date
+  return ISRAEL_DATE_FMT.format(new Date(date))
 }
 
 function formatUtcYearMonth(year: number, monthIndexZeroBased: number) {
@@ -77,7 +81,7 @@ function collectSanitizedTransactions(
 
     let reachedCutoff = false
     for (const rawTx of page.page) {
-      if (rawTx.date.slice(0, 10) < startDate) {
+      if (formatIsraelDate(rawTx.date) < startDate) {
         reachedCutoff = true
         break
       }
@@ -121,7 +125,7 @@ export function buildTuckSnapshot(
 
   const monthlyCashflows: Record<string, SanitizedMonthlyCashFlowDto> = {}
   for (const month of monthKeys) {
-    monthlyCashflows[month] = adapter.getMonthlyCashFlow(month)
+    monthlyCashflows[month] = adapter.getMonthlyCashFlow(month, asOfDate)
   }
 
   const accounts = adapter.listAccounts()

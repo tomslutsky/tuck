@@ -22,6 +22,10 @@ For each example, describe what the person sees and does, identify the distincti
 | Implementation planning | In small increments | Translate each release milestone into bounded assignments with acceptance checks, dependencies and ownership. |
 | Delivery and household validation | [Local ingestion scaffold](../packages/cli/README.md) tested with fictional data. Household validation pending. | Demonstrate each milestone on its own, then validate the complete release on repeat visits. |
 
+## Android companion · pilot scope agreed
+
+[Android pilot requirements](../tasks/prd-android.md) · [D22](DECISIONS.md#d22--android-companion). Start with all four read-only screens on multiple Android devices with equal permissions. Verify offline parity with fictional data. Prove independent pairing and revocation, end-to-end encrypted delivery while the Mac sleeps, and all four combinations of mobile sync and cloud MCP switches. Future edits require a separate decision.
+
 ## Discovery sequence
 
 Reuse [the return visit](ux/BRIEF.md) and [ways to begin](ux/FIRST_USE.md). Each case should test how the household works, how information changes over time, how alternatives behave and what the assistant does on its own.

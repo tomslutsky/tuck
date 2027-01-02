@@ -30,6 +30,7 @@ import {
 } from '~/components/ui/sheet'
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
+import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
 import { Textarea } from '~/components/ui/textarea'
 import {
   formatProvider,
@@ -64,6 +65,7 @@ export interface LedgerTransaction {
     notes?: string
     excluded?: boolean
     oneOff?: boolean
+    spendingKind?: 'fixed' | 'variable'
     earmarkId?: string
   }
 }
@@ -77,11 +79,12 @@ const AUTO_CATEGORY_SOURCE_LABELS: Record<AutoCategorySource, string> = {
   provider: 'קטגוריה מהספק',
 }
 
+const expenseKinds = z.enum(['auto', 'fixed', 'variable', 'oneOff'])
 const householdOverlaySchema = z.object({
   category: z.string().max(80, 'עד 80 תווים'),
   notes: z.string().max(500, 'עד 500 תווים'),
   excluded: z.boolean(),
-  oneOff: z.boolean(),
+  expenseKind: expenseKinds,
   earmarkId: z.string(),
   applyToSimilar: z.boolean(),
 })
@@ -140,7 +143,11 @@ export function TransactionEditSheet({
       notes: transaction?.household?.notes ?? '',
       excluded:
         transaction?.household?.excluded ?? transaction?.autoExcluded ?? false,
-      oneOff: transaction?.household?.oneOff ?? false,
+      expenseKind: expenseKinds.parse(
+        transaction?.household?.oneOff
+          ? 'oneOff'
+          : (transaction?.household?.spendingKind ?? 'auto'),
+      ),
       earmarkId: transaction?.household?.earmarkId ?? NONE_EARMARK,
       applyToSimilar: false,
     },
@@ -156,7 +163,11 @@ export function TransactionEditSheet({
         category: normalizedCategory,
         notes: value.notes.trim(),
         excluded: value.excluded,
-        oneOff: value.oneOff,
+        oneOff: value.expenseKind === 'oneOff',
+        spendingKind:
+          value.expenseKind === 'fixed' || value.expenseKind === 'variable'
+            ? value.expenseKind
+            : null,
         earmarkId: value.earmarkId === NONE_EARMARK ? null : value.earmarkId,
         applyToSimilar: value.applyToSimilar,
       })
@@ -338,24 +349,49 @@ export function TransactionEditSheet({
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-col gap-3 rounded-xl border bg-muted/20 p-3.5">
                     <form.Field
-                      name="oneOff"
+                      name="expenseKind"
                       children={(field) => (
-                        <Field orientation="horizontal">
-                          <div className="flex flex-1 flex-col gap-0.5">
-                            <FieldLabel htmlFor={field.name}>
-                              הוצאה חד־פעמית
-                            </FieldLabel>
-                            <FieldDescription>
-                              מוצגת בנפרד מההוצאות השוטפות.
-                            </FieldDescription>
-                          </div>
-                          <Switch
-                            id={field.name}
-                            checked={field.state.value}
-                            onCheckedChange={(checked) =>
-                              field.handleChange(Boolean(checked))
+                        <Field
+                          data-invalid={!field.state.meta.isValid || undefined}
+                        >
+                          <FieldLabel id="expense-kind-label">
+                            סוג ההוצאה
+                          </FieldLabel>
+                          <ToggleGroup
+                            aria-labelledby="expense-kind-label"
+                            aria-invalid={
+                              !field.state.meta.isValid || undefined
                             }
-                          />
+                            variant="outline"
+                            size="sm"
+                            className="flex-wrap"
+                            value={[field.state.value]}
+                            onBlur={field.handleBlur}
+                            onValueChange={(values) => {
+                              const next = expenseKinds.safeParse(values[0])
+                              if (next.success) field.handleChange(next.data)
+                            }}
+                          >
+                            <ToggleGroupItem value="auto">
+                              אוטומטי
+                            </ToggleGroupItem>
+                            <ToggleGroupItem value="fixed">
+                              קבועה
+                            </ToggleGroupItem>
+                            <ToggleGroupItem value="variable">
+                              משתנה
+                            </ToggleGroupItem>
+                            <ToggleGroupItem value="oneOff">
+                              חד־פעמית
+                            </ToggleGroupItem>
+                          </ToggleGroup>
+                          <FieldDescription>
+                            הבחירה חלה על התנועה הזו בלבד. הוצאה חד־פעמית מוצגת
+                            בנפרד מההוצאות השוטפות.
+                          </FieldDescription>
+                          {!field.state.meta.isValid && (
+                            <FieldError errors={field.state.meta.errors} />
+                          )}
                         </Field>
                       )}
                     />
@@ -425,7 +461,7 @@ export function TransactionEditSheet({
                       <Field orientation="horizontal">
                         <div className="flex flex-1 flex-col gap-0.5">
                           <FieldLabel htmlFor={field.name}>
-                            החל על תנועות דומות
+                            החלת הקטגוריה וההחרגה על תנועות דומות
                           </FieldLabel>
                           <FieldDescription>
                             שומר כלל אוטומטי לבית עסק זה עבור תנועות קודמות

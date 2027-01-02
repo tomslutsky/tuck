@@ -366,7 +366,10 @@ export interface BackendReadAdapter extends TuckReadAdapter {
   getHouseholdOverview: () => HouseholdOverviewResult
   getNetWealth: (input?: NetWealthInput) => SanitizedNetWealthDto
   compareScenarios: (input?: CompareScenariosInput) => ScenarioComparisonDto
-  getMonthlyCashFlow: (month?: string) => SanitizedMonthlyCashFlowDto
+  getMonthlyCashFlow: (
+    month?: string,
+    nowIso?: string,
+  ) => SanitizedMonthlyCashFlowDto
   listAccounts: () => Array<SanitizedAccountDto>
   listEarmarks: () => Array<SanitizedEarmarkDto>
   listCategoryRules: () => Array<SanitizedCategoryRuleDto>
@@ -709,14 +712,21 @@ export function createBackendReadAdapter(
       return runQuery(simulateTax, input ?? {})
     },
 
-    getMonthlyCashFlow(month) {
-      const cf = runQuery(getMonthlyCashFlow, month ? { month } : {})
+    getMonthlyCashFlow(month, nowIso) {
+      const cf = runQuery(getMonthlyCashFlow, { month, nowIso })
       const cardDiscrepancies = runQuery(getCardSettlementDiscrepancies, {
         month: cf.monthKey,
       })
       const cardCaveat = formatCardDiscrepancyCaveat(cardDiscrepancies)
       return {
         ...cf,
+        // Inferred employment changes stay on the desktop and encrypted mobile channel.
+        income: {
+          actual: cf.income.actual,
+          expected: cf.income.expected,
+          avg3m: cf.income.avg3m,
+          source: cf.income.source,
+        },
         earmarks: {
           ...cf.earmarks,
           items: cf.earmarks.items.map(sanitizeEarmark),

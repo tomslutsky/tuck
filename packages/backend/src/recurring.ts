@@ -1,6 +1,6 @@
 import { normalizeMerchantKey } from '@tuck/shared'
 import { and, eq, gte, lt } from 'drizzle-orm'
-import { toIsraelDateKey } from './cashflow.ts'
+import { isOperatingCategory, toIsraelDateKey } from './cashflow.ts'
 import { convertToIls, loadFxAndSymbolQuotes } from './fx.ts'
 import { fromMinorUnits } from './money.ts'
 import { normalizedTransactions, recurringOverrides } from './schema.ts'
@@ -59,6 +59,7 @@ export interface RecurringChargesResultDto {
 export interface ListRecurringChargesInput {
   asOfDate?: string
   includeDismissed?: boolean
+  operatingOnly?: boolean
 }
 
 export interface SetRecurringOverrideInput {
@@ -159,6 +160,19 @@ interface DailyCharge {
   description: string
   category: string
   provider: RawIngestionProvider
+}
+
+// A newly stable monthly series can follow sporadic purchases at the same merchant.
+// Require one debit per month, near-identical dates and similar amounts.
+function hasRecentMonthlySeries(charges: DailyCharge[]) {
+  if (charges.length < 3) return false
+  const recent = charges.slice(-3)
+  if (charges.at(-4)?.date.slice(0, 7) === recent[0].date.slice(0, 7)) return false
+  const amounts = recent.map((c) => c.amountIls)
+  if (Math.max(...amounts) > 1.2 * Math.min(...amounts)) return false
+  return recent.every((charge, index) =>
+    Math.abs(diffDays(shiftIsoDateMonths(recent[0].date, index), charge.date)) <= 2,
+  )
 }
 
 function detectCadence(
@@ -283,6 +297,16 @@ export const listRecurringCharges = defineQuery(
     for (const row of rows) {
       const excluded = row.householdExcluded ?? row.autoExcluded ?? false
       if (excluded) continue
+      if (input?.operatingOnly) {
+        if (toIsraelDateKey(row.date) > asOfDate) continue
+        const category =
+          row.householdCategory?.trim() ||
+          row.autoCategory?.trim() ||
+          row.providerCategory?.trim()
+        if (row.householdEarmarkId || row.householdOneOff || !isOperatingCategory(category)) {
+          continue
+        }
+      }
       if (row.type === 'installments' || (row.installmentTotal ?? 0) > 1) {
         continue
       }
@@ -301,7 +325,7 @@ export const listRecurringCharges = defineQuery(
       )
       const originalCurrency = row.originalCurrency?.trim().toUpperCase() || null
 
-      const dateKey = row.date.slice(0, 10)
+      const dateKey = input?.operatingOnly ? toIsraelDateKey(row.date) : row.date.slice(0, 10)
       const category =
         row.householdCategory ??
         row.autoCategory ??
@@ -367,7 +391,8 @@ export const listRecurringCharges = defineQuery(
         `${merchantKey} ${latest.description}`,
       )
 
-      const cadence = detectCadence(chargesAsc, isKnownFixedBill)
+      const cadence = detectCadence(chargesAsc, isKnownFixedBill) ??
+        (input?.operatingOnly && hasRecentMonthlySeries(chargesAsc) ? 'monthly' : null)
       if (!cadence) continue
 
       const override = overridesByMerchant.get(merchantKey)

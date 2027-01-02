@@ -1,12 +1,12 @@
 # Tuck (Tuck) · Project status
 
-**30 December 2026 · Tuck `v0.2.0` · Local-first Electron architecture (SQLite + Drizzle + stateless query/mutation/action backend + tRPC IPC)**
+**2 January 2027 · Tuck `v0.2.0` · Local-first Electron architecture (SQLite + Drizzle + stateless query/mutation/action backend + tRPC IPC)**
 
 [Domain model](DOMAIN_MODEL.md) · [Architecture options](ARCHITECTURE_OPTIONS.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [V1 requirements](PRD.md)
 
 ## Where we are
 
-Tuck is a standalone, local-first Electron desktop application (`apps/desktop`) backed by an Electron-independent TypeScript backend (`packages/backend`) using native SQLite (`better-sqlite3`), Drizzle ORM with programmatic migrations, integer minor units for monetary amounts, content-addressed local blob storage, macOS Keychain secret storage, stateless `defineQuery` / `defineMutation` / `defineAction` primitives composed by tRPC v11 orchestrator endpoints over sandboxed Electron IPC, and a single global DB revision stream invalidating TanStack Query. All financial data, bank credentials, IBKR Flex tokens, and browser sessions stay strictly on the user's computer.
+Tuck is a standalone, local-first Electron desktop application (`apps/desktop`) backed by an Electron-independent TypeScript backend (`packages/backend`) using native SQLite (`better-sqlite3`), Drizzle ORM with programmatic migrations, integer minor units for monetary amounts, content-addressed local blob storage, macOS Keychain secret storage, stateless `defineQuery` / `defineMutation` / `defineAction` primitives composed by tRPC v11 orchestrator endpoints over sandboxed Electron IPC, and a single global DB revision stream invalidating TanStack Query. The authoritative database, bank credentials, IBKR Flex tokens and browser sessions stay on the computer. When enabled, the MCP relay receives a filtered financial snapshot that it can read.
 
 **Working direction** — [A financial workspace with help in context](DECISIONS.md#d08--a-financial-workspace-with-help-in-context). The household can work directly or through conversation. The assistant notices consequential changes and brings them into the relevant comparison. The default opening screen is provisional.
 
@@ -16,6 +16,7 @@ Tuck is a standalone, local-first Electron desktop application (`apps/desktop`) 
 
 | Work | Owner | State | Completion check |
 | --- | --- | --- | --- |
+| Android companion | Tom and coordinator | **On hold** as of 2 January 2027 on `feat/android-companion`. [Android client](../apps/mobile/README.md), Mac publisher and [independent sync Worker](../apps/mobile-sync/README.md) | The pilot includes encrypted sync, transaction classification and income forecasting. Resume with hardware checks for RTL, authentication and offline recovery. The Worker is deployed. |
 | Desktop migration | Coordinator | Electron and SQLite | Run the desktop build and verify local storage, account links and reconciliation. |
 | Bank and card ingestion | Coordinator | Live imports checked locally | Preserve separate movements with repeated bank references. Verify completeness against statements before treating totals as reliable. |
 | First month review & Monthly Cash Flow | Tom and coordinator | V1 implemented (`ed07f4d`) | Live `/cashflow` (`תזרים חודשי`) with 4-layer model (operating spending, checking earmarks, one-offs, transfers/settlements), `Asia/Jerusalem` bucketing, refund netting, and ledger drill-down. |
