@@ -49,6 +49,17 @@ export const CLAUDE_ALLOWED_ENV_KEYS = [
   'XDG_DATA_HOME',
   'XDG_CACHE_HOME',
   'CLAUDE_CONFIG_DIR',
+  // Windows user profile, temp, and command shell variables
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'SystemRoot',
+  'COMSPEC',
+  'PATHEXT',
+  'TEMP',
+  'TMP',
 ] as const
 
 export const CLAUDE_DEFAULT_MODELS: Array<AssistantModelOption> = [
@@ -139,7 +150,7 @@ export function buildClaudeSubprocessEnv(
   sourceEnv: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
   const cliDir = path.dirname(cliPath)
-  const currentPath = sourceEnv.PATH ?? ''
+  const currentPath = sourceEnv.PATH ?? sourceEnv.Path ?? ''
   const pathParts = currentPath.split(path.delimiter).filter(Boolean)
   const nextPath = pathParts.includes(cliDir)
     ? currentPath
@@ -153,6 +164,10 @@ export function buildClaudeSubprocessEnv(
     if (val !== undefined) childEnv[key] = val
   }
   return childEnv
+}
+
+function needsWindowsShell(cliPath: string) {
+  return process.platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath)
 }
 
 export function buildClaudeMcpConfig(
@@ -815,12 +830,14 @@ export function createClaudeCliDriver(
         }
 
         const childEnv = buildClaudeSubprocessEnv(cliPath)
+        const useShell = needsWindowsShell(cliPath)
         let cliVersion: string | undefined
 
         try {
           const { stdout } = await execFileAsync(cliPath, ['--version'], {
             timeout: 5000,
             env: childEnv,
+            shell: useShell,
           })
           cliVersion = stdout.trim()
         } catch (err) {
@@ -847,6 +864,7 @@ export function createClaudeCliDriver(
             {
               timeout: 5000,
               env: childEnv,
+              shell: useShell,
             },
           )
           const parsed = parseClaudeAuthStatusOutput(stdout || stderr)
@@ -926,6 +944,7 @@ export function createClaudeCliDriver(
           cwd,
           env: childEnv,
           stdio: ['pipe', 'pipe', 'pipe'],
+          shell: needsWindowsShell(cliPath),
         })
         proc.stdin.end()
 

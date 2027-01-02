@@ -203,9 +203,12 @@ async function openMacOsTerminalWithCommand(command: string) {
 }
 
 function openWindowsTerminalWithCommand(command: string) {
-  const proc = spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', command], {
+  const proc = spawn('cmd.exe', ['/c', 'start', '""', 'cmd.exe', '/k', command], {
     detached: true,
     stdio: 'ignore',
+  })
+  proc.on('error', () => {
+    // Ignore terminal launch errors on headless or restricted environments.
   })
   proc.unref()
 }
@@ -681,6 +684,11 @@ function createTray() {
   ])
 
   tray.setContextMenu(contextMenu)
+  if (process.platform !== 'darwin') {
+    tray.on('click', () => {
+      showMainWindow()
+    })
+  }
   return tray
 }
 
@@ -791,7 +799,9 @@ function registerIpcHandlers() {
       filters:
         process.platform === 'darwin'
           ? [{ name: 'Applications', extensions: ['app'] }]
-          : undefined,
+          : process.platform === 'win32'
+            ? [{ name: 'Executables', extensions: ['exe'] }]
+            : undefined,
     }
     const result = mainWindow
       ? await dialog.showOpenDialog(mainWindow, dialogOpts)
@@ -1336,7 +1346,9 @@ function createMainWindow() {
           titleBarStyle: 'hiddenInset' as const,
           trafficLightPosition: { x: 18, y: 18 },
         }
-      : {}),
+      : {
+          autoHideMenuBar: true,
+        }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

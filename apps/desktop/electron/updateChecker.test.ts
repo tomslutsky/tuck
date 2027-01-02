@@ -291,7 +291,7 @@ describe('checkGitHubReleaseUpdate', () => {
     expect(result.downloadUrl).toBeNull()
   })
 
-  it('picks .exe installer and disables OTA on win32', async () => {
+  it('picks .exe installer (excluding .blockmap) and disables OTA on win32', async () => {
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -302,6 +302,11 @@ describe('checkGitHubReleaseUpdate', () => {
               name: 'Tuck-0.2.0-arm64.dmg',
               browser_download_url:
                 'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-0.2.0-arm64.dmg',
+            },
+            {
+              name: 'Tuck-Setup-0.2.0.exe.blockmap',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-Setup-0.2.0.exe.blockmap',
             },
             {
               name: 'Tuck-Setup-0.2.0.exe',
@@ -335,6 +340,44 @@ describe('checkGitHubReleaseUpdate', () => {
     expect(result.updateAvailable).toBe(true)
     expect(result.downloadUrl).toBe(
       'https://github.com/tomslutsky/tuck/releases/download/v0.2.0/Tuck-Setup-0.2.0.exe',
+    )
+    expect(result.canInstallOta).toBe(false)
+  })
+
+  it('falls back to releaseUrl on win32 instead of offering a macOS .dmg', async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          tag_name: 'v0.5.1',
+          html_url: 'https://github.com/tomslutsky/tuck/releases/tag/v0.5.1',
+          assets: [
+            {
+              name: 'Tuck-0.5.1-arm64.dmg',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.5.1/Tuck-0.5.1-arm64.dmg',
+            },
+            {
+              name: 'Tuck-0.5.1-arm64-mac.zip',
+              browser_download_url:
+                'https://github.com/tomslutsky/tuck/releases/download/v0.5.1/Tuck-0.5.1-arm64-mac.zip',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    )
+
+    const result = await checkGitHubReleaseUpdate({
+      currentVersion: '0.5.0',
+      fetchFn,
+      now: fixedNow,
+      canInstallOta: true,
+      platform: 'win32',
+    })
+
+    expect(result.updateAvailable).toBe(true)
+    expect(result.downloadUrl).toBe(
+      'https://github.com/tomslutsky/tuck/releases/tag/v0.5.1',
     )
     expect(result.canInstallOta).toBe(false)
   })

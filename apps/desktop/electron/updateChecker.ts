@@ -152,7 +152,11 @@ function pickDownloadUrl(
   platform: NodeJS.Platform,
 ) {
   if (platform === 'win32') {
-    const exeAsset = validAssets.find((asset) => /\.exe$/i.test(asset.name))
+    const exeAsset = validAssets.find(
+      (asset) =>
+        /\.exe$/i.test(asset.name) &&
+        !asset.name.toLowerCase().endsWith('.blockmap'),
+    )
     if (exeAsset) return exeAsset.browser_download_url
     return releaseUrl
   }

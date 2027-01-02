@@ -1,10 +1,10 @@
 # Tuck
 
-**A free, private, local-first macOS household finance workspace for Israel (Hebrew RTL).**
+**A free, private, local-first desktop household finance workspace for Israel (Hebrew RTL) — macOS & Windows.**
 
-Tuck brings your Israeli bank accounts, credit cards, investments, employee RSUs, pension/hishtalmut, salary & tax picture, and manual assets (apartment, mortgage, loans) into one calm desktop app on your Mac.
+Tuck brings your Israeli bank accounts, credit cards, investments, employee RSUs, pension/hishtalmut, salary & tax picture, and manual assets (apartment, mortgage, loans) into one calm desktop app on your computer.
 
-**Your financial data never leaves your computer.** Bank logins stay in macOS Keychain, everything is stored locally on your Mac, and there is no cloud account or subscription.
+**Your financial data never leaves your computer.** Bank logins stay in your OS credential store (macOS Keychain / Windows DPAPI), everything is stored locally on your disk, and there is no cloud account or subscription.
 
 ![Tuck — Israeli Salary & Tax Workspace](docs/screenshots/tax-workspace.png)
 
@@ -43,7 +43,21 @@ Tuck brings your Israeli bank accounts, credit cards, investments, employee RSUs
 4. Check the **תקינות** badge in the top bar (if a spouse's card is missing, Tuck flags the bank-vs-card gap automatically), review **תזרים חודשי** to set category budgets, and open **מנויים וקבועים** to spot forgotten subscriptions.
 
 ### Automatic Updates
-Tuck checks GitHub Releases automatically and shows a clean update button in the top bar when a new version is ready. Click **עדכן והפעל מחדש** to download, verify the SHA-256 checksum, update `Tuck.app`, and relaunch.
+Tuck checks GitHub Releases automatically and shows a clean update button in the top bar when a new version is ready. On macOS, click **עדכן והפעל מחדש** to download, verify the SHA-256 checksum, update `Tuck.app`, and relaunch. On Windows, click **הורדת גרסה חדשה** to download and run the latest `.exe` installer.
+
+---
+
+## Install on Windows (x64)
+
+### What you need
+- **Windows 10 or Windows 11 (64-bit `x64`)**
+- **Microsoft Edge** (pre-installed on Windows), **Google Chrome**, or **Brave** for automatic bank & card sync
+- **Optional**: Claude Code or Codex if you want the built-in AI advisor — Tuck works 100% without AI
+
+### Download & Install
+1. Download the latest `Tuck Setup *.exe` from [GitHub Releases](https://github.com/tomslutsky/tuck/releases/latest).
+2. **First launch (unsigned build)**: Because Tuck is not yet signed with a paid Windows Authenticode certificate, Windows Defender SmartScreen will show a warning. Click **More info → Run anyway** to run the installer.
+3. Follow the installer wizard (creates Start Menu and Desktop shortcuts). Your local SQLite database (`%APPDATA%\Tuck\tuck.db`) and Windows DPAPI-encrypted credentials stay strictly on your PC and are preserved across upgrades.
 
 ---
 
@@ -104,6 +118,7 @@ npm test                           # Run full Vitest suite across all workspaces
 npm run typecheck                  # Typecheck all 7 workspaces
 npm -w @tuck/desktop run build   # Production renderer + Electron bundles
 npm run package:mac                # Build unsigned arm64 .dmg + .zip in apps/desktop/release/
+npm run package:win                # Build unsigned Windows x64 NSIS .exe in apps/desktop/release/
 ```
 
 See [docs/PACKAGING.md](docs/PACKAGING.md) for production builds, macOS release publishing (`npm run release:mac`), `better-sqlite3` rebuilds, and [apps/mcp-relay/README.md](apps/mcp-relay/README.md) for local/Cloudflare relay deployment (`npm run deploy:relay`).

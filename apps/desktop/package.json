@@ -12,6 +12,7 @@
     "build:renderer": "vite build",
     "build": "npm run typecheck && npm run build:renderer && npm run build:electron",
     "package:mac": "npm run build && electron-builder --mac dmg zip --arm64",
+    "package:win": "npm run build && electron-builder --win nsis --x64",
     "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "start": "electron ."
   },
