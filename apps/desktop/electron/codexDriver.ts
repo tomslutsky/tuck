@@ -630,7 +630,7 @@ export function createCodexCliDriver(
       ]
 
       const cliDir = path.dirname(cliPath)
-      const currentPath = process.env.PATH ?? ''
+      const currentPath = process.env.PATH ?? process.env.Path ?? ''
       const ALLOWED_ENV_KEYS = [
         'HOME',
         'USER',
@@ -641,6 +641,17 @@ export function createCodexCliDriver(
         'XDG_CONFIG_HOME',
         'XDG_DATA_HOME',
         'XDG_CACHE_HOME',
+        // Windows user profile, temp, and command shell variables
+        'USERPROFILE',
+        'APPDATA',
+        'LOCALAPPDATA',
+        'HOMEDRIVE',
+        'HOMEPATH',
+        'SystemRoot',
+        'COMSPEC',
+        'PATHEXT',
+        'TEMP',
+        'TMP',
       ] as const
       const childEnv: Record<string, string> = {
         PATH: currentPath.includes(cliDir)
@@ -657,6 +668,7 @@ export function createCodexCliDriver(
         cwd,
         env: childEnv,
         stdio: ['pipe', 'pipe', 'pipe'],
+        shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath),
       })
       child = proc
 
@@ -737,7 +749,7 @@ export function createCodexCliDriver(
         try {
           if (!cachedCliVersion) {
             const cliDir = path.dirname(cliPath)
-            const currentPath = process.env.PATH ?? ''
+            const currentPath = process.env.PATH ?? process.env.Path ?? ''
             const versionEnv = {
               ...process.env,
               PATH: currentPath.includes(cliDir)
@@ -747,6 +759,8 @@ export function createCodexCliDriver(
             const { stdout } = await execFileAsync(cliPath, ['--version'], {
               timeout: 5000,
               env: versionEnv,
+              shell:
+                process.platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath),
             })
             cachedCliVersion = stdout.trim()
           }

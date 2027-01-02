@@ -1,6 +1,6 @@
 # Packaging, Releasing & Deploying Tuck
 
-Tuck packages `apps/desktop` into an unsigned Apple Silicon (`arm64`) `.dmg` and `.zip` using `electron-builder`, and includes an optional read-only mobile MCP relay (`apps/mcp-relay`) deployable to Cloudflare Workers.
+Tuck packages `apps/desktop` into an unsigned Apple Silicon (`arm64`) `.dmg` and `.zip` for macOS and an unsigned `x64` NSIS `.exe` installer for Windows using `electron-builder`, and includes an optional read-only mobile MCP relay (`apps/mcp-relay`) deployable to Cloudflare Workers.
 
 ---
 
@@ -83,7 +83,7 @@ Maintainers normally publish macOS releases locally in ~90 seconds via [scripts/
 4. Generates `apps/desktop/release/SHA256SUMS.txt` (verified by Tuck's in-app OTA updater before applying an update).
 5. Creates or updates the `v<version>` GitHub Release with `gh release create` / `gh release upload --clobber`.
 
-A manual fallback GitHub Actions workflow also exists at [.github/workflows/release.yml](../.github/workflows/release.yml) (`workflow_dispatch`).
+A manual GitHub Actions workflow also exists at [.github/workflows/release.yml](../.github/workflows/release.yml) (`workflow_dispatch`), including a `release-win` job on `windows-latest` that builds `npm run package:win`, generates `SHA256SUMS-win.txt`, and attaches the `x64` NSIS `.exe` installer to the specified release tag (`tag` input, e.g. `v0.5.1`).
 
 ---
 

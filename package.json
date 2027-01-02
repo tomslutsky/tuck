@@ -16,6 +16,7 @@
     "typecheck": "npm -w @tuck/shared run typecheck && npm -w @tuck/backend run typecheck && npm -w @tuck/mcp run typecheck && npm -w @tuck/mcp-relay run typecheck && npm -w @tuck/collector run typecheck && npm -w @tuck/cli run typecheck && npm -w @tuck/desktop run typecheck",
     "build": "npm run typecheck && npm -w @tuck/desktop run build",
     "package:mac": "npm -w @tuck/desktop run package:mac",
+    "package:win": "npm -w @tuck/desktop run package:win",
     "release:mac": "node scripts/release-mac.mjs",
     "deploy:relay": "npm -w @tuck/mcp-relay run deploy:cloudflare",
     "start": "npm -w @tuck/desktop run start",

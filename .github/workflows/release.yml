@@ -2,8 +2,15 @@ name: Release
 
 # Manual-only trigger: macOS releases are normally built & published locally in
 # ~90s via `npm run release:mac` to avoid GitHub hosted macOS arm64 queue limits.
+# Windows x64 NSIS installers are built on `windows-latest` and can be attached
+# to any release tag (e.g. `v0.5.1` or `v0.6.0`) via the optional `tag` input.
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to check out & attach Windows installer to (e.g. v0.5.1). Leave blank to build current ref.'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -70,3 +77,86 @@ jobs:
             apps/desktop/release/*.dmg.blockmap
             apps/desktop/release/*.zip
             apps/desktop/release/SHA256SUMS.txt
+
+  release-win:
+    runs-on: windows-latest
+    steps:
+      - name: Resolve release tag
+        id: resolve-tag
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          $tag = $env:INPUT_TAG.Trim()
+          if (-not $tag -and $env:GITHUB_REF.StartsWith('refs/tags/v')) {
+            $tag = $env:GITHUB_REF_NAME
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve-tag.outputs.tag || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Sync desktop package version with release tag
+        if: startsWith(steps.resolve-tag.outputs.tag, 'v')
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.resolve-tag.outputs.tag }}
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const pkgPath = 'apps/desktop/package.json';
+            const version = process.env.RELEASE_TAG.replace(/^v/, '');
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            pkg.version = version;
+            fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+            console.log('Synced', pkgPath, 'version to', version);
+          "
+
+      - name: Build and package Windows x64 NSIS installer
+        run: npm run package:win
+
+      - name: Generate SHA256SUMS-win.txt
+        working-directory: apps/desktop/release
+        shell: pwsh
+        run: |
+          node -e "
+            const crypto = require('node:crypto');
+            const fs = require('node:fs');
+            const files = fs.readdirSync('.').filter((f) => f.toLowerCase().endsWith('.exe')).sort();
+            if (files.length === 0) throw new Error('No .exe artifacts found in apps/desktop/release');
+            const lines = files.map((file) => {
+              const hash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+              return hash + '  ' + file;
+            });
+            fs.writeFileSync('SHA256SUMS-win.txt', lines.join('\n') + '\n', 'utf8');
+            console.log(lines.join('\n'));
+          "
+
+      - name: Upload Windows installer to GitHub Release
+        if: steps.resolve-tag.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.resolve-tag.outputs.tag }}
+          files: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.exe.blockmap
+            apps/desktop/release/SHA256SUMS-win.txt

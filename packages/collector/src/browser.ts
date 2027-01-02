@@ -128,6 +128,13 @@ export function resolveBrowserExecutablePath(
         'Application',
         'brave.exe',
       ),
+      path.win32.join(
+        programFiles,
+        'BraveSoftware',
+        'Brave-Browser',
+        'Application',
+        'brave.exe',
+      ),
     )
   }
 
