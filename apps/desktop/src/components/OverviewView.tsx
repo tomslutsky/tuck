@@ -21,7 +21,16 @@ import { Progress } from './ui/progress'
 import { ChartContainer, ChartStyle } from './ui/chart'
 import type { ChartConfig } from './ui/chart'
 import { Skeleton } from './ui/skeleton'
+import { OnboardingWizard } from './OnboardingWizard'
 import { openAssistantWithPrompt } from '~/lib/assistantEvents'
+import {
+  clearOnboardingActive,
+  clearOnboardingDismissed,
+  isOnboardingDismissed,
+  readOnboardingActiveStep,
+  setOnboardingActiveStep,
+  setOnboardingDismissed,
+} from '~/lib/onboarding'
 import {
   formatAccountShort,
   formatCurrency,
@@ -349,6 +358,15 @@ export function OverviewView() {
   const { mutate: acknowledgeVisitDiff, isPending: isAcknowledgingVisitDiff } =
     useAcknowledgeVisitDiff()
   const didInitBaselineRef = useRef(false)
+  const [onboardingInitialStep, setOnboardingInitialStep] = useState(() =>
+    readOnboardingActiveStep(),
+  )
+  const [onboardingActive, setOnboardingActive] = useState(
+    () => onboardingInitialStep !== null,
+  )
+  const [onboardingDismissed, setOnboardingDismissedState] = useState(() =>
+    isOnboardingDismissed(),
+  )
   const accounts = bank.data
   const portfolio = broker.data
   const pension = funds.data
@@ -517,12 +535,9 @@ export function OverviewView() {
       locked: true,
     })
   const hasEquity = portfolio.equityGrants.length > 0
-  const isFirstRun =
-    accounts.length === 0 &&
-    portfolio.brokerageAccounts.length === 0 &&
-    !hasEquity &&
-    !hasFunds &&
-    !hasManual
+  const isFirstRun = !hasUserData
+  const showOnboarding =
+    onboardingActive || (isFirstRun && !onboardingDismissed)
   const remaining = cf.spending.remainingToSpend
   const visibleVisitChanges = visitDiff?.hasBaseline
     ? visitDiff.changes.slice(0, 3)
@@ -530,6 +545,28 @@ export function OverviewView() {
   const hasVisitWarning = visibleVisitChanges.some(
     (change) => change.severity === 'warning',
   )
+
+  if (showOnboarding) {
+    return (
+      <OnboardingWizard
+        initialStep={onboardingInitialStep ?? 1}
+        onActivate={() => {
+          setOnboardingActive(true)
+          setOnboardingDismissedState(false)
+        }}
+        onComplete={() => {
+          clearOnboardingActive()
+          setOnboardingActive(false)
+        }}
+        onSkip={() => {
+          setOnboardingDismissed()
+          setOnboardingActive(false)
+          setOnboardingDismissedState(true)
+        }}
+      />
+    )
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {visibleVisitChanges.length > 0 && visitDiff && (
@@ -768,53 +805,36 @@ export function OverviewView() {
           </Collapsible>
         </section>
       ) : isFirstRun ? (
-        <section className="flex flex-col gap-6 rounded-xl border bg-card p-5 @lg/page:p-7">
-          <div className="flex flex-col gap-1.5">
-            <h2 className="text-xl font-semibold tracking-tight @lg/page:text-2xl">
+        <section className="flex flex-col items-start gap-4 rounded-xl border bg-card p-5 @lg/page:p-7">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-xl font-semibold tracking-tight">
               ברוכים הבאים ל־Tuck
             </h2>
             <p className="text-sm text-muted-foreground">
-              כל הנתונים הפיננסיים שלכם נשארים מקומיים על המחשב. כך מתחילים:
+              עדיין לא חוברו מקורות נתונים. אפשר להפעיל את אשף ההתחלה המהירה או
+              לעבור ישירות למקורות וסנכרון.
             </p>
           </div>
-          <ol className="grid gap-3 @3xl/page:grid-cols-3">
-            {[
-              {
-                step: '1',
-                title: 'חברו בנק או כרטיס אשראי',
-                body: 'סנכרון מקומי ישיר מהמחשב (הפרטים נשמרים רק בכספת המאובטחת של המחשב — macOS Keychain).',
-              },
-              {
-                step: '2',
-                title: 'ייבאו השקעות, מניות או מסלקה (אופציונלי)',
-                body: 'IBKR Flex, קובץ Excel מ־Schwab, XML מהמסלקה הפנסיונית, או קובץ CSV/Excel מותאם.',
-              },
-              {
-                step: '3',
-                title: 'התחילו מהתזרים החודשי',
-                body: 'ברגע שנתונים נקלטים, סקירה כללית ותזרים חודשי מתעדכנים אוטומטית.',
-              },
-            ].map((item) => (
-              <li
-                key={item.step}
-                className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/25 p-4"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums">
-                    {item.step}
-                  </span>
-                  <h3 className="text-sm font-semibold">{item.title}</h3>
-                </div>
-                <p className="text-sm/relaxed text-muted-foreground">
-                  {item.body}
-                </p>
-              </li>
-            ))}
-          </ol>
-          <div>
-            <Button nativeButton={false} render={<Link to="/sources" />}>
-              להגדרת מקורות נתונים
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="button"
+              onClick={() => {
+                clearOnboardingDismissed()
+                setOnboardingActiveStep(1)
+                setOnboardingInitialStep(1)
+                setOnboardingDismissedState(false)
+                setOnboardingActive(true)
+              }}
+            >
+              התחלה מהירה (3 שלבים)
               <ArrowLeft data-icon="inline-end" />
+            </Button>
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link to="/sources" />}
+            >
+              להגדרת מקורות נתונים
             </Button>
           </div>
         </section>
