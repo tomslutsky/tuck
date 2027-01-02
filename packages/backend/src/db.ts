@@ -18,6 +18,7 @@ export type CommitDomain =
   | 'sync'
   | 'fx'
   | 'visitDiff'
+  | 'insights'
 
 export interface CommitEvent {
   readonly revision: number

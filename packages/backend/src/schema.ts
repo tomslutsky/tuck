@@ -827,3 +827,18 @@ export const taxEarners = sqliteTable(
   },
   (table) => [index('idx_tax_earners_household').on(table.householdId)],
 )
+
+export const insightDismissals = sqliteTable(
+  'insight_dismissals',
+  {
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    insightKey: text('insight_key').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    dismissedAt: integer('dismissed_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.householdId, table.insightKey] }),
+  ],
+)
