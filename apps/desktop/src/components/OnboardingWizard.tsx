@@ -1298,7 +1298,7 @@ export function OnboardingWizard({
                   goToStep(3)
                 }}
               >
-                {hasAnyConnectedCard ? 'המשיכו לסיכום' : 'דלגו לשלב הבא'}
+                {hasAnyConnectedCard ? 'המשיכו לסיכום' : 'המשיכו'}
                 <ArrowLeft data-icon="inline-end" />
               </Button>
             </div>
@@ -1502,16 +1502,21 @@ export function OnboardingWizard({
                       נטו
                     </span>
                   </div>
-                  <span className="text-[11px] text-muted-foreground">
-                    הכנסות{' '}
-                    <bdi dir="ltr" className="tabular-nums">
-                      {formatWholeCurrency(cashflow?.income.actual)}
-                    </bdi>{' '}
-                    · הוצאות{' '}
-                    <bdi dir="ltr" className="tabular-nums">
-                      {formatWholeCurrency(cashflow?.spending.total)}
-                    </bdi>
-                  </span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span>הכנסות</span>
+                      <bdi dir="ltr" className="tabular-nums">
+                        {formatWholeCurrency(cashflow?.income.actual)}
+                      </bdi>
+                    </span>
+                    <span aria-hidden>·</span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span>הוצאות</span>
+                      <bdi dir="ltr" className="tabular-nums">
+                        {formatWholeCurrency(cashflow?.spending.total)}
+                      </bdi>
+                    </span>
+                  </div>
                 </div>
 
                 {step3Summary.fixedBillCount > 0 &&

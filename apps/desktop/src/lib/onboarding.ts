@@ -238,12 +238,13 @@ export function computeMiniOnboardingChecklist({
     },
   ]
 
-  const completedCount = items.filter((item) => item.done).length
+  const requiredItems = items.filter((item) => item.id !== 'assets')
+  const completedCount = requiredItems.filter((item) => item.done).length
 
   return {
     visible,
     completedCount,
-    totalCount: items.length,
+    totalCount: requiredItems.length,
     items,
   }
 }
