@@ -6,12 +6,12 @@
     <title>Tuck — כל הכסף של הבית, אצלך על המחשב</title>
     <meta
       name="description"
-      content="אפליקציית מק מקומית וחינמית לניהול הכסף של משק הבית בישראל. בנקים, אשראי, פנסיה, השקעות ומס — בלי ענן ובלי לשלוח סיסמאות לצד שלישי."
+      content="אפליקציה מקומית וחינמית למק ול-Windows לניהול הכסף של משק הבית בישראל. בנקים, אשראי, פנסיה, השקעות ומס — בלי ענן ובלי לשלוח סיסמאות לצד שלישי."
     />
     <meta property="og:title" content="Tuck — כל הכסף של הבית, אצלך על המחשב" />
     <meta
       property="og:description"
-      content="בנקים, כרטיסי אשראי, פנסיה, השקעות ומס בישראל — מסונכרנים ישירות למק שלך. בלי ענן, בחינם."
+      content="בנקים, כרטיסי אשראי, פנסיה, השקעות ומס בישראל — מסונכרנים ישירות למחשב שלך (macOS ו-Windows). בלי ענן, בחינם."
     />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="./screenshots/tax-workspace.png" />
@@ -499,6 +499,21 @@
         max-width: 38ch;
       }
 
+      .os-tabs {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px;
+        margin-bottom: 24px;
+        background: rgba(16, 17, 20, 0.05);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+
+      .os-tabs .tab-btn[aria-selected='true'] {
+        box-shadow: 0 1px 2px rgba(16, 17, 20, 0.06);
+      }
+
       .steps-list {
         list-style: none;
         margin: 0;
@@ -660,7 +675,7 @@
           <a href="#install" class="nav-link">פתיחה ראשונה</a>
           <a
             href="https://github.com/tomslutsky/tuck/releases/latest"
-            class="btn btn-primary btn-sm js-download-link"
+            class="btn btn-primary btn-sm js-download-mac js-header-download"
           >
             הורדה למק
           </a>
@@ -674,12 +689,12 @@
           <div class="hero-copy">
             <h1>כל הכסף של הבית, במקום אחד. אצלך על המחשב.</h1>
             <p class="hero-sub">
-              בנקים, כרטיסי אשראי, פנסיה, השקעות ומס בישראל — מסונכרנים אוטומטית למק שלך. בלי ענן, בלי להעביר סיסמאות לצד שלישי, ובחינם.
+              בנקים, כרטיסי אשראי, פנסיה, השקעות ומס בישראל — מסונכרנים אוטומטית למחשב שלך. בלי ענן, בלי להעביר סיסמאות לצד שלישי, ובחינם.
             </p>
-            <div class="hero-cta-row">
+            <div class="hero-cta-row js-hero-cta-row">
               <a
                 href="https://github.com/tomslutsky/tuck/releases/latest"
-                class="btn btn-primary btn-lg js-download-link"
+                class="btn btn-primary btn-lg js-download-mac js-hero-mac"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -688,10 +703,20 @@
                 </svg>
                 הורדה ל-macOS (Apple Silicon)
               </a>
-              <a href="#install" class="btn btn-secondary btn-lg">איך מתקינים בדקה</a>
+              <a
+                href="https://github.com/tomslutsky/tuck/releases/latest"
+                class="btn btn-secondary btn-lg js-download-win js-hero-win"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                הורדה ל-Windows (x64)
+              </a>
             </div>
             <p class="hero-note">
-              מיועד ל-macOS במעבדי M1–M4
+              זמין ל-macOS (M1–M4) ול-Windows (x64)
               <span class="js-version-wrap" hidden>
                 — גרסה אחרונה <span class="version-tag js-version-label"></span>
               </span>
@@ -762,7 +787,7 @@
       <section class="privacy-band" aria-labelledby="privacy-heading">
         <div class="wrap privacy-grid">
           <div class="privacy-lead">
-            <h2 id="privacy-heading">הנתונים שלך לא עוזבים את המק.</h2>
+            <h2 id="privacy-heading">הנתונים שלך לא עוזבים את המחשב.</h2>
             <p>
               במקום לפתוח חשבון באפליקציית ענן ולסמוך על שרת חיצוני, Tuck רצה כולה אצלך על המחשב — כמו קובץ אישי שהוא באמת שלך.
             </p>
@@ -776,9 +801,9 @@
               </p>
             </li>
             <li class="privacy-item">
-              <h3><span class="privacy-dot" aria-hidden="true"></span>סיסמאות בכספת של macOS</h3>
+              <h3><span class="privacy-dot" aria-hidden="true"></span>סיסמאות בכספת של מערכת ההפעלה</h3>
               <p>
-                פרטי ההתחברות לבנקים ולכרטיסי האשראי מוצפנים בתוך macOS Keychain ולא נשמרים לעולם בטקסט גלוי.
+                פרטי ההתחברות לבנקים ולכרטיסי האשראי מוצפנים בתוך macOS Keychain או Windows Credential Manager ולא נשמרים לעולם בטקסט גלוי.
               </p>
             </li>
             <li class="privacy-item">
@@ -869,53 +894,112 @@
       <section id="install" class="install-section" aria-labelledby="install-heading">
         <div class="wrap install-layout">
           <div class="install-intro">
-            <h2 id="install-heading">התקנה ופתיחה ראשונה ב-macOS</h2>
+            <h2 id="install-heading">התקנה ופתיחה ראשונה</h2>
             <p>
-              נדרש מק עם מעבד Apple Silicon (M1–M4) ודפדפן Chrome, Brave או Edge מותקן על המחשב.
+              בחרו את מערכת ההפעלה שלכם. נדרש דפדפן Chrome, Edge או Brave מותקן על המחשב לסנכרון הבנקים.
             </p>
             <a
               href="https://github.com/tomslutsky/tuck/releases/latest"
-              class="btn btn-primary btn-lg js-download-link"
+              class="btn btn-primary btn-lg js-download-mac js-install-download"
             >
-              הורדת הגרסה האחרונה
+              הורדה ל-macOS (Apple Silicon)
             </a>
           </div>
 
           <div>
-            <ol class="steps-list">
-              <li class="step-item">
-                <span class="step-num">1</span>
-                <div class="step-body">
-                  <h3>הורדה והעתקה ל-Applications</h3>
-                  <p>
-                    הורד את קובץ ה-<code>.dmg</code>, פתח אותו וגרור את <strong>Tuck</strong> לתיקיית <code>Applications</code>.
-                  </p>
-                </div>
-              </li>
-              <li class="step-item">
-                <span class="step-num">2</span>
-                <div class="step-body">
-                  <h3>אישור חד-פעמי ב-macOS</h3>
-                  <p>
-                    האפליקציה עדיין ללא חתימת מפתח בתשלום של Apple, ולכן בפתיחה הראשונה תופיע התראה. פתח <strong>הגדרות מערכת → פרטיות ואבטחה</strong> ולחץ <strong>פתח בכל זאת (Open Anyway)</strong>.
-                  </p>
-                </div>
-              </li>
-              <li class="step-item">
-                <span class="step-num">3</span>
-                <div class="step-body">
-                  <h3>חיבור מקור ראשון</h3>
-                  <p>
-                    פתח את Tuck, בחר בנק או כרטיס אשראי אחד, ותוך דקה התזרים והתמונה המלאה שלך כבר בפנים.
-                  </p>
-                </div>
-              </li>
-            </ol>
+            <div class="os-tabs" role="tablist" aria-label="בחירת מערכת הפעלה">
+              <button
+                type="button"
+                id="install-tab-mac"
+                class="tab-btn"
+                role="tab"
+                aria-selected="true"
+                aria-controls="install-panel-mac"
+                data-os="mac"
+              >
+                macOS (Apple Silicon)
+              </button>
+              <button
+                type="button"
+                id="install-tab-win"
+                class="tab-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="install-panel-win"
+                data-os="win"
+              >
+                Windows (x64)
+              </button>
+            </div>
 
-            <details class="terminal-alt">
-              <summary>מעדיפים פקודה קצרה ב-Terminal במקום הגדרות מערכת?</summary>
-              <pre><code>xattr -cr /Applications/Tuck.app</code></pre>
-            </details>
+            <div id="install-panel-mac" role="tabpanel" aria-labelledby="install-tab-mac">
+              <ol class="steps-list">
+                <li class="step-item">
+                  <span class="step-num">1</span>
+                  <div class="step-body">
+                    <h3>הורדה והעתקה ל-Applications</h3>
+                    <p>
+                      הורד את קובץ ה-<code>.dmg</code>, פתח אותו וגרור את <strong>Tuck</strong> לתיקיית <code>Applications</code> (נדרש מק עם מעבד Apple Silicon M1–M4).
+                    </p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">2</span>
+                  <div class="step-body">
+                    <h3>אישור חד-פעמי ב-macOS</h3>
+                    <p>
+                      האפליקציה עדיין ללא חתימת מפתח בתשלום של Apple, ולכן בפתיחה הראשונה תופיע התראה. פתח <strong>הגדרות מערכת → פרטיות ואבטחה</strong> ולחץ <strong>פתח בכל זאת (Open Anyway)</strong>.
+                    </p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">3</span>
+                  <div class="step-body">
+                    <h3>חיבור מקור ראשון</h3>
+                    <p>
+                      פתח את Tuck, בחר בנק או כרטיס אשראי אחד, ותוך דקה התזרים והתמונה המלאה שלך כבר בפנים.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+
+              <details class="terminal-alt">
+                <summary>מעדיפים פקודה קצרה ב-Terminal במקום הגדרות מערכת?</summary>
+                <pre><code>xattr -cr /Applications/Tuck.app</code></pre>
+              </details>
+            </div>
+
+            <div id="install-panel-win" role="tabpanel" aria-labelledby="install-tab-win" hidden>
+              <ol class="steps-list">
+                <li class="step-item">
+                  <span class="step-num">1</span>
+                  <div class="step-body">
+                    <h3>הורדה והתקנה</h3>
+                    <p>
+                      הורד את קובץ ההתקנה <code>.exe</code> והפעל אותו (דפדפן Edge או Chrome כבר זמין ב-Windows).
+                    </p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">2</span>
+                  <div class="step-body">
+                    <h3>אישור חד-פעמי ב-Windows SmartScreen</h3>
+                    <p>
+                      בפתיחה הראשונה Windows SmartScreen עשוי להציג הודעת אבטחה ("Windows protected your PC") כי האפליקציה עדיין ללא חתימה בתשלום. לחץ <strong>מידע נוסף (More info)</strong> ואז <strong>הפעל בכל זאת (Run anyway)</strong>.
+                    </p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">3</span>
+                  <div class="step-body">
+                    <h3>חיבור מקור ראשון</h3>
+                    <p>
+                      פתח את Tuck, חבר בנק ראשון באשף הפתיחה, ותוך דקה התמונה המלאה שלך בפנים.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+            </div>
           </div>
         </div>
       </section>
@@ -947,14 +1031,14 @@
     </footer>
 
     <script>
-      // Interactive screenshot tabs in the hero macOS window
-      const tabs = document.querySelectorAll('.tab-btn')
+      // Interactive screenshot tabs in the hero window
+      const showcaseTabs = document.querySelectorAll('.showcase-tabs .tab-btn')
       const showcaseImg = document.getElementById('showcase-img')
       const showcaseCaption = document.getElementById('showcase-caption')
 
-      tabs.forEach((tab) => {
+      showcaseTabs.forEach((tab) => {
         tab.addEventListener('click', () => {
-          tabs.forEach((t) => t.setAttribute('aria-selected', 'false'))
+          showcaseTabs.forEach((t) => t.setAttribute('aria-selected', 'false'))
           tab.setAttribute('aria-selected', 'true')
           showcaseImg.src = tab.dataset.src
           showcaseImg.alt = tab.dataset.alt
@@ -962,19 +1046,89 @@
         })
       })
 
-      // Progressive enhancement: point download buttons directly to the latest .dmg asset
+      // OS detection & progressive enhancement for macOS (.dmg) and Windows (.exe)
+      const FALLBACK_RELEASE_URL = 'https://github.com/tomslutsky/tuck/releases/latest'
+      const downloadUrls = {
+        mac: FALLBACK_RELEASE_URL,
+        win: FALLBACK_RELEASE_URL,
+      }
+
+      const detectedPlatform =
+        (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''
+      const isWindows = /Win/i.test(detectedPlatform) || /Windows/i.test(navigator.userAgent || '')
+
+      const headerDownload = document.querySelector('.js-header-download')
+      const heroCtaRow = document.querySelector('.js-hero-cta-row')
+      const heroMacBtn = document.querySelector('.js-hero-mac')
+      const heroWinBtn = document.querySelector('.js-hero-win')
+
+      if (isWindows) {
+        if (headerDownload) {
+          headerDownload.textContent = 'הורדה ל-Windows'
+          headerDownload.classList.remove('js-download-mac')
+          headerDownload.classList.add('js-download-win')
+        }
+        if (heroCtaRow && heroMacBtn && heroWinBtn) {
+          heroWinBtn.classList.remove('btn-secondary')
+          heroWinBtn.classList.add('btn-primary')
+          heroMacBtn.classList.remove('btn-primary')
+          heroMacBtn.classList.add('btn-secondary')
+          heroCtaRow.prepend(heroWinBtn)
+        }
+      }
+
+      // First-run install guide OS tabs
+      const installTabs = document.querySelectorAll('.os-tabs .tab-btn')
+      const installPanelMac = document.getElementById('install-panel-mac')
+      const installPanelWin = document.getElementById('install-panel-win')
+      const installDownload = document.querySelector('.js-install-download')
+
+      function selectInstallOs(os) {
+        const isWinTab = os === 'win'
+        installTabs.forEach((tab) => {
+          tab.setAttribute('aria-selected', String(tab.dataset.os === os))
+        })
+        if (installPanelMac) installPanelMac.hidden = isWinTab
+        if (installPanelWin) installPanelWin.hidden = !isWinTab
+        if (installDownload) {
+          installDownload.textContent = isWinTab
+            ? 'הורדה ל-Windows (x64)'
+            : 'הורדה ל-macOS (Apple Silicon)'
+          installDownload.classList.toggle('js-download-win', isWinTab)
+          installDownload.classList.toggle('js-download-mac', !isWinTab)
+          installDownload.href = isWinTab ? downloadUrls.win : downloadUrls.mac
+        }
+      }
+
+      installTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          selectInstallOs(tab.dataset.os)
+        })
+      })
+
+      selectInstallOs(isWindows ? 'win' : 'mac')
+
+      // Progressive enhancement: bind macOS (.dmg) and Windows (.exe) assets from latest release
       fetch('https://api.github.com/repos/tomslutsky/tuck/releases/latest', {
         headers: { Accept: 'application/vnd.github+json' },
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((release) => {
           if (!release) return
-          const dmg = Array.isArray(release.assets)
-            ? release.assets.find((a) => typeof a.name === 'string' && a.name.endsWith('.dmg'))
-            : null
+          const assets = Array.isArray(release.assets) ? release.assets : []
+          const dmg = assets.find((a) => typeof a.name === 'string' && a.name.endsWith('.dmg'))
+          const exe = assets.find((a) => typeof a.name === 'string' && a.name.endsWith('.exe'))
+
           if (dmg && dmg.browser_download_url) {
-            document.querySelectorAll('.js-download-link').forEach((link) => {
-              link.href = dmg.browser_download_url
+            downloadUrls.mac = dmg.browser_download_url
+            document.querySelectorAll('.js-download-mac').forEach((link) => {
+              link.href = downloadUrls.mac
+            })
+          }
+          if (exe && exe.browser_download_url) {
+            downloadUrls.win = exe.browser_download_url
+            document.querySelectorAll('.js-download-win').forEach((link) => {
+              link.href = downloadUrls.win
             })
           }
           if (release.tag_name) {
