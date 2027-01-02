@@ -27,8 +27,10 @@ describe('crashLog', () => {
     )
 
     expect(fs.existsSync(logger.logPath)).toBe(true)
-    const stat = fs.statSync(logger.logPath)
-    expect(stat.mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') {
+      const stat = fs.statSync(logger.logPath)
+      expect(stat.mode & 0o777).toBe(0o600)
+    }
 
     const content = fs.readFileSync(logger.logPath, 'utf8')
     expect(content).toContain('[ERROR] [uncaughtException]')
